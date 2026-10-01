@@ -2,109 +2,161 @@
 #
 # Documentation for this file format can be found in "The Data Catalog"
 # Link: https://docs.kedro.org/en/stable/data/data_catalog.html
-student_raw:
+
+# Bastani et al. (2025) PNAS, https://doi.org/10.1073/pnas.2422633122
+# 원본: https://github.com/obastani/GenAICanHarmLearning (main_regressions/final_data.csv, commit 2f63dae)
+bastani_raw:
   type: pandas.CSVDataset
-  filepath: data/01_raw/ai_student_impact_dataset.csv
+  filepath: ../bastani_final_data.csv  # 저장소 루트에 커밋된 원본
 
-student_clean:
+experiment_data:
   type: pandas.ParquetDataset
-  filepath: data/02_intermediate/student_clean.parquet
+  filepath: data/03_primary/experiment_data.parquet
 
-# ---- 모델 2: AI 의존 등급 ----
-dependency_model_input:
-  type: pandas.ParquetDataset
-  filepath: data/03_primary/dependency_model_input.parquet
-
-dependency_target_distribution:
+experiment_summary:
   type: json.JSONDataset
-  filepath: data/08_reporting/dependency/target_distribution.json
+  filepath: data/08_reporting/experiment_summary.json
   save_args:
     ensure_ascii: false
     indent: 2
 
-dependency_train:
-  type: pandas.ParquetDataset
-  filepath: data/05_model_input/dependency_train.parquet
 
-dependency_val:
-  type: pandas.ParquetDataset
-  filepath: data/05_model_input/dependency_val.parquet
-
-dependency_test:
-  type: pandas.ParquetDataset
-  filepath: data/05_model_input/dependency_test.parquet
-
-dependency_model_comparison:
+# ---- 실험 효과 분석 ----
+treatment_effects:
   type: pandas.CSVDataset
-  filepath: data/08_reporting/dependency/model_comparison.csv
+  filepath: data/08_reporting/causal/treatment_effects.csv
   save_args:
     index: false
     encoding: utf-8-sig
 
-dependency_confusion_matrices:
-  type: json.JSONDataset
-  filepath: data/08_reporting/dependency/validation_confusion_matrices.json
+treatment_effects_plot:
+  type: matplotlib.MatplotlibDataset
+  filepath: data/08_reporting/causal/treatment_effects.png
   save_args:
-    ensure_ascii: false
-    indent: 2
+    dpi: 150
+    bbox_inches: tight
 
-model_dependency:
+heterogeneous_effects:
+  type: pandas.CSVDataset
+  filepath: data/08_reporting/causal/heterogeneous_effects.csv
+  save_args:
+    index: false
+    encoding: utf-8-sig
+
+group_means:
+  type: pandas.CSVDataset
+  filepath: data/08_reporting/causal/group_means.csv
+  save_args:
+    index: false
+    encoding: utf-8-sig
+
+
+# ---- 학생 단위 분할 (두 모델 공용) ----
+model_input_train:
+  type: pandas.ParquetDataset
+  filepath: data/05_model_input/train.parquet
+
+model_input_val:
+  type: pandas.ParquetDataset
+  filepath: data/05_model_input/val.parquet
+
+model_input_test:
+  type: pandas.ParquetDataset
+  filepath: data/05_model_input/test.parquet
+
+# ---- 모델 1: 시험 점수 회귀 ----
+score_model_comparison:
+  type: pandas.CSVDataset
+  filepath: data/08_reporting/score/model_comparison.csv
+  save_args:
+    index: false
+    encoding: utf-8-sig
+
+model_exam_score:
   type: pickle.PickleDataset
-  filepath: data/06_models/model_dependency.pkl
+  filepath: data/06_models/model_exam_score.pkl
   backend: joblib
 
-dependency_tuning_summary:
+score_tuning_summary:
   type: json.JSONDataset
-  filepath: data/08_reporting/dependency/tuning_summary.json
+  filepath: data/08_reporting/score/tuning_summary.json
   save_args:
     ensure_ascii: false
     indent: 2
 
-dependency_test_metrics:
+score_test_metrics:
   type: json.JSONDataset
-  filepath: data/08_reporting/dependency/test_metrics.json
+  filepath: data/08_reporting/score/test_metrics.json
   save_args:
     ensure_ascii: false
     indent: 2
 
-dependency_permutation_importance:
+score_permutation_importance:
   type: pandas.CSVDataset
-  filepath: data/08_reporting/dependency/permutation_importance.csv
+  filepath: data/08_reporting/score/permutation_importance.csv
   save_args:
     index: false
     encoding: utf-8-sig
 
-dependency_permutation_importance_plot:
+score_permutation_importance_plot:
   type: matplotlib.MatplotlibDataset
-  filepath: data/08_reporting/dependency/permutation_importance.png
+  filepath: data/08_reporting/score/permutation_importance.png
   save_args:
     dpi: 150
     bbox_inches: tight
 
-dependency_shap_summary_plot:
-  type: matplotlib.MatplotlibDataset
-  filepath: data/08_reporting/dependency/shap_summary_high.png
+score_scenario_prediction:
+  type: json.JSONDataset
+  filepath: data/08_reporting/score/scenario_prediction.json
   save_args:
-    dpi: 150
-    bbox_inches: tight
+    ensure_ascii: false
+    indent: 2
 
-dependency_shap_bar_plot:
-  type: matplotlib.MatplotlibDataset
-  filepath: data/08_reporting/dependency/shap_bar_all_classes.png
-  save_args:
-    dpi: 150
-    bbox_inches: tight
 
-dependency_hours_bin_summary:
+# ---- 모델 2: 시험 등급 분류 ----
+grade_model_comparison:
   type: pandas.CSVDataset
-  filepath: data/08_reporting/dependency/hours_bin_summary.csv
+  filepath: data/08_reporting/grade/model_comparison.csv
   save_args:
     index: false
     encoding: utf-8-sig
 
-dependency_hours_bin_importance:
+model_exam_grade:
+  type: pickle.PickleDataset
+  filepath: data/06_models/model_exam_grade.pkl
+  backend: joblib
+
+grade_tuning_summary:
+  type: json.JSONDataset
+  filepath: data/08_reporting/grade/tuning_summary.json
+  save_args:
+    ensure_ascii: false
+    indent: 2
+
+grade_test_metrics:
+  type: json.JSONDataset
+  filepath: data/08_reporting/grade/test_metrics.json
+  save_args:
+    ensure_ascii: false
+    indent: 2
+
+grade_permutation_importance:
   type: pandas.CSVDataset
-  filepath: data/08_reporting/dependency/hours_bin_importance.csv
+  filepath: data/08_reporting/grade/permutation_importance.csv
   save_args:
     index: false
     encoding: utf-8-sig
+
+grade_permutation_importance_plot:
+  type: matplotlib.MatplotlibDataset
+  filepath: data/08_reporting/grade/permutation_importance.png
+  save_args:
+    dpi: 150
+    bbox_inches: tight
+
+grade_scenario_prediction:
+  type: json.JSONDataset
+  filepath: data/08_reporting/grade/scenario_prediction.json
+  save_args:
+    ensure_ascii: false
+    indent: 2

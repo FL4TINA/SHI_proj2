@@ -5,16 +5,15 @@ generated using Kedro 0.19.15
 
 from kedro.pipeline import node, Pipeline, pipeline  # noqa
 
-from .nodes import make_dependency_target, translate_columns
+from .nodes import prepare_experiment_data
 
 
 def create_pipeline(**kwargs) -> Pipeline:
     return pipeline([
-        node(translate_columns, inputs=["student_raw", "params:column_map"], outputs="student_ko", name="translate_columns_node"),
         node(
-            make_dependency_target,
-            inputs=["student_ko", "params:dependency_target"],
-            outputs=["dependency_model_input", "dependency_target_distribution"],
-            name="make_dependency_target_node",
+            prepare_experiment_data,
+            inputs=["bastani_raw", "params:experiment_data"],
+            outputs=["experiment_data", "experiment_summary"],
+            name="prepare_experiment_data_node",
         ),
     ])

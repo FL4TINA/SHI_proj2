@@ -1,5 +1,5 @@
 """
-This is a boilerplate test file for pipeline 'dependency_model'
+This is a boilerplate test file for pipeline 'causal_analysis'
 generated using Kedro 0.19.15.
 Please add your pipeline tests here.
 

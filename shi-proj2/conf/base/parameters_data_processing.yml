@@ -1,25 +1,9 @@
-# 영문 원본 컬럼 -> 한글 컬럼. 한글 CSV(ai_student_impact_dataset_ko.csv)를 쓰면 rename이 아무 것도 바꾸지 않는다.
-column_map:
-  Student_ID: 학생_ID
-  Major_Category: 전공_계열
-  Year_of_Study: 학년
-  Pre_Semester_GPA: 학기전_학점
-  Weekly_GenAI_Hours: 주간_생성형AI_사용시간
-  Primary_Use_Case: 주요_사용_목적
-  Prompt_Engineering_Skill: 프롬프트_엔지니어링_능력
-  Tool_Diversity: 사용_도구_다양성
-  Paid_Subscription: 유료_구독_여부
-  Traditional_Study_Hours: 전통적_학습시간
-  Perceived_AI_Dependency: 체감_AI_의존도
-  Institutional_Policy: 학교_AI_정책
-  Anxiety_Level_During_Exams: 시험기간_불안수준
-  Post_Semester_GPA: 학기후_학점
-  Skill_Retention_Score: 역량_유지_점수
-  Burnout_Risk_Level: 번아웃_위험수준
-
-# 체감_AI_의존도(1~10) -> 3등급. 구간은 (0,3], (3,6], (6,10]
-dependency_target:
-  source_column: 체감_AI_의존도
-  name: AI_의존_등급
-  bins: [0, 3, 6, 10]
-  labels: [낮음, 보통, 높음]
+# Bastani et al. (2025) 실험 데이터 전처리
+experiment_data:
+  # 저자 주 분석과 같이 Honors 반을 제외한다.
+  main_sample_only: true
+  # 시험 점수(AI 없이 응시)를 회차 안에서 3등분해 등급을 만든다.
+  # 회차마다 문제 난이도가 달라서 전체가 아닌 회차별로 나눈다.
+  exam_score_column: Part3Tot
+  grade_column: exam_grade
+  grade_labels: [하, 중, 상]

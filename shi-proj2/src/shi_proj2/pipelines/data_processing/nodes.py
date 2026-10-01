@@ -10,23 +10,26 @@ import pandas as pd
 logger = logging.getLogger(__name__)
 
 
-def translate_columns(df: pd.DataFrame, column_map: dict) -> pd.DataFrame:
-    return df.rename(columns=column_map)
-
-
-def make_dependency_target(df: pd.DataFrame, target: dict) -> tuple[pd.DataFrame, dict]:
-    labels = target["labels"]
-    grade = pd.cut(df[target["source_column"]], bins=target["bins"], labels=labels)
-    if grade.isna().any():
-        raise ValueError(f"{target['source_column']}에 구간 밖 값이 있습니다: {df.loc[grade.isna(), target['source_column']].unique()}")
-
+def add_exam_grade(df: pd.DataFrame, score_column: str, grade_column: str, labels: list[str]) -> pd.DataFrame:
+    """회차 안에서 시험 점수 순위를 3등분해 등급을 붙인다. 동점은 행 순서로 나눠 등급 크기를 맞춘다."""
     out = df.copy()
-    out[target["name"]] = grade.astype(str)
+    rank = out.groupby("Session")[score_column].rank(method="first", pct=True)
+    out[grade_column] = pd.cut(rank, bins=len(labels), labels=labels).astype(str)
+    return out
 
-    counts = out[target["name"]].value_counts().reindex(labels)
-    distribution = {
-        label: {"count": int(counts[label]), "ratio_pct": round(100 * float(counts[label]) / len(out), 1)}
-        for label in labels
+
+def prepare_experiment_data(raw: pd.DataFrame, params: dict) -> tuple[pd.DataFrame, dict]:
+    df = raw[raw["Honors"] == 0] if params["main_sample_only"] else raw
+    df = add_exam_grade(df, params["exam_score_column"], params["grade_column"], params["grade_labels"])
+
+    students = df.drop_duplicates("Student ID")
+    summary = {
+        "rows": len(df),
+        "students": int(df["Student ID"].nunique()),
+        "classes": int(df["Class"].nunique()),
+        "students_per_arm": students["Treatment arm"].value_counts().to_dict(),
+        "missing": {k: int(v) for k, v in df.isna().sum().items() if v > 0},
+        "grade_ratio_pct": (df[params["grade_column"]].value_counts(normalize=True) * 100).round(1).to_dict(),
     }
-    logger.info("%s 분포: %s", target["name"], distribution)
-    return out, distribution
+    logger.info("실험 데이터: %s", summary)
+    return df.reset_index(drop=True), summary

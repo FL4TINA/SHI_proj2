@@ -1,5 +1,5 @@
 """
-This is a boilerplate pipeline 'dependency_model'
+This is a boilerplate pipeline 'exam_models'
 generated using Kedro 0.19.15
 """
 
