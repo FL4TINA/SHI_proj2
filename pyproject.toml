@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shi-proj2"
+version = "0.1.0"
+description = "Student AI impact analysis with Kedro"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "kedro==1.7.0",
+    "kedro-datasets[pandas-csvdataset,json-jsondataset]==9.6.0",
+    "pandas>=2.2,<3.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.kedro]
+package_name = "shi_proj2"
+project_name = "SHI_proj2"
+kedro_init_version = "1.7.0"
+source_dir = "src"

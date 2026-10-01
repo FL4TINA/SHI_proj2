@@ -216,3 +216,12 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Kedro local configuration and generated outputs
+conf/local/*
+!conf/local/.gitkeep
+data/*
+!data/08_reporting/
+data/08_reporting/*
+!data/08_reporting/.gitkeep
+logs/
