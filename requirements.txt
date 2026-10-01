@@ -1,0 +1,8 @@
+kedro~=0.19
+kedro-datasets[pandas,json,pickle,matplotlib]
+kedro-viz
+pandas
+scikit-learn
+lightgbm
+shap
+matplotlib

@@ -1,0 +1,110 @@
+# Here you can define all your datasets by using simple YAML syntax.
+#
+# Documentation for this file format can be found in "The Data Catalog"
+# Link: https://docs.kedro.org/en/stable/data/data_catalog.html
+student_raw:
+  type: pandas.CSVDataset
+  filepath: data/01_raw/ai_student_impact_dataset.csv
+
+student_clean:
+  type: pandas.ParquetDataset
+  filepath: data/02_intermediate/student_clean.parquet
+
+# ---- 모델 2: AI 의존 등급 ----
+dependency_model_input:
+  type: pandas.ParquetDataset
+  filepath: data/03_primary/dependency_model_input.parquet
+
+dependency_target_distribution:
+  type: json.JSONDataset
+  filepath: data/08_reporting/dependency/target_distribution.json
+  save_args:
+    ensure_ascii: false
+    indent: 2
+
+dependency_train:
+  type: pandas.ParquetDataset
+  filepath: data/05_model_input/dependency_train.parquet
+
+dependency_val:
+  type: pandas.ParquetDataset
+  filepath: data/05_model_input/dependency_val.parquet
+
+dependency_test:
+  type: pandas.ParquetDataset
+  filepath: data/05_model_input/dependency_test.parquet
+
+dependency_model_comparison:
+  type: pandas.CSVDataset
+  filepath: data/08_reporting/dependency/model_comparison.csv
+  save_args:
+    index: false
+    encoding: utf-8-sig
+
+dependency_confusion_matrices:
+  type: json.JSONDataset
+  filepath: data/08_reporting/dependency/validation_confusion_matrices.json
+  save_args:
+    ensure_ascii: false
+    indent: 2
+
+model_dependency:
+  type: pickle.PickleDataset
+  filepath: data/06_models/model_dependency.pkl
+  backend: joblib
+
+dependency_tuning_summary:
+  type: json.JSONDataset
+  filepath: data/08_reporting/dependency/tuning_summary.json
+  save_args:
+    ensure_ascii: false
+    indent: 2
+
+dependency_test_metrics:
+  type: json.JSONDataset
+  filepath: data/08_reporting/dependency/test_metrics.json
+  save_args:
+    ensure_ascii: false
+    indent: 2
+
+dependency_permutation_importance:
+  type: pandas.CSVDataset
+  filepath: data/08_reporting/dependency/permutation_importance.csv
+  save_args:
+    index: false
+    encoding: utf-8-sig
+
+dependency_permutation_importance_plot:
+  type: matplotlib.MatplotlibDataset
+  filepath: data/08_reporting/dependency/permutation_importance.png
+  save_args:
+    dpi: 150
+    bbox_inches: tight
+
+dependency_shap_summary_plot:
+  type: matplotlib.MatplotlibDataset
+  filepath: data/08_reporting/dependency/shap_summary_high.png
+  save_args:
+    dpi: 150
+    bbox_inches: tight
+
+dependency_shap_bar_plot:
+  type: matplotlib.MatplotlibDataset
+  filepath: data/08_reporting/dependency/shap_bar_all_classes.png
+  save_args:
+    dpi: 150
+    bbox_inches: tight
+
+dependency_hours_bin_summary:
+  type: pandas.CSVDataset
+  filepath: data/08_reporting/dependency/hours_bin_summary.csv
+  save_args:
+    index: false
+    encoding: utf-8-sig
+
+dependency_hours_bin_importance:
+  type: pandas.CSVDataset
+  filepath: data/08_reporting/dependency/hours_bin_importance.csv
+  save_args:
+    index: false
+    encoding: utf-8-sig
