@@ -1,9 +1,0 @@
-student_impact:
-  type: pandas.CSVDataset
-  filepath: ai_student_impact_dataset.csv
-
-dataset_summary:
-  type: json.JSONDataset
-  filepath: data/08_reporting/dataset_summary.json
-  save_args:
-    indent: 2
