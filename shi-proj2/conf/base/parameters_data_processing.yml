@@ -1,9 +1,0 @@
-# Bastani et al. (2025) 실험 데이터 전처리
-experiment_data:
-  # 저자 주 분석과 같이 Honors 반을 제외한다.
-  main_sample_only: true
-  # 시험 점수(AI 없이 응시)를 회차 안에서 3등분해 등급을 만든다.
-  # 회차마다 문제 난이도가 달라서 전체가 아닌 회차별로 나눈다.
-  exam_score_column: Part3Tot
-  grade_column: exam_grade
-  grade_labels: [하, 중, 상]
