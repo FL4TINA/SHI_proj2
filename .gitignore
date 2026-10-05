@@ -216,3 +216,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# semcache 프로젝트
+*.pyc
+.venv/
+node_modules/
+artifacts/
+mlruns/
