@@ -19,7 +19,12 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = 15
 
     model_source: str = "none"
-    default_threshold: float = 0.62
+    # 캐시 판정 2단계 (ML 팀원 모델 기준):
+    # 1단계: 가장 가까운 캐시와의 유사도가 similarity_threshold 이상이면 후보
+    # 2단계: LightGBM "같은 질문일 확률"(hit_prob)이 default_threshold 이상이면 적중
+    # TODO(ML팀 연결): similarity_threshold는 Verifier(local/mlflow) 구현에서 사용
+    default_threshold: float = 0.76
+    similarity_threshold: float = 0.8
 
 
 @lru_cache

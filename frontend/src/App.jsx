@@ -5,15 +5,16 @@ import CategorySelect from './components/CategorySelect.jsx'
 import ChatPanel from './components/ChatPanel.jsx'
 import SuggestionCard from './components/SuggestionCard.jsx'
 
-// 업종 목록 (백엔드 GET /api/categories와 같은 목업)
+// 업종 14개 (AI-Hub 데이터의 category 값과 같아야 한다. 백엔드 GET /api/categories와 같은 목록)
 const CATEGORIES = [
-  '음식점', '카페·디저트', '베이커리', '꽃집', '의류·잡화', '미용·네일', '반려동물',
-  '가구·인테리어', '학원·과외', '사진·스튜디오', '공예·핸드메이드', '숙박·펜션', '운동·필라테스', '수리·세탁',
+  '가구인테리어', '건강', '기타', '디지털가전', '병원', '뷰티', '생활잡화',
+  '슈퍼', '식품', '음식점', '의류', '출산육아', '카페', '패션',
 ]
+const DEFAULT_CATEGORY = '식품' // 처음 선택된 업종
 
 // 여러 컴포넌트가 함께 쓰는 상태는 공통 부모인 App이 가진다.
 function App() {
-  const [category, setCategory] = useState('꽃집')
+  const [category, setCategory] = useState(DEFAULT_CATEGORY)
   const [messages, setMessages] = useState([])
   const [conversationId, setConversationId] = useState(null)
   const [result, setResult] = useState(null) // 마지막 답장 추천 응답
@@ -24,7 +25,7 @@ function App() {
   // 개발 모드의 StrictMode는 이 effect를 일부러 두 번 실행하므로, 먼저 실행된 쪽의 결과는 ignore로 버린다.
   useEffect(() => {
     let ignore = false
-    createConversation(category)
+    createConversation(DEFAULT_CATEGORY)
       .then((data) => {
         if (!ignore) setConversationId(data.conversation_id)
       })
@@ -34,7 +35,7 @@ function App() {
     return () => {
       ignore = true
     }
-    // 빈 배열 = 처음 한 번만 실행. 업종은 메시지마다 함께 보내므로 바뀌어도 대화를 다시 만들지 않는다.
+    // 빈 배열 = 처음 한 번만 실행. 업종은 메시지마다 함께 보내므로, 대화는 처음 업종으로 한 번만 만든다.
   }, [])
 
   async function handleSend(text) {

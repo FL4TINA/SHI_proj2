@@ -18,7 +18,7 @@ def test_message_returns_llm_draft(client):
     assert len(body["suggestions"]) == 1
     assert body["suggestions"][0]["slots"] == ["날짜"]
     assert body["cost_krw"] > 0
-    assert body["threshold"] == 0.62  # 요청에 없으면 기본값
+    assert body["threshold"] == 0.76  # 요청에 없으면 기본값 (LightGBM 확률 기준)
 
 
 def test_threshold_from_request(client):

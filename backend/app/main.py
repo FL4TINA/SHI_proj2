@@ -10,10 +10,10 @@ from .settings import Settings, get_settings
 from .store import ConversationStore, FeedbackExistsError
 from .verifier import get_verifier
 
-# 업종 목록(목업). TODO(ML팀 연결): ML 팀원의 업종 14개 이름과 맞추기
+# 업종 14개 (AI-Hub 「소상공인 고객 주문 질의-응답」의 category 값과 글자까지 같아야 한다)
 CATEGORIES = [
-    "음식점", "카페·디저트", "베이커리", "꽃집", "의류·잡화", "미용·네일", "반려동물",
-    "가구·인테리어", "학원·과외", "사진·스튜디오", "공예·핸드메이드", "숙박·펜션", "운동·필라테스", "수리·세탁",
+    "가구인테리어", "건강", "기타", "디지털가전", "병원", "뷰티", "생활잡화",
+    "슈퍼", "식품", "음식점", "의류", "출산육아", "카페", "패션",
 ]
 
 

@@ -4,9 +4,9 @@ import httpx
 import openai
 import pytest
 
-from app.llm import LLMError, OpenAILLM, calc_cost_krw
+from app.llm import LLMError, OpenAILLM, calc_cost_krw, find_slots
 from app.pipeline import is_context_dependent
-from app.prompts import build_messages
+from app.prompts import SLOT_NAMES, build_messages
 
 
 def test_cost_formula(settings):
@@ -73,3 +73,15 @@ def test_openai_llm_api_error_raises(settings):
     error = openai.APITimeoutError(request=httpx.Request("POST", "https://api.openai.com"))
     with pytest.raises(LLMError):
         _llm(settings, FakeCompletions(error=error)).generate("꽃집", [], "언제 와요?", [])
+
+
+def test_prompt_lists_all_nine_slots():
+    system = build_messages("식품", [], "언제 와요?", [])[0]["content"]
+    for name in SLOT_NAMES:
+        assert "{" + name + "}" in system
+    assert len(SLOT_NAMES) == 9
+
+
+def test_find_slots_uses_entity_names():
+    text = "{상품명} {크기}는 {날짜} {시간}에 {조직} 택배로 {장소}에 도착합니다. {가격}, {수량}, {사람}, {모름}"
+    assert find_slots(text) == ["상품명", "크기", "날짜", "시간", "조직", "장소", "가격", "수량", "사람"]  # {모름}은 빈칸 아님

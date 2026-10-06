@@ -21,12 +21,12 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
 ```bash
 # 1) 대화 만들기
-curl -s -X POST localhost:8000/api/conversations -H "Content-Type: application/json" -d '{"category": "꽃집"}'
+curl -s -X POST localhost:8000/api/conversations -H "Content-Type: application/json" -d '{"category": "식품"}'
 # → {"conversation_id": 1}
 
 # 2) 고객 메시지 보내고 답장 초안 받기 (threshold는 생략 가능, 기본 DEFAULT_THRESHOLD)
 curl -s -X POST localhost:8000/api/conversations/1/messages -H "Content-Type: application/json" \
-  -d '{"text": "꽃다발 주문하면 언제 받을 수 있나요?", "category": "꽃집"}'
+  -d '{"text": "주문한 빵 언제 받을 수 있나요?", "category": "식품"}'
 
 # 3) 사장님이 답장을 고르면 피드백 기록 (reject가 아니면 final_text가 대화 기록에 들어간다)
 curl -s -X POST localhost:8000/api/decisions/1/feedback -H "Content-Type: application/json"   -d '{"action": "llm", "final_text": "내일 오후 6시에 받아보실 수 있습니다."}'
@@ -44,7 +44,7 @@ curl -s "localhost:8000/api/decisions?limit=20"
 ```json
 {
   "decision_id": 1, "hit": false, "source": "llm",
-  "suggestions": [{"text": "주문하신 꽃다발은 {날짜}에 받아보실 수 있습니다.", "slots": ["날짜"]}],
+  "suggestions": [{"text": "주문하신 상품은 {날짜}에 받아보실 수 있습니다.", "slots": ["날짜"]}],
   "similarity": null, "hit_prob": null, "cluster": null, "threshold": 0.62,
   "skipped_by_filter": false, "llm_model": "gpt-4o-...",
   "input_tokens": 312, "output_tokens": 28, "cost_krw": 1.4840, "latency_ms": 1830
@@ -61,7 +61,7 @@ curl -s "localhost:8000/api/decisions?limit=20"
 | POST | `/api/decisions/{id}/regenerate` | 다른 답장(AI). 메시지 API와 같은 형식, 새 `decision_id` |
 | GET | `/api/decisions?limit=20` | 최근 판정 목록 (피드백 포함) |
 | GET | `/api/stats` | 메시지·캐시 적중·LLM 호출·다시 생성·피드백 수, 실제 비용. 절감률 항목은 아직 null |
-| GET | `/api/categories` | 업종 14개 (목업) |
+| GET | `/api/categories` | 업종 14개 (AI-Hub 데이터 기준) |
 | GET | `/api/model` | 판정 방식, 모델 버전, LLM 제공자·모델 |
 | GET | `/healthz`, `/readyz` | 상태 확인 |
 

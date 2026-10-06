@@ -12,10 +12,10 @@ from typing import Protocol
 import openai
 from openai import OpenAI
 
-from .prompts import build_messages
+from .prompts import SLOT_NAMES, build_messages
 from .settings import Settings
 
-SLOT_PATTERN = re.compile(r"\{(날짜|시간|가격|수량|상품명|장소|사람)\}")
+SLOT_PATTERN = re.compile(r"\{(" + "|".join(SLOT_NAMES) + r")\}")
 
 
 class LLMError(Exception):
@@ -81,7 +81,8 @@ class OpenAILLM:
             reply = str(data["reply"]).strip()
         except (json.JSONDecodeError, KeyError, TypeError) as e:
             raise LLMError("LLM 응답이 JSON 형식이 아닙니다") from e
-        slots = [s for s in data.get("slots") or [] if isinstance(s, str)] or find_slots(reply)
+        # 빈칸 목록은 답장 문장에 실제로 들어 있는 {빈칸}에서 뽑는다 (LLM이 준 slots와 어긋날 수 있어서)
+        slots = find_slots(reply)
 
         usage = response.usage
         input_tokens, output_tokens = usage.prompt_tokens, usage.completion_tokens

@@ -2,7 +2,8 @@
 
 > 마지막 갱신: 2026-10-06 · 작업 브랜치: **`BackEnd`** (백엔드·프론트엔드 모두 이 브랜치에서 작업)
 >
-> 다른 PC에서 이어서 작업할 때 이 문서부터 읽는다. 프로젝트 규칙은 루트 [`CLAUDE.md`](../CLAUDE.md), 단계별 작업 안내는 [`docs/prompts/`](prompts/README.md).
+> 다른 PC에서 이어서 작업할 때 이 문서부터 읽는다. 프로젝트 규칙은 루트 [`CLAUDE.md`](../CLAUDE.md), 단계별 작업 안내는 [`docs/prompts/`](prompts/README.md),
+> ML 팀원 시스템과 회의 결정 사항은 [`docs/meeting/2026-10-06_스택_아키텍처.md`](meeting/2026-10-06_스택_아키텍처.md).
 
 ---
 
@@ -18,8 +19,7 @@ API 주소와 응답 형식은 확정본이므로 프론트엔드는 그대로 �
 | 2 | **캐시 판정** | `MODEL_SOURCE=none` → `NoCacheVerifier` (**항상 미적중**, 모든 메시지가 LLM으로 감. 유사도는 항상 `-`) | ML 팀원 모델 연결 (`MODEL_SOURCE=local` / `mlflow`, B3 단계) | `backend/app/verifier.py` | `# TODO(ML팀 연결)` |
 | 3 | **모델 로딩 상태** | `/readyz`가 항상 200 | 모델 로딩 전에는 503 (쿠버네티스 startupProbe가 사용) | `backend/app/main.py` | `# TODO(ML팀 연결)` |
 | 4 | **절감률·추정 절감액** | 계산하지 않음 (`/api/stats`의 `savings_rate`, `estimated_cost_without_cache_krw`, `estimated_savings_krw`가 `null`) | 기능 완성 후 계산식 확정 | `/api/stats` (`store.py`의 `stats()`) | |
-| 5 | **업종 목록** | 목업 14개 (백엔드·프론트에 같은 목록이 각각 하드코딩) | ML 팀원의 업종 목록과 이름 맞춤 | `backend/app/main.py`, `frontend/src/App.jsx` | `# TODO(ML팀 연결)` (백엔드) |
-| 6 | **docker-compose** | 없음 (컨테이너 안에서 uvicorn·vite 직접 실행) | backend + postgres (+ mlflow) | 루트 | |
+| 5 | **docker-compose** | 없음 (컨테이너 안에서 uvicorn·vite 직접 실행) | backend + postgres (+ mlflow) | 루트 | |
 
 - 이 표는 `CLAUDE.md`의 "임시 구현" 표와 같은 내용이다. **교체를 끝내면 두 곳 모두에서 해당 줄을 지운다.**
 - 남은 임시 코드 찾기: `grep -rn "TODO(" backend/app frontend/src`
@@ -109,7 +109,7 @@ SHI_proj2/
 │  │  ├─ verifier.py     캐시 판정 인터페이스      ⚠️ 임시: NoCacheVerifier
 │  │  ├─ pipeline.py     문맥 필터 → 판정 → LLM → 기록
 │  │  └─ store.py        저장소                    ⚠️ 임시: 메모리
-│  └─ tests/             pytest 33개 (실제 API 호출 없음)
+│  └─ tests/             pytest 35개 (실제 API 호출 없음)
 ├─ frontend/             React + Vite
 │  ├─ vite.config.js     /api → localhost:8000 프록시, 파일 감시 polling
 │  └─ src/
@@ -145,7 +145,7 @@ SHI_proj2/
 | POST | `/api/decisions/{id}/regenerate` | 다른 답장(AI). 메시지 API와 같은 형식, 새 `decision_id` |
 | GET | `/api/decisions?limit=20` | 최근 판정 목록 (피드백 포함) |
 | GET | `/api/stats` | 메시지·캐시 적중·LLM 호출·다시 생성·피드백 수, 실제 비용 (절감률은 ⚠️ null) |
-| GET | `/api/categories` | 업종 목록 (⚠️ 목업) |
+| GET | `/api/categories` | 업종 14개 (AI-Hub 데이터 기준) |
 | GET | `/api/model` | 판정 방식, LLM 제공자·모델 (키가 인식됐는지 확인할 때 `llm_provider` 확인) |
 | GET | `/healthz`, `/readyz` | 상태 확인 |
 
@@ -161,22 +161,29 @@ SHI_proj2/
 | 1 | **F4** 추천 카드 완성: 버튼 4개 → feedback/regenerate API, `{날짜}` 빈칸 색칠, 배지 "캐시 · 비용 0원" / "AI 생성 · 비용 n원", 대조 예시 버튼 | 백엔드 준비됨 |
 | 2 | **F5** 탭 4개(채팅·대시보드·시뮬레이션·설정), 대시보드 = `/api/stats` + `/api/decisions` | |
 | 3 | **F6** 설정의 기준값(threshold) 전역 상태(Context) / 시뮬레이션 그래프(Recharts) | 시뮬레이션 데이터는 ML 팀원 B2 필요 |
-| 나중 | **DB 연결** → 임시 구현 표 1·6번 교체 | |
-| 나중 | **B3 ML 연결** → 임시 구현 표 2·3·5번 교체 | ML 팀원과 아래 항목 합의 후 |
+| 나중 | **DB 연결** → 임시 구현 표 1·5번 교체 | |
+| 나중 | **B3 ML 연결** → 임시 구현 표 2·3번 교체 | ML 팀원과 아래 항목 합의 후 |
 | 나중 | 절감률 계산식 확정 → 임시 구현 표 4번 | |
 | 마지막 | **B4** 쿠버네티스, **F7** 빌드·nginx 배포 | |
 
-### ML 팀원과 정해야 할 것 (B3 전)
-- 모델 파일 목록·형식, `semcache_core` 전달 방식(복사 / pip / submodule)
-- `recommend(text, category, threshold)` 반환 형식 = 백엔드 `VerifyResult` (`hit, similarity, hit_prob, cluster{id,intent,rep_question}, templates[{text,slots}]`)
-- threshold가 `hit_prob`와 비교되는지 `similarity`와 비교되는지, 기본값 (`.env`는 0.62)
-- 업종 목록·이름, 답장 틀 빈칸 표기(`{날짜}` 등)
-- bge-m3 버전·정규화·CPU/GPU, `HF_HOME` 위치, 첫 로딩 시간
-- **Python 버전**(백엔드는 3.13) 및 scikit-learn·LightGBM·sentence-transformers·torch·numpy 버전
-- MLflow 등록 모델 이름(`models:/<이름>@champion`)
+### 회의(2026-10-06)로 정해진 것
+- **A안**: 이 저장소의 React + FastAPI가 서비스 본체, ML 팀원의 판정 로직은 `Verifier`로 연결 (`MODEL_SOURCE=local`)
+- **판정 2단계**: 유사도 ≥ 0.8(`SIMILARITY_THRESHOLD`) → LightGBM 확률 ≥ 0.76(`DEFAULT_THRESHOLD`) ✅ 설정 반영
+- **업종 14개** (가구인테리어 … 패션) ✅ 백엔드·프론트 반영 · **빈칸 = 개체명 9종** ✅ 백엔드 반영 (`SLOT_NAMES`)
+- **모델 파일 3개**: 캐시·답장 틀 `.parquet`, 캐시 벡터 `.npy`, `verifier_lgbm.pkl`(joblib) · 로딩 약 25초
+- **임베딩**: sentence-transformers 6.1 + BAAI/bge-m3 (PyTorch 2.14), GPU 없으면 CPU
+- **"금일/금요일"** 같은 차이는 LightGBM 단어군·숫자 특징이 구분
+
+### ML 팀원과 아직 정해야 할 것 (B3 전)
+- 판정 함수 전달 방식: `server.py`의 판정 로직을 import 가능한 함수(`semcache_core.recommend()`)로 분리할지
+- 파일 3개의 정확한 경로·이름, `model_version` 표기
+- **Python 3.13**에서 `verifier_lgbm.pkl` 로딩: 학습 환경(3.10)과 scikit-learn 1.7·LightGBM 4.7 **같은 버전**, torch 2.14·sentence-transformers 6.1의 3.13 설치 확인
+- `HF_HOME`(bge-m3 캐시 위치)
+- MLflow를 쓸지 (회의 문서에는 없음), 쓴다면 등록 모델 이름
 - 검증용 `tests/fixtures/sample_10.csv`와 비교할 결과 파일, 허용 오차
-- `/admin/reload` 호출 순서·인증, 문맥 필터 담당(백엔드 / ML), 모델 실패 시 처리
-- B2 시연 예시 주의: "금일 출고되나요?"와 "금요일 출고되나요?"는 문자 유사도(difflib)가 0.947이라 기준값 0.62에서는 둘 다 적중한다
+- `/admin/reload` 호출 방식·인증, 문맥 필터 담당(백엔드 / ML), 모델 실패 시 처리
+
+⚠️ **각자 PC의 `.env` 확인**: `.env.example`은 `DEFAULT_THRESHOLD=0.76`, `SIMILARITY_THRESHOLD=0.8`로 바뀌었다. 예전에 만든 `.env`에 `0.62`가 남아 있으면 그 값이 우선하므로 직접 고친다.
 
 ---
 
