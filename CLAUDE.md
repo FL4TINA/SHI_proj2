@@ -8,7 +8,7 @@
 
 ## 환경
 - Windows + WSL2(Ubuntu), Docker Desktop(Kubernetes 활성화)
-- Python 3.10, FastAPI, SQLAlchemy 2.x, PostgreSQL
+- Python 3.13, FastAPI, SQLAlchemy 2.x, PostgreSQL
 - 프론트엔드: React + Vite + JavaScript(TypeScript 아님), Recharts
 - LLM: OpenAI API, 모델명은 환경 변수 LLM_MODEL(기본 gpt-4o)
 
