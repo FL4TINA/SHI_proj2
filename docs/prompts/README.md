@@ -1,7 +1,7 @@
 # 사용 방법
 
-1. 이 폴더의 상위 파일(CLAUDE.md, .env.example, .gitignore)을 프로젝트 루트(~/semcache)에 둔다.
-2. `.env.example`을 `.env`로 복사하고 OpenAI 키와 단가를 채운다.
+1. 프로젝트 규칙은 저장소 루트의 `CLAUDE.md`, 환경 변수 틀은 루트의 `.env.example`에 있다.
+2. `.env.example`을 루트에 `.env`로 복사하고 OpenAI 키와 단가를 채운다. (`.env`는 git에 올리지 않는다)
 3. Claude Code에 아래 순서대로 **파일 하나의 내용만** 붙여넣는다.
 4. 각 단계의 완료 기준을 확인하고 git commit 한 뒤 다음 단계로 넘어간다.
 
@@ -16,4 +16,7 @@
 | 7 | B4_쿠버네티스.md, F7 | 10.12 |
 
 F0~F2는 백엔드 없이 진행할 수 있다.
+B2(목업 캐시)는 ML 팀원이 맡는다.
 B3의 `< >` 부분은 ML 팀원과 정한 값으로 채운다.
+
+결과물 위치: 백엔드 `backend/`, 프론트엔드 `frontend/`, docker-compose는 루트, 쿠버네티스 매니페스트는 `k8s/`.
