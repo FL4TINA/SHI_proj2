@@ -1,8 +1,13 @@
-"""2단계 판정: 1단계(임베딩 유사도)가 넓게 받은 후보를 LightGBM이 "맞는 적중인지" 다시 판정한다.
+"""[실행 순서 4/5] 판정 모델 학습(지도 학습): 1단계(임베딩 유사도)가 넓게 받은 후보를 LightGBM이 "맞는 적중인지" 다시 판정한다.
+
+입력: semantic_cache.py가 만든 캐시와 임베딩
+출력: reports/intent_clean/verifier_lgbm.pkl (서비스에 쓰는 모델), verifier_results.csv (기준값 0.74),
+      test_scored.parquet (test 문의별 유사도·확률 — 웹·EDA·사람 판정이 읽음)
+다음 단계: model_compare.py (보고용 비교 실험) 또는 run_web.bat (웹 실행)
 
 - 1단계: 가장 가까운 캐시 대표 문의와의 코사인 유사도 ≥ S_MIN 이면 후보
 - 2단계: 문의·대표 문의 쌍의 특징 → LightGBM → 적중 확률. 확률 기준값은 val에서 정확도 95% 이상 중 적중률 최대
-- 정답 라벨: 문의 인텐트 = 캐시 군집 인텐트 (사람 판정 표본으로 전체 수치가 비슷함을 확인, review_false_hits.py)
+- 정답 라벨: 문의 인텐트 = 캐시 군집 인텐트 (사람 기준 정밀도는 human_review.py로 따로 확인)
 - 학습: 캐시 구성에 쓰지 않은 학습셋 문의 / 기준값: val / 평가: test
 
 실행: chat_cache/.venv/Scripts/python.exe chat_cache/verifier.py

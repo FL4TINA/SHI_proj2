@@ -1,4 +1,5 @@
-"""사장님용 상담 웹 서비스 백엔드 (FastAPI).
+"""[서비스] 사장님용 상담 웹 서비스 '답장도우미' 백엔드 (FastAPI). 화면은 web/index.html.
+필요한 것: verifier.py까지 실행한 결과 (캐시, 판정 모델, shop_qa.parquet, test_scored.parquet)
 
   GET  /                  상담 화면 (web/index.html)
   GET  /api/categories    업종 목록

@@ -1,4 +1,8 @@
-"""1단계: AI-Hub 대화 데이터 → 발화 단위 표.
+"""[실행 순서 1/5] 데이터 전처리: AI-Hub 원천 CSV(발화 1개 = 1행) → 고객 질문·점원 답장 쌍(1쌍 = 1행).
+
+입력: data/raw_shop/*.zip (AI-Hub 소상공인 고객 주문 질의-응답 라벨링데이터)
+하는 일: 질의응답셋(상담번호+QA번호)으로 짝짓기 → 이상한 셋·완전 중복 제거 → 답장의 날짜·가격 등을 {칸}으로 바꾼 틀 생성
+다음 단계: label_clean.py
 
 출력: chat_cache/data/shop_qa.parquet (소상공인 고객 주문 질의-응답, 주 실험)
   consult_id, qa_id, split, category(업종), intent, 고객 질문 text, 점원 응답 reply, ent_*(개체), norm

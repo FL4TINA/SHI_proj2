@@ -11,20 +11,18 @@ data/*.npz
 data/shop_qa.parquet
 data/utterances.parquet
 data/build_texts.parquet
-data/cache.parquet
-data/cache_emb.npy
-data/*intent_clean30*
-data/*.before_fix.parquet
 reports/intent_clean/test_scored.parquet
 
-# 이전 실험(원래 라벨·민감도 라벨) 결과와 실행 로그
-reports/raw_label/
-reports/intent_clean30/
+# 실행 로그, 수정 전 결과 중 대용량 파일
+reports/logs/
 reports/*.log
 reports/intent_clean/*.log
-reports/run*.log
-reports/_before_qafix/*.parquet
-reports/_before_dedup/*.parquet
+reports/_이전결과/**/*.parquet
+
+# 옛 파일 보관함: 큰 데이터·옛 실험 결과는 올리지 않음 (README와 첫 버전 결과 표만 공유)
+_archive/data/
+_archive/raw_label/
+_archive/intent_clean30/
 
 # 확인용으로 풀어 둔 전처리 데이터 CSV (원천 데이터라 재배포 금지)
 data/csv/

@@ -9,23 +9,40 @@
 - **데이터**: 데이터 명세의 질의응답셋 기준으로 고객 질문 → 점원 답장을 짝짓고, 이상치·복사본을 뺀 2,325,266쌍 (`reports/data_quality_shop.csv`)
 - 자세한 결과: [`reports/결과정리.md`](reports/결과정리.md) · EDA: [`EDA.ipynb`](EDA.ipynb)
 
-## 폴더
+## 폴더 구조
 
-| 경로 | 내용 |
-|---|---|
-| `prepare.py` | 원천 CSV → `data/shop_qa.parquet` (질의응답셋 기준 짝짓기, 이상치·완전 중복 제거, 답장 {칸} 틀) |
-| `label_clean.py` | 같은 문장에 함께 붙는 인텐트 병합(현재 19쌍) → 정답 라벨 `intent_clean` |
-| `semantic_cache.py` | 임베딩 → PCA → DBSCAN → 캐시 생성 (답장 틀 맞춤법 교정 `fix_templates.py` 자동 호출) |
-| `verifier.py` | LightGBM 판정 모델 학습, 기준값 결정 |
-| `model_compare.py` | 로지스틱 회귀·랜덤 포레스트·LightGBM 비교 (Precision·Recall·F1·Accuracy·ROC-AUC·오차 행렬), 튜닝, 피처 제거 실험 |
-| `eda.py`, `EDA.ipynb` | 탐색적 데이터 분석 (그림은 `reports/eda/`) |
-| `human_review.py` | 사람 판정 표본 만들기(`make`)·결과 계산(`analyze`) (`reports/human_review/`) |
-| `fix_templates.py` | 답장 틀 맞춤법 교정 (규칙 + `data/template_fixes.csv`, `<삭제>`면 추천에서 제외) |
-| `run_eda.bat` | EDA 노트북을 브라우저(Jupyter)로 열기 |
-| `server.py`, `web/index.html` | 답장도우미 웹 (FastAPI + HTML) |
-| `app.py` | Streamlit 분석 대시보드 |
-| `data/` | 캐시(`cache_intent_clean.parquet`, `cache_emb_intent_clean.npy`), 답장 수정표, 인텐트 병합표 |
-| `reports/` | 결과 표·그림, 학습된 모델(`intent_clean/verifier_lgbm.pkl`) |
+```
+chat_cache/
+├─ README.md               ← 지금 이 문서
+│
+│  [1~5] 학습 파이프라인 — 이 순서대로 실행 (run_pipeline.bat이 한 번에 실행)
+├─ prepare.py              1. 원천 CSV → 고객 질문·점원 답장 쌍 (짝짓기, 이상치·중복 제거, 답장 {칸} 틀)
+├─ label_clean.py          2. 같은 문장에 함께 붙는 인텐트 병합 → 정답 라벨 intent_clean
+├─ semantic_cache.py       3. 임베딩 → PCA → DBSCAN → 캐시 647개 (비지도 학습)
+│  └ fix_templates.py         └ 3번이 자동 호출: 답장 틀 맞춤법 교정
+├─ verifier.py             4. LightGBM 판정 모델 학습, 기준값 0.74 결정 (지도 학습)
+├─ model_compare.py        5. 모델 비교·튜닝·피처 제거 실험 (보고용)
+│
+│  [분석]
+├─ eda.py, EDA.ipynb       탐색적 데이터 분석 (그림은 reports/eda/)
+├─ human_review.py         사람 판정 시트 만들기(make)·결과 계산(analyze)
+│
+│  [서비스]
+├─ server.py, web/         답장도우미 웹 (FastAPI + HTML)
+├─ app.py                  Streamlit 분석 대시보드 (보조)
+│
+│  [실행 파일] 더블클릭
+├─ run_pipeline.bat        1~5단계 + EDA 한 번에 실행
+├─ run_web.bat             답장도우미 웹 → http://localhost:8000
+├─ run_eda.bat             EDA 노트북 열기
+├─ run_app.bat             Streamlit 대시보드
+│
+├─ data/                   데이터·캐시 (파일별 설명: data/README.md)
+├─ reports/                결과 표·그림·학습된 모델 (파일별 설명: reports/README.md)
+└─ _archive/               지금은 쓰지 않는 옛 파일 (참고용)
+```
+
+핵심 결과물 3개: 판정 모델 `reports/intent_clean/verifier_lgbm.pkl`, 캐시 `data/cache_intent_clean.parquet`, 캐시 임베딩 `data/cache_emb_intent_clean.npy`
 
 ## 저장소에 없는 것
 
@@ -42,7 +59,7 @@
    ```
 2. 데이터: [AI-Hub 소상공인 고객 주문 질의-응답](https://www.aihub.or.kr/aihubdata/data/view.do?dataSetSn=102)에서
    라벨링 데이터 zip(`라벨링데이터_train.zip`, `라벨링데이터_validation.zip`)을 받아 `data/raw_shop/`에 둔다.
-3. 순서대로 실행 (임베딩은 GPU 기준 약 15분, CPU면 몇 시간)
+3. `run_pipeline.bat` 더블클릭, 또는 순서대로 직접 실행 (임베딩은 GPU 기준 약 15분, CPU면 몇 시간)
    ```
    .venv\Scripts\python.exe prepare.py
    .venv\Scripts\python.exe label_clean.py
@@ -61,6 +78,6 @@
 ## 팀이 확인할 것
 
 - **사람 판정**: `reports/human_review/검토_A~D.csv`를 1인 90건씩 판정 (`판정_가이드.md` 참고) → `human_review.py analyze`.
-  예전 `reports/*review*.csv`는 데이터 수정 전 기준이라 참고용이다.
+  예전 판정(`reports/human_review/이전판정_1002/`)은 데이터 수정 전 기준이라 참고용이다.
 - `data/template_fixes.csv` — 답장 틀 수작업 교정표 (원문 문장으로 매칭, 고친 뒤 `fix_templates.py` 재실행).
 - 전처리 수정 내역: [`reports/질의응답셋_짝짓기_수정.md`](reports/질의응답셋_짝짓기_수정.md)

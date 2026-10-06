@@ -1,4 +1,10 @@
-"""2~4단계: 당근 시맨틱 캐싱 재현 + 정확도 측정.
+"""[실행 순서 3/5] 캐시 만들기: 당근 시맨틱 캐싱 재현(비지도 학습) + 유사도만 쓸 때의 정밀도 측정.
+
+입력: data/shop_qa.parquet (intent_clean 열까지 있는 상태)
+출력: data/cache_intent_clean.parquet (캐시 647개), data/cache_emb_intent_clean.npy (대표 문의 임베딩),
+      data/emb_*.npz (임베딩 저장본, 다시 실행하면 재사용), reports/intent_clean/ (결과 표·그림)
+끝에서 fix_templates.py를 자동으로 불러 답장 틀 맞춤법을 고친다.
+다음 단계: verifier.py
 
   build  : 학습셋 고객 문의 → bge-m3 임베딩 → PCA(50차원) → DBSCAN → 군집별 대표 문의·대표 답장 틀
   lookup : 새 문의와 가장 가까운 대표 문의의 코사인 유사도가 기준값 이상이면 캐시 적중

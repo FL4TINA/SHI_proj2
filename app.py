@@ -1,4 +1,5 @@
-"""시맨틱 캐시 프로토타입: 고객 문의 → 캐시 적중 여부 → 추천 답장 틀 (사장님이 최종 선택).
+"""[서비스·보조] Streamlit 분석 대시보드: 고객 문의 → 캐시 적중 여부 → 추천 답장 틀 (사장님이 최종 선택).
+실제 서비스 화면은 server.py(답장도우미 웹)이고, 이 파일은 수치·곡선을 보는 분석용이다.
 
 실행: chat_cache/run_app.bat  (또는 chat_cache/.venv/Scripts/python.exe -m streamlit run chat_cache/app.py)
 """
