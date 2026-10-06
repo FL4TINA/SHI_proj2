@@ -1,10 +1,10 @@
-"""메시지 처리 흐름: 문맥 필터 → 캐시 판정 → (미적중이면) LLM 호출."""
+"""메시지 처리 흐름: 문맥 필터 → 캐시 판정 → (미적중이면) LLM 호출 → 판정 기록."""
 
 import re
 import time
 
-from .llm import LLMClient
-from .store import ConversationStore
+from .llm import LLMClient, LLMResult
+from .store import ConversationStore, Decision
 from .verifier import Verifier
 
 # "네", "그거요"처럼 앞 대화에 기대는 짧은 메시지는 캐시로 답하면 엉뚱해지기 쉽다.
@@ -18,6 +18,41 @@ def is_context_dependent(text: str) -> bool:
     return len(stripped) < MIN_LENGTH or stripped in SHORT_REPLIES or bool(DEMONSTRATIVE.match(stripped))
 
 
+def _elapsed_ms(start: float) -> int:
+    return int((time.perf_counter() - start) * 1000)
+
+
+def _llm_fields(llm_result: LLMResult) -> dict:
+    return {
+        "source": "llm",
+        "suggestions": [{"text": llm_result.reply, "slots": llm_result.slots}],
+        "llm_model": llm_result.model,
+        "input_tokens": llm_result.input_tokens,
+        "output_tokens": llm_result.output_tokens,
+        "cost_krw": llm_result.cost_krw,
+    }
+
+
+def decision_response(decision: Decision) -> dict:
+    """POST /messages, POST /regenerate 응답 형식."""
+    return {
+        "decision_id": decision.id,
+        "hit": decision.hit,
+        "source": decision.source,
+        "suggestions": decision.suggestions,
+        "similarity": decision.similarity,
+        "hit_prob": decision.hit_prob,
+        "cluster": decision.cluster,
+        "threshold": decision.threshold,
+        "skipped_by_filter": decision.skipped_by_filter,
+        "llm_model": decision.llm_model,
+        "input_tokens": decision.input_tokens,
+        "output_tokens": decision.output_tokens,
+        "cost_krw": decision.cost_krw,
+        "latency_ms": decision.latency_ms,
+    }
+
+
 def handle_message(
     conversation_id: int,
     text: str,
@@ -26,45 +61,66 @@ def handle_message(
     store: ConversationStore,
     verifier: Verifier,
     llm: LLMClient,
-) -> dict:
+) -> Decision:
     start = time.perf_counter()
     history = store.recent_messages(conversation_id)
     store.add_message(conversation_id, "customer", text)
 
     skipped = is_context_dependent(text)
     result = None if skipped else verifier.recommend(text, category, threshold)
+    references = [t["text"] for t in result.templates] if result else []
 
-    response = {
-        "decision_id": None,  # TODO(DB 단계): decisions 테이블 id
+    common = {
+        "conversation_id": conversation_id,
+        "text": text,
+        "category": category,
+        "history": history,
+        "threshold": threshold,
+        "verifier": verifier.name,
+        "model_version": verifier.model_version,
         "skipped_by_filter": skipped,
         "hit": bool(result and result.hit),
         "similarity": result.similarity if result else None,
         "hit_prob": result.hit_prob if result else None,
         "cluster": result.cluster if result else None,
-        "threshold": threshold,
+        "reference_templates": references,
     }
 
     if result and result.hit:
-        return {
-            **response,
-            "source": "cache",
-            "suggestions": result.templates[:2],
-            "llm_model": None,
-            "input_tokens": 0,
-            "output_tokens": 0,
-            "cost_krw": 0.0,
-            "latency_ms": int((time.perf_counter() - start) * 1000),
-        }
+        return store.add_decision(
+            **common,
+            source="cache",
+            suggestions=result.templates[:2],
+            llm_model=None,
+            input_tokens=0,
+            output_tokens=0,
+            cost_krw=0.0,
+            latency_ms=_elapsed_ms(start),
+        )
 
-    references = [t["text"] for t in result.templates] if result else []
     llm_result = llm.generate(category, history, text, references)
-    return {
-        **response,
-        "source": "llm",
-        "suggestions": [{"text": llm_result.reply, "slots": llm_result.slots}],
-        "llm_model": llm_result.model,
-        "input_tokens": llm_result.input_tokens,
-        "output_tokens": llm_result.output_tokens,
-        "cost_krw": llm_result.cost_krw,
-        "latency_ms": int((time.perf_counter() - start) * 1000),
-    }
+    return store.add_decision(**common, **_llm_fields(llm_result), latency_ms=_elapsed_ms(start))
+
+
+def regenerate(original: Decision, store: ConversationStore, llm: LLMClient) -> Decision:
+    """같은 고객 메시지와 그때의 대화 맥락으로 LLM 답장을 다시 만든다 ("다른 답장(AI)")."""
+    start = time.perf_counter()
+    llm_result = llm.generate(original.category, original.history, original.text, original.reference_templates)
+    return store.add_decision(
+        conversation_id=original.conversation_id,
+        text=original.text,
+        category=original.category,
+        history=original.history,
+        threshold=original.threshold,
+        verifier=original.verifier,
+        model_version=original.model_version,
+        skipped_by_filter=original.skipped_by_filter,
+        hit=original.hit,
+        similarity=original.similarity,
+        hit_prob=original.hit_prob,
+        cluster=original.cluster,
+        reference_templates=original.reference_templates,
+        regenerated_from=original.id,
+        **_llm_fields(llm_result),
+        latency_ms=_elapsed_ms(start),
+    )

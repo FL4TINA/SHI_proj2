@@ -18,6 +18,22 @@
 - API 키는 백엔드에만 둔다. 프론트엔드에서 OpenAI를 직접 부르지 않는다.
 - 모든 LLM 호출의 토큰 수와 비용(원)을 DB에 기록한다.
 - ML 팀과 연결되는 곳에는 `# TODO(ML팀 연결)` 주석을 단다.
+- DB로 바꿔야 하는 곳에는 `# TODO(DB 단계)` 주석을 단다.
+
+## 임시 구현 (DB·ML 완성 후 교체)
+DB와 ML 모델이 아직 없어서 아래는 임시 구현이다. API 주소와 응답 형식은 확정본으로 만들고, 안쪽 구현만 나중에 바꾼다.
+교체할 때 함수 이름·인자·반환 형식은 유지해서 프론트엔드와 API를 고치지 않게 한다.
+
+| 항목 | 지금 (임시) | 교체 후 | 위치 |
+|---|---|---|---|
+| 저장소 | 서버 메모리 (재시작하면 사라짐) | PostgreSQL + SQLAlchemy (`app` 스키마) | `backend/app/store.py` |
+| 캐시 판정 | `MODEL_SOURCE=none` (NoCacheVerifier, 항상 미적중) | ML 팀원 모델 (`local` / `mlflow`) | `backend/app/verifier.py` |
+| 절감률·추정 절감액 | 계산하지 않음 (`/api/stats`에서 null) | 기능 완성 후 계산식 확정 | `/api/stats` |
+| 업종 목록 | 목업 14개 | ML 팀원의 업종 목록과 이름 맞춤 | `backend/app/main.py`, `frontend/src/App.jsx` |
+| docker-compose | 없음 (uvicorn 직접 실행) | backend + postgres (+ mlflow) | 루트 |
+
+- 임시 구현을 새로 추가하면 이 표에 한 줄 추가한다.
+- 교체가 끝나면 이 표에서 해당 줄을 지운다.
 
 ## 작업 방식
 - 코드를 쓰기 전에 파일 목록과 계획을 먼저 보여주고 확인을 받는다.

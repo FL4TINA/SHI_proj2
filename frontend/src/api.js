@@ -1,0 +1,43 @@
+// 백엔드 API 호출을 한곳에 모은다.
+// 주소는 /api로 시작하고, 개발 중에는 Vite 프록시(vite.config.js)가 백엔드(localhost:8000)로 넘겨준다.
+
+const CONNECTION_ERROR = '서버에 연결할 수 없습니다. 백엔드가 켜져 있는지 확인해 주세요.'
+
+async function request(path, { method = 'GET', body } = {}) {
+  let response
+  try {
+    response = await fetch(`/api${path}`, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    })
+  } catch {
+    // 네트워크 자체가 실패한 경우 (프론트 개발 서버도 꺼져 있는 등)
+    throw new Error(CONNECTION_ERROR)
+  }
+
+  // 응답 본문이 JSON이 아닐 수도 있어서(프록시 오류 등) 실패해도 멈추지 않게 한다
+  const data = await response.json().catch(() => null)
+
+  if (!response.ok) {
+    // 백엔드가 꺼져 있으면 프록시가 본문 없이 5xx를 돌려준다
+    if (!data && response.status >= 500) throw new Error(CONNECTION_ERROR)
+    // FastAPI는 {"detail": "..."} 형태로 에러를 준다. 입력 검증 실패(422)는 detail이 배열이다.
+    const detail = typeof data?.detail === 'string' ? data.detail : `요청을 처리하지 못했습니다 (${response.status})`
+    throw new Error(detail)
+  }
+  return data
+}
+
+// POST /api/conversations → { conversation_id }
+export function createConversation(category) {
+  return request('/conversations', { method: 'POST', body: { category } })
+}
+
+// POST /api/conversations/{id}/messages → 답장 초안과 판정 정보
+export function sendMessage(conversationId, { text, category, threshold }) {
+  return request(`/conversations/${conversationId}/messages`, {
+    method: 'POST',
+    body: { text, category, threshold },
+  })
+}

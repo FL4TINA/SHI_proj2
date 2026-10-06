@@ -10,5 +10,9 @@ export default defineConfig({
     port: 5173,
     // Windows 폴더를 컨테이너에 연결한 구조라 파일 변경 알림이 오지 않을 수 있어서, 주기적으로 직접 확인한다
     watch: { usePolling: true, interval: 300 },
+    // /api로 시작하는 요청은 백엔드로 넘긴다. 브라우저 입장에서는 같은 주소(5173)라 CORS 문제가 없다
+    proxy: {
+      '/api': 'http://localhost:8000',
+    },
   },
 })

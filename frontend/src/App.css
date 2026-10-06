@@ -178,6 +178,31 @@
   font-weight: 600;
 }
 
+/* 카드 상태 메시지: 기다리는 중 / 아직 없음 / 에러 */
+.card-status {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.card-error {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fdecea;
+  color: var(--danger);
+  font-size: 0.9rem;
+}
+
+.suggestion-note {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.message-empty {
+  margin: auto;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
 .suggestion-list {
   display: flex;
   flex-direction: column;
