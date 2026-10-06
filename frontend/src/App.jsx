@@ -1,94 +1,42 @@
+import { useState } from 'react'
 import './App.css'
+import CategorySelect from './components/CategorySelect.jsx'
+import ChatPanel from './components/ChatPanel.jsx'
+import SuggestionCard from './components/SuggestionCard.jsx'
 
-// F1: 레이아웃만 만든다. 대화와 추천 답장은 고정된 예시이고, 버튼은 아직 동작하지 않는다.
+// 업종 목록 (백엔드 GET /api/categories와 같은 목업). F3 이후 API에서 받아오도록 바꿀 수 있다.
+const CATEGORIES = [
+  '음식점', '카페·디저트', '베이커리', '꽃집', '의류·잡화', '미용·네일', '반려동물',
+  '가구·인테리어', '학원·과외', '사진·스튜디오', '공예·핸드메이드', '숙박·펜션', '운동·필라테스', '수리·세탁',
+]
+
+// 처음 화면에 보일 예시 대화. F3에서 실제 대화로 바뀐다.
+const INITIAL_MESSAGES = [
+  { id: 'sample-1', role: 'customer', text: '안녕하세요, 꽃다발 주문하면 언제 받을 수 있나요?' },
+  { id: 'sample-2', role: 'owner', text: '안녕하세요! 주문 확인 후 바로 안내드리겠습니다.' },
+  { id: 'sample-3', role: 'customer', text: '내일 오후까지 받을 수 있을까요?' },
+]
+
+// 여러 컴포넌트가 함께 쓰는 상태(업종, 대화 목록)는 공통 부모인 App이 가진다.
 function App() {
+  const [category, setCategory] = useState('꽃집')
+  const [messages, setMessages] = useState(INITIAL_MESSAGES)
+
+  function handleSend(text) {
+    // 기존 배열을 고치지 않고, 새 메시지를 붙인 "새 배열"로 바꾼다
+    setMessages((previous) => [...previous, { id: crypto.randomUUID(), role: 'customer', text }])
+  }
+
   return (
     <div className="app">
       <header className="app-header">
         <h1 className="app-title">사장님 답장 도우미</h1>
-        <label className="category-select">
-          <span className="category-label">업종</span>
-          <select defaultValue="꽃집">
-            <option>음식점</option>
-            <option>카페·디저트</option>
-            <option>베이커리</option>
-            <option>꽃집</option>
-            <option>의류·잡화</option>
-            <option>미용·네일</option>
-            <option>반려동물</option>
-          </select>
-        </label>
+        <CategorySelect categories={CATEGORIES} value={category} onChange={setCategory} />
       </header>
 
       <main className="workspace">
-        {/* 왼쪽: 대화 내역 + 입력창 */}
-        <section className="chat-panel" aria-label="대화 내역">
-          <h2 className="panel-title">대화 내역</h2>
-
-          <ul className="message-list">
-            <li className="message message--customer">
-              <span className="message-role">고객</span>
-              <p className="message-bubble">안녕하세요, 꽃다발 주문하면 언제 받을 수 있나요?</p>
-            </li>
-            <li className="message message--owner">
-              <span className="message-role">사장님</span>
-              <p className="message-bubble">안녕하세요! 주문 확인 후 바로 안내드리겠습니다.</p>
-            </li>
-            <li className="message message--customer">
-              <span className="message-role">고객</span>
-              <p className="message-bubble">내일 오후까지 받을 수 있을까요?</p>
-            </li>
-          </ul>
-
-          <div className="composer">
-            <input className="composer-input" type="text" placeholder="고객 메시지를 입력하세요" />
-            <button type="button" className="button button--primary">
-              전송
-            </button>
-          </div>
-        </section>
-
-        {/* 오른쪽: 답장 추천 카드 */}
-        <aside className="suggestion-card" aria-label="답장 추천">
-          <div className="suggestion-header">
-            <h2 className="panel-title">답장 추천</h2>
-            <span className="badge badge--cache">캐시</span>
-          </div>
-
-          <dl className="suggestion-meta">
-            <div>
-              <dt>유사도</dt>
-              <dd>0.91</dd>
-            </div>
-            <div>
-              <dt>비용</dt>
-              <dd>0원</dd>
-            </div>
-          </dl>
-
-          <ol className="suggestion-list">
-            {/* JSX에서 { }는 자바스크립트 자리라서, 글자 그대로의 {날짜}는 {'{날짜}'}로 쓴다 */}
-            <li className="suggestion">주문하신 꽃다발은 {'{날짜}'} {'{시간}'}까지 받아보실 수 있습니다.</li>
-            <li className="suggestion">
-              배송 가능 시간 확인 후 {'{날짜}'}까지 다시 안내드리겠습니다.
-            </li>
-          </ol>
-
-          <div className="suggestion-actions">
-            <button type="button" className="button button--primary">
-              이 답장 사용
-            </button>
-            <button type="button" className="button">
-              수정 후 사용
-            </button>
-            <button type="button" className="button">
-              다른 답장(AI)
-            </button>
-            <button type="button" className="button button--danger">
-              거절
-            </button>
-          </div>
-        </aside>
+        <ChatPanel messages={messages} onSend={handleSend} />
+        <SuggestionCard category={category} />
       </main>
     </div>
   )
