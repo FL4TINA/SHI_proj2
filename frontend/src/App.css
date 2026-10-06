@@ -384,13 +384,16 @@
 
 /* ---------- 탭 ---------- */
 .tab-bar {
-  flex: 1; /* 제목과 업종 선택 사이를 채운다 */
+  /* 기본 크기 = 탭들이 한 줄로 들어가는 너비(auto). 공간이 모자라면 탭이 찌그러지는 대신
+     헤더 안에서 업종 선택이 다음 줄로 내려간다 */
+  flex: 1 1 auto;
   display: flex;
-  flex-wrap: wrap;
   gap: 4px;
 }
 
 .tab {
+  flex-shrink: 0; /* 탭 버튼은 줄어들지 않는다 */
+  white-space: nowrap; /* "채팅 응대"가 두 줄로 쪼개지지 않게 */
   padding: 6px 12px;
   border: none;
   border-radius: 8px;
@@ -652,6 +655,13 @@
 }
 
 @media (max-width: 800px) {
+  /* 좁은 화면: 탭을 헤더 맨 아래 한 줄 전체로 내리고, 넘치면 가로로 밀어서 본다 */
+  .tab-bar {
+    order: 3;
+    flex-basis: 100%;
+    overflow-x: auto;
+  }
+
   .page {
     padding: 12px;
   }
