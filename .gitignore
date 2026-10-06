@@ -1,0 +1,25 @@
+# 가상환경·캐시
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# 원천·대용량 데이터 (AI-Hub 약관상 재배포 금지 + 용량) — 각자 AI-Hub에서 받아 prepare.py로 생성
+data/raw/
+data/raw_shop/
+data/*.npz
+data/shop_qa.parquet
+data/utterances.parquet
+data/build_texts.parquet
+data/cache.parquet
+data/cache_emb.npy
+data/*intent_clean30*
+data/*.before_fix.parquet
+reports/intent_clean/test_scored.parquet
+
+# 이전 실험(원래 라벨·민감도 라벨) 결과와 실행 로그
+reports/raw_label/
+reports/intent_clean30/
+reports/*.log
+reports/intent_clean/*.log
+reports/run*.log
