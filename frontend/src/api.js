@@ -55,3 +55,20 @@ export function sendFeedback(decisionId, { action, finalText }) {
 export function regenerate(decisionId) {
   return request(`/decisions/${decisionId}/regenerate`, { method: 'POST' })
 }
+
+// GET /api/stats → 메시지·캐시 적중·LLM 호출 수, 실제 비용 등
+export function getStats() {
+  return request('/stats')
+}
+
+// GET /api/decisions → 최근 판정 목록 (최신순)
+export function getDecisions(limit = 20) {
+  return request(`/decisions?limit=${limit}`)
+}
+
+// GET /api/logs → 처리 이력 로그 (최신순). type을 주면 그 종류만
+export function getLogs({ limit = 100, type } = {}) {
+  const params = new URLSearchParams({ limit: String(limit) })
+  if (type) params.set('type', type)
+  return request(`/logs?${params}`)
+}

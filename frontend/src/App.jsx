@@ -4,6 +4,18 @@ import { createConversation, regenerate, sendFeedback, sendMessage } from './api
 import CategorySelect from './components/CategorySelect.jsx'
 import ChatPanel from './components/ChatPanel.jsx'
 import SuggestionCard from './components/SuggestionCard.jsx'
+import TabBar from './components/TabBar.jsx'
+import DashboardPage from './pages/DashboardPage.jsx'
+import LogPage from './pages/LogPage.jsx'
+import PlaceholderPage from './pages/PlaceholderPage.jsx'
+
+const TABS = [
+  { id: 'chat', label: '채팅 응대' },
+  { id: 'dashboard', label: '대시보드' },
+  { id: 'logs', label: '로그' },
+  { id: 'simulation', label: '시뮬레이션' },
+  { id: 'settings', label: '설정' },
+]
 
 // 업종 14개 (AI-Hub 데이터의 category 값과 같아야 한다. 백엔드 GET /api/categories와 같은 목록)
 const CATEGORIES = [
@@ -17,6 +29,8 @@ const EXAMPLES = ['금일 출고되나요?', '금요일 출고되나요?']
 
 // 여러 컴포넌트가 함께 쓰는 상태는 공통 부모인 App이 가진다.
 function App() {
+  // 지금 보이는 화면. 라우터 없이 이 값 하나로 화면을 바꾼다
+  const [tab, setTab] = useState('chat')
   const [category, setCategory] = useState(DEFAULT_CATEGORY)
   const [messages, setMessages] = useState([])
   const [conversationId, setConversationId] = useState(null)
@@ -111,22 +125,42 @@ function App() {
     <div className="app">
       <header className="app-header">
         <h1 className="app-title">사장님 답장 도우미</h1>
-        <CategorySelect categories={CATEGORIES} value={category} onChange={setCategory} />
+        <TabBar tabs={TABS} value={tab} onChange={setTab} />
+        {tab === 'chat' && <CategorySelect categories={CATEGORIES} value={category} onChange={setCategory} />}
       </header>
 
-      <main className="workspace">
-        <ChatPanel messages={messages} onSend={handleSend} sending={pending !== null} examples={EXAMPLES} />
-        <SuggestionCard
-          category={category}
-          result={result}
-          pending={pending}
-          error={error}
-          notice={notice}
-          onUse={handleUse}
-          onRegenerate={handleRegenerate}
-          onReject={handleReject}
-        />
-      </main>
+      {/* 조건부 렌더링: 지금 탭의 화면만 그린다. 다른 탭으로 가면 그 화면은 사라졌다가(언마운트) 돌아오면 새로 만들어진다 */}
+      {tab === 'chat' && (
+        <main className="workspace">
+          <ChatPanel messages={messages} onSend={handleSend} sending={pending !== null} examples={EXAMPLES} />
+          <SuggestionCard
+            category={category}
+            result={result}
+            pending={pending}
+            error={error}
+            notice={notice}
+            onUse={handleUse}
+            onRegenerate={handleRegenerate}
+            onReject={handleReject}
+          />
+        </main>
+      )}
+      {tab === 'dashboard' && <DashboardPage />}
+      {tab === 'logs' && <LogPage />}
+      {tab === 'simulation' && (
+        <PlaceholderPage title="시뮬레이션">
+          기준값(threshold)을 바꿨을 때 캐시 적중률·정확도가 어떻게 달라지는지 그래프로 보여줄 화면입니다.
+          <br />
+          ML 팀원의 시뮬레이션 데이터가 준비되면 F6에서 만듭니다.
+        </PlaceholderPage>
+      )}
+      {tab === 'settings' && (
+        <PlaceholderPage title="설정">
+          캐시 판정 기준값(threshold)을 정하는 화면입니다. F6에서 만듭니다.
+          <br />
+          지금은 백엔드 .env의 DEFAULT_THRESHOLD(0.76)를 씁니다.
+        </PlaceholderPage>
+      )}
     </div>
   )
 }

@@ -1,14 +1,11 @@
 import { useState } from 'react'
+import { formatScore } from '../format.js'
 import { findSlots, matchesTemplate } from '../slots.js'
 import SlotText from './SlotText.jsx'
 
 const PENDING_MESSAGES = {
   send: '답장 초안을 만드는 중…',
   regenerate: '새 AI 답장을 만드는 중…',
-}
-
-function formatScore(value) {
-  return value === null || value === undefined ? '-' : value.toFixed(2)
 }
 
 function badgeFor(result) {
