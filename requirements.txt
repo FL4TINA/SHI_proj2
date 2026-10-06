@@ -11,4 +11,4 @@ joblib==1.6.0
 fastapi==0.142.2
 uvicorn==0.54.0
 streamlit==1.64.0
-ipykernel
+ipykernel<7  # 7.x는 VS Code Jupyter 확장과 연결이 안 될 수 있음
