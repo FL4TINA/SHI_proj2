@@ -23,3 +23,12 @@ reports/intent_clean30/
 reports/*.log
 reports/intent_clean/*.log
 reports/run*.log
+reports/_before_qafix/*.parquet
+reports/_before_dedup/*.parquet
+
+# 확인용으로 풀어 둔 전처리 데이터 CSV (원천 데이터라 재배포 금지)
+data/csv/
+# 사람 판정 정답 키 (어느 방식의 추천인지 들어 있음 → 판정 끝날 때까지 공유하지 않음)
+reports/human_review/_key.csv
+reports/human_review/결과.csv
+reports/human_review/정밀도.csv

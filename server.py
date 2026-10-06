@@ -27,8 +27,16 @@ from verifier import S_MIN, features, top2  # noqa: E402
 
 LABEL = "intent_clean"
 REP = ROOT / "reports" / LABEL
+
+
+def lgbm_threshold():
+    """verifier.py가 val에서 고른 LightGBM 확률 기준값 (정확도 95% 이상 중 적중률 최대)."""
+    r = pd.read_csv(REP / "verifier_results.csv", encoding="utf-8-sig")
+    return float(r.loc[r["방식"].str.contains("LightGBM"), "기준값(val)"].iloc[0])
+
+
 # ai = 2단계 LightGBM 판정(서비스 기본), similarity = 유사도 기준값만(당근 방식, 비교용)
-THRESHOLD = {"ai": 0.76, "similarity": 0.65}
+THRESHOLD = {"ai": lgbm_threshold(), "similarity": 0.65}
 S = {}
 
 
@@ -62,7 +70,7 @@ async def lifespan(app):
 
 
 def category_rates():
-    """업종별 예상 적중률 = test 15.5만 건에서 AI 판정(LightGBM ≥ 0.76)이 캐시로 처리한 비율."""
+    """업종별 예상 적중률 = test 셋에서 AI 판정(LightGBM ≥ 기준값)이 캐시로 처리한 비율."""
     from semantic_cache import load_shop
     df = load_shop(LABEL)
     v = df[df["split"] == "V"].reset_index(drop=True)

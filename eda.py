@@ -29,7 +29,13 @@ plt.rcParams["axes.unicode_minus"] = False
 OUT = REPORTS / "eda"
 OUT.mkdir(parents=True, exist_ok=True)
 BLUE, ORANGE, GREEN, GRAY = "#2a78d6", "#eb6834", "#1baf7a", "#9aa0a6"
-THRESHOLD = 0.76
+def lgbm_threshold():
+    """verifier.py가 val에서 고른 LightGBM 확률 기준값."""
+    r = pd.read_csv(REPORTS / "intent_clean" / "verifier_results.csv", encoding="utf-8-sig")
+    return float(r.loc[r["방식"].str.contains("LightGBM"), "기준값(val)"].iloc[0])
+
+
+THRESHOLD = lgbm_threshold()
 
 VARIABLES = [
     ("consult_id", "상담 식별자 (분할|업종|번호)", "원천", "학습/평가 분할 단위 — 같은 상담이 양쪽에 들어가지 않게 상담 단위로 나눔"),
@@ -190,7 +196,7 @@ def main():
     ax.axvline(hit.mean() * 100, color="#555", ls="--", lw=1)
     ax.text(hit.mean() * 100 + 0.3, 0, f"전체 {hit.mean():.1%}", fontsize=9)
     ax.set_xlabel("캐시로 처리한 문의 비율 (%)")
-    ax.set_title("업종별 적중률 (test, LightGBM 판정 ≥ 0.76)")
+    ax.set_title(f"업종별 적중률 (test, LightGBM 판정 ≥ {THRESHOLD:.2f})")
     ax.grid(axis="x", alpha=0.3)
     save(fig, "8_category_hit.png")
     summary.append(f"업종별 적중률 최고 {rate['적중률'].idxmax()} {rate['적중률'].max():.1%}, 최저 {rate['적중률'].idxmin()} {rate['적중률'].min():.1%}")

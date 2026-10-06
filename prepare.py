@@ -1,7 +1,8 @@
 """1단계: AI-Hub 대화 데이터 → 발화 단위 표.
 
 출력: chat_cache/data/shop_qa.parquet (소상공인 고객 주문 질의-응답, 주 실험)
-  consult_id, split, category(업종), intent, 고객 발화 text, 가게 답장 reply, ent_*(개체), norm
+  consult_id, qa_id, split, category(업종), intent, 고객 질문 text, 점원 응답 reply, ent_*(개체), norm
+  (같은 질의응답셋의 고객 질문 → 점원 응답만, 완전 중복 제거. 이상치 개수는 reports/data_quality_shop.csv)
 출력: chat_cache/data/utterances.parquet (주제별 텍스트 일상 대화, 비교군)
   dialog_id, split(T/V), platform, subject, speaker_type, line_id, speaker, sex, age, speech_act,
   text, norm(반복 비교용 정규화 텍스트), reply(상대 화자의 바로 다음 발화, 없으면 빈 문자열)
@@ -95,7 +96,12 @@ SHOP_ENTITIES = ["가격", "수량", "크기", "장소", "조직", "사람", "�
 
 
 def load_shop():
-    """소상공인 고객 주문 질의-응답: 고객(c) 발화마다 같은 상담의 바로 다음 가게(s) 발화를 답장으로 붙인다."""
+    """소상공인 고객 주문 질의-응답: 데이터 명세의 '질의응답셋'(상담번호 + QA번호)으로 고객 질문(q)과 점원 응답(a)을 짝짓는다.
+
+    쓰는 셋: 질문 1개 + 응답 1개이고, 질문자가 고객(c)·응답자가 점원(s)인 셋.
+    빼는 셋(이상치): 질문·응답 누락이나 중복, 점원이 묻고 고객이 답한 셋(고객 문의가 아님), 질문자·응답자가 같은 셋(발화자 라벨 오류).
+    빠진 개수는 reports/data_quality_shop.csv에 남긴다.
+    """
     parts = []
     for path in sorted(RAW_SHOP.glob("*.zip")):
         split = "V" if "validation" in path.name else "T"
@@ -104,32 +110,67 @@ def load_shop():
                 if name.endswith(".csv"):
                     parts.append(pd.read_csv(zf.open(name), encoding="utf-8-sig", dtype=str).assign(split=split))
     raw = pd.concat(parts, ignore_index=True)
-    raw["발화자"] = raw["발화자"].str.strip()
+    n_raw = len(raw)
+    for col in ["발화자", "QA여부", "발화문"]:
+        raw[col] = raw[col].str.strip()
     raw["seq"] = pd.to_numeric(raw["상담내순번"], errors="coerce")
-    ok = raw["seq"].notna() & raw["발화자"].isin(["c", "s"]) & raw["발화문"].notna()
-    print(f"[소상공인] 형식 이상(열 밀림 등)으로 제외한 행: {(~ok).sum():,} / {len(raw):,}")
-    raw = raw[ok]
-    raw = raw.sort_values(["split", "카테고리", "상담번호", "seq"]).reset_index(drop=True)
-    key = raw["split"] + "|" + raw["카테고리"] + "|" + raw["상담번호"]
-    nxt = raw.groupby(key)[["발화자", "발화문"] + SHOP_ENTITIES].shift(-1)
-    c = raw[raw["발화자"] == "c"].copy()
-    is_reply = (nxt.loc[c.index, "발화자"] == "s").to_numpy()
+    ok = raw["seq"].notna() & raw["발화자"].isin(["c", "s"]) & raw["QA여부"].isin(["q", "a"]) & raw["발화문"].fillna("").ne("")
+    quality = [("원천 행", n_raw), ("형식 이상 행 (열 밀림, 허용값 밖, 빈 발화) 제외", int((~ok).sum()))]
+    raw = raw[ok].sort_values(["split", "카테고리", "상담번호", "seq"]).reset_index(drop=True)
+    raw["consult_id"] = raw["split"] + "|" + raw["카테고리"] + "|" + raw["상담번호"]
+    raw["qa_id"] = raw["consult_id"] + "|" + raw["QA번호"]
+
+    # 질의응답셋 구성 점검: 질문·응답 개수와 질문자·응답자
+    sets = raw.groupby("qa_id").agg(n_q=("QA여부", lambda s: (s == "q").sum()), n_a=("QA여부", lambda s: (s == "a").sum()))
+    q = raw[raw["QA여부"] == "q"].drop_duplicates("qa_id").set_index("qa_id")
+    a = raw[raw["QA여부"] == "a"].drop_duplicates("qa_id").set_index("qa_id")
+    one = sets.index[(sets["n_q"] == 1) & (sets["n_a"] == 1)]
+    who = q.loc[one, "발화자"] + "→" + a.loc[one, "발화자"]
+    quality += [("질의응답셋 전체", len(sets)),
+                ("셋 이상: 질문만 있음 (응답 누락)", int(((sets.n_q >= 1) & (sets.n_a == 0)).sum())),
+                ("셋 이상: 응답만 있음 (질문 누락)", int(((sets.n_q == 0) & (sets.n_a >= 1)).sum())),
+                ("셋 이상: 질문 또는 응답이 2개 이상", int(((sets.n_q >= 1) & (sets.n_a >= 1) & ((sets.n_q > 1) | (sets.n_a > 1))).sum())),
+                ("정상 셋 (질문 1 + 응답 1)", len(one))]
+    quality += [(f"정상 셋 중 질문자→응답자 {k}" + {"c→s": " (사용)", "s→c": " (점원 질문, 제외)"}.get(k, " (발화자 라벨 오류, 제외)"), int(v))
+                for k, v in who.value_counts().items()]
+    use = who.index[who == "c→s"]
+    qq, aa = q.loc[use], a.loc[use]
+    quality.append(("사용한 고객 문의 → 점원 응답 쌍", len(use)))
     out = pd.DataFrame({
-        "consult_id": key[c.index], "split": c["split"], "category": c["카테고리"], "seq": c["seq"],
-        "intent": c["인텐트"], "sentiment": c["감성"], "text": c["발화문"].str.strip(),
-        "reply": nxt.loc[c.index, "발화문"].where(is_reply, "").fillna("").str.strip(),
+        "consult_id": qq["consult_id"].to_numpy(), "qa_id": qq.index.to_numpy(), "split": qq["split"].to_numpy(),
+        "category": qq["카테고리"].to_numpy(), "seq": qq["seq"].to_numpy(),
+        "intent": qq["인텐트"].to_numpy(), "sentiment": qq["감성"].to_numpy(), "text": qq["발화문"].to_numpy(),
+        "reply": aa["발화문"].to_numpy(),
     })
     for e in SHOP_ENTITIES:
-        out[f"ent_{e}"] = c[e].fillna("").str.strip()
-    reply_ents = nxt.loc[c.index, SHOP_ENTITIES].to_numpy()
-    out["reply_tmpl"] = [templatize(t, dict(zip(SHOP_ENTITIES, ev)) if ok else {})
-                         for t, ev, ok in zip(out["reply"], reply_ents, is_reply)]
+        out[f"ent_{e}"] = qq[e].fillna("").str.strip().to_numpy()
+    reply_ents = aa[SHOP_ENTITIES].to_numpy()
+    out["reply_tmpl"] = [templatize(t, dict(zip(SHOP_ENTITIES, ev))) for t, ev in zip(out["reply"], reply_ents)]
     out["reply_has_fact"] = out["reply"] != out["reply_tmpl"]
     out["norm"] = out["text"].map(normalize)
-    return out.reset_index(drop=True), len(raw)
+    out = out.sort_values(["split", "category", "consult_id", "seq"]).reset_index(drop=True)
+
+    # 완전 중복 제거: 업종·문의·답장이 글자까지 같은 행은 원천에 복사된 상담으로 보고 한 번만 남긴다.
+    # 정렬상 학습(T)이 검증(V)보다 앞이라 학습 쪽을 남기고 검증 쪽 복사본을 지운다 → 학습·평가 간 누수 방지.
+    # 문의만 같고 답장이 다른 행(실제 반복 문의)은 남긴다.
+    key = out["category"] + "" + out["text"] + "" + out["reply"]
+    dup = key.duplicated()
+    train_keys = set(key[out["split"] == "T"])
+    quality.append(("완전 중복 (업종·문의·답장 동일) 제거", int(dup.sum())))
+    quality.append(("  └ 그중 검증셋 행이 학습셋과 똑같던 것 (누수)", int((dup & (out["split"] == "V") & key.isin(train_keys)).sum())))
+    out = out[~dup].reset_index(drop=True)
+    quality.append(("최종 고객 문의 → 점원 응답 쌍", len(out)))
+    seq_dup = raw.groupby("consult_id")["seq"].apply(lambda s: s.duplicated().any())
+    quality.append(("(참고) 상담내순번이 중복된 상담 — 짝짓기는 QA번호로 하므로 그대로 둠", int(seq_dup.sum())))
+    pd.DataFrame(quality, columns=["항목", "개수"]).to_csv(ROOT / "reports" / "data_quality_shop.csv", index=False, encoding="utf-8-sig")
+    for k, v in quality:
+        print(f"  {k}: {v:,}")
+    return out, n_raw
 
 
 # 개체로 표시되지 않은 금액·숫자도 빈칸으로 ('2만3천9백원', '십구만원', '3 - 5일' 등)
+# 원천 데이터가 상호·이름을 가린 표시 ('oo 가구', '저희 oooo테이블'). 영어 단어 속 'oo'(book 등)는 건드리지 않는다
+ANON_RE = re.compile(r"(?<![A-Za-z])(?:[oO○]{2,}|\*{3,})(?![A-Za-z])")
 NUM_RE = re.compile(r"[\d일이삼사오육칠팔구십백천만,.]*\d[\d일이삼사오육칠팔구십백천만,.]*|[일이삼사오육칠팔구십백천만]{2,}(?=\s?원)")
 
 
@@ -138,6 +179,7 @@ def templatize(text, ents):
     vals = [(k, v) for k, raw in ents.items() if isinstance(raw, str) for v in raw.split("|") if v.strip()]
     for k, v in sorted(vals, key=lambda kv: -len(kv[1])):
         text = text.replace(v.strip(), "{" + k + "}")
+    text = ANON_RE.sub("{조직}", text)  # 원천에서 상호명을 가린 'oo', 'oooo' → 빈칸
     return NUM_RE.sub("{숫자}", text)
 
 

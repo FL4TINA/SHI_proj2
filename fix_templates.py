@@ -17,6 +17,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
 FIXES = DATA / "template_fixes.csv"
+DELETE = "<삭제>"  # 수정표의 '수정' 칸에 이 값을 넣으면 그 답장 틀을 추천에서 뺀다
 
 
 def has_rieul(ch):
@@ -69,18 +70,21 @@ def run(label="intent_clean"):
     manual = {}
     if FIXES.exists():
         f = pd.read_csv(FIXES, encoding="utf-8-sig")
-        manual = {(int(c), int(k)): (o, t) for c, k, o, t in zip(f["군집"], f["추천"], f["원문"], f["수정"])}
+        # 원문 문장으로 찾는다: 캐시를 다시 만들면 군집 번호는 바뀌어도 같은 답장 틀이 다시 뽑히면 수정이 그대로 적용된다
+        manual = dict(zip(f["원문"].str.strip(), f["수정"]))
     changes, used = [], 0
     for k, col in [(1, "reply1"), (2, "reply2")]:
         raw = f"{col}_raw"
         if raw not in cache:
             cache[raw] = cache[col]
         fixed = []
-        for c, t in zip(cache["cluster"], cache[raw]):
-            m = manual.get((int(c), k))
-            # 사람이 고친 문장은 원문까지 같을 때만 쓴다 (캐시를 다시 만들면 군집 번호가 바뀔 수 있다)
-            if t and m and m[0] == t.strip():
-                fixed.append(m[1])
+        for t in cache[raw]:
+            m = manual.get(t.strip()) if t else None
+            if m == DELETE:  # 손님 말투 등 답장으로 쓸 수 없는 틀 → 추천하지 않음 (화면에서 직접 입력)
+                fixed.append("")
+                used += 1
+            elif isinstance(m, str) and m:
+                fixed.append(m)
                 used += 1
             else:
                 fixed.append(clean(t) if t else t)

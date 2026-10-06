@@ -3,7 +3,7 @@
 같은 1단계 후보(유사도 ≥ 0.8)와 같은 33개 특징으로 세 모델을 비교한다.
   - 로지스틱 회귀 (선형 기준 모델), 랜덤 포레스트, LightGBM
   - 모델마다 작은 탐색 공간을 두고 val에서 고른다 → test는 최종 보고에만 쓴다
-  - 선택 기준(목표 지표): val에서 정확도 95% 이상을 지키는 기준값 중 적중률 최대 (서비스 목표와 같음)
+  - 선택 기준(목표 지표): val에서 정밀도 95% 이상을 지키는 기준값 중 적중률 최대 (서비스 목표와 같음)
   - LightGBM 조기 종료는 학습셋 안에서 상담 단위로 떼어 둔 10%로 한다 (val을 두 번 쓰지 않도록)
 특징 묶음 제거 실험: 튜닝된 LightGBM에서 묶음 하나씩 빼고 다시 학습해 val/test 적중률 변화를 본다.
 
@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import average_precision_score, roc_auc_score
+from sklearn.metrics import accuracy_score, average_precision_score, confusion_matrix, f1_score, precision_score, recall_score, roc_auc_score
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
@@ -75,12 +75,20 @@ def summarize(name, params, va, te, secs):
            "ROC-AUC(test)": roc_auc_score(te["y"][te["keep"]], te["p"][te["keep"]]),
            "학습 시간(초)": round(secs, 1)}
     if p is None:
-        row.update({"기준값(val)": np.nan, "적중률(val)": 0.0, "적중률(test)": np.nan, "정확도(test)": np.nan})
+        row.update({"기준값(val)": np.nan, "적중률(val)": 0.0, "적중률(test)": np.nan, "정밀도(test)": np.nan})
     else:
         at = ct[ct["threshold"] == p["threshold"]].iloc[0]
         row.update({"기준값(val)": p["threshold"], "적중률(val)": p["hit_rate"],
-                    "적중률(test)": at["hit_rate"], "정확도(test)": at["precision"]})
+                    "적중률(test)": at["hit_rate"], "정밀도(test)": at["precision"]})
+        row.update(cls_metrics(te["y"][te["keep"]], te["p"][te["keep"]] >= p["threshold"]))
     return row, ct
+
+
+def cls_metrics(y, pred):
+    """1단계 후보(유사도 ≥ 0.8) 안에서의 분류 지표. 양성 = 매칭된 캐시와 같은 질문(인텐트 일치), 예측 양성 = 저장된 답장 추천."""
+    tn, fp, fn, tp = confusion_matrix(y, pred, labels=[0, 1]).ravel()
+    return {"Accuracy(후보)": accuracy_score(y, pred), "Precision(후보)": precision_score(y, pred, zero_division=0),
+            "Recall(후보)": recall_score(y, pred), "F1(후보)": f1_score(y, pred), "TP": int(tp), "FP": int(fp), "FN": int(fn), "TN": int(tn)}
 
 
 def val_hit(va):
@@ -133,7 +141,11 @@ def main():
                  "AP(test)": average_precision_score(te["yk"], te["s1"][te["keep"]]),
                  "ROC-AUC(test)": roc_auc_score(te["yk"], te["s1"][te["keep"]]), "학습 시간(초)": 0.0,
                  "기준값(val)": np.nan if p is None else p["threshold"], "적중률(val)": 0.0 if p is None else p["hit_rate"],
-                 "적중률(test)": np.nan, "정확도(test)": np.nan})
+                 "적중률(test)": np.nan, "정밀도(test)": np.nan})
+    if p is not None:
+        at = ct[ct["threshold"] == p["threshold"]].iloc[0]
+        rows[-1].update({"적중률(test)": at["hit_rate"], "정밀도(test)": at["precision"]})
+        rows[-1].update(cls_metrics(te["yk"], te["s1"][te["keep"]] >= p["threshold"]))
     curves["유사도만 (모델 없음)"] = ct
 
     # 1) 로지스틱 회귀: 규제 강도 C
@@ -204,24 +216,24 @@ def main():
     res.to_csv(reports / "model_compare.csv", index=False, encoding="utf-8-sig")
     pd.DataFrame(tune_log).to_csv(reports / "model_compare_tuning.csv", index=False, encoding="utf-8-sig")
     show = res.drop(columns="설정").copy()
-    for col in ["적중률(val)", "적중률(test)", "정확도(test)"]:
+    for col in ["적중률(val)", "적중률(test)", "정밀도(test)", "Accuracy(후보)", "Precision(후보)", "Recall(후보)", "F1(후보)"]:
         show[col] = (show[col] * 100).round(1)
     for col in ["AP(val)", "AP(test)", "ROC-AUC(test)"]:
         show[col] = show[col].round(3)
-    print(f"\n[모델 비교] 기준값은 val에서 정확도 {TARGET_PRECISION:.0%} 이상 중 적중률 최대 → test")
+    print(f"\n[모델 비교] 기준값은 val에서 정밀도 {TARGET_PRECISION:.0%} 이상 중 적중률 최대 → test")
     print(show.to_string(index=False))
 
     # 5) 특징 묶음 하나씩 빼기 (튜닝된 LightGBM 설정)
     abl = [{"제외한 특징 묶음": "없음 (33개 전부)", "특징 수": len(FEATURES), "적중률(val)": row["적중률(val)"],
-            "적중률(test)": row["적중률(test)"], "정확도(test)": row["정확도(test)"], "AP(test)": row["AP(test)"]}]
+            "적중률(test)": row["적중률(test)"], "정밀도(test)": row["정밀도(test)"], "AP(test)": row["AP(test)"]}]
     for gname, gcols in GROUPS.items():
         cols = [f for f in FEATURES if f not in gcols]
         mm = fit_lgbm(tuned_params, tr, cols, inner)
         score_val_test(lambda X: mm.predict_proba(X[cols])[:, 1], va, te)
         r, _ = summarize(gname, "", va, te, 0)
         abl.append({"제외한 특징 묶음": gname, "특징 수": len(cols), "적중률(val)": r["적중률(val)"],
-                    "적중률(test)": r["적중률(test)"], "정확도(test)": r["정확도(test)"], "AP(test)": r["AP(test)"]})
-        print(f"  - {gname} 제외: val 적중률 {r['적중률(val)']:.1%}, test 적중률 {r['적중률(test)']:.1%} @ {r['정확도(test)']:.1%}")
+                    "적중률(test)": r["적중률(test)"], "정밀도(test)": r["정밀도(test)"], "AP(test)": r["AP(test)"]})
+        print(f"  - {gname} 제외: val 적중률 {r['적중률(val)']:.1%}, test 적중률 {r['적중률(test)']:.1%} @ {r['정밀도(test)']:.1%}")
     pd.DataFrame(abl).to_csv(reports / "model_compare_ablation.csv", index=False, encoding="utf-8-sig")
 
     # 특징 중요도 (튜닝된 LightGBM gain) + 로지스틱 계수
@@ -230,7 +242,7 @@ def main():
     pd.DataFrame({"gain 비율(LightGBM)": imp, "표준화 계수(로지스틱)": coef.reindex(imp.index)}).to_csv(
         reports / "feature_importance.csv", encoding="utf-8-sig")
 
-    # 그림: test 적중률-정확도 곡선
+    # 그림: test 적중률-정밀도 곡선
     fig, ax = plt.subplots(figsize=(7.5, 5))
     for name, ct in curves.items():
         ok = ct.dropna()
@@ -238,11 +250,11 @@ def main():
                 lw=2.4 if "튜닝" in name else 1.6)
         r = res[res["모델"] == name].iloc[0]
         if not np.isnan(r["적중률(test)"]):
-            ax.scatter(r["적중률(test)"] * 100, r["정확도(test)"] * 100, color=COLORS[name], s=40, zorder=3)
+            ax.scatter(r["적중률(test)"] * 100, r["정밀도(test)"] * 100, color=COLORS[name], s=40, zorder=3)
     ax.axhline(TARGET_PRECISION * 100, color="#555", ls="--", lw=1)
-    ax.text(0.5, TARGET_PRECISION * 100 + 0.3, "정확도 95% 목표", fontsize=9, color="#555")
+    ax.text(0.5, TARGET_PRECISION * 100 + 0.3, "정밀도 95% 목표", fontsize=9, color="#555")
     ax.set_xlabel("적중률 (캐시로 처리한 문의 비율, %)")
-    ax.set_ylabel("정확도 (적중 중 같은 질문 비율, %)")
+    ax.set_ylabel("정밀도 (적중 중 같은 질문 비율, %)")
     ax.set_ylim(70, 100.5)
     ax.set_title("2단계 판정 모델 비교 (test, 점 = val에서 고른 기준값)")
     ax.grid(alpha=0.3)

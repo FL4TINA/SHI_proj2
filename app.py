@@ -24,9 +24,17 @@ from verifier import S_MIN, features, top2  # noqa: E402
 
 LABEL = "intent_clean"
 REP = ROOT / "reports" / LABEL
+
+
+def lgbm_threshold():
+    """verifier.py가 val에서 고른 LightGBM 확률 기준값."""
+    r = pd.read_csv(REP / "verifier_results.csv", encoding="utf-8-sig")
+    return float(r.loc[r["방식"].str.contains("LightGBM"), "기준값(val)"].iloc[0])
+
+
 MODES = {
     "원문 방식 (유사도 기준값)": {"col": "sim", "default": 0.65, "min": 0.50, "max": 0.98, "step": 0.01},
-    "LightGBM 판정 (확률 기준값)": {"col": "p", "default": 0.76, "min": 0.0, "max": 1.0, "step": 0.01},
+    "LightGBM 판정 (확률 기준값)": {"col": "p", "default": lgbm_threshold(), "min": 0.0, "max": 1.0, "step": 0.01},
 }
 plt.rcParams["font.family"] = "Malgun Gothic"
 plt.rcParams["axes.unicode_minus"] = False
@@ -128,7 +136,7 @@ with st.sidebar:
     mode = st.radio("판정 방식", list(MODES))
     cfg = MODES[mode]
     thr = st.slider("기준값", cfg["min"], cfg["max"], cfg["default"], cfg["step"])
-    st.caption("원문 방식 기본값 0.65(당근 블로그), LightGBM 기본값 0.76(정리된 라벨 기준 정확도 95%를 val에서 맞춘 값)")
+    st.caption(f"원문 방식 기본값 0.65(당근 블로그), LightGBM 기본값 {MODES['LightGBM 판정 (확률 기준값)']['default']:.2f}(정리된 라벨 기준 정확도 95%를 val에서 맞춘 값)")
     st.divider()
     if st.button("집계 초기화"):
         ss.n_query = ss.n_hit = ss.n_llm = 0
@@ -263,7 +271,7 @@ with tab_sim:
     fig.tight_layout()
     st.pyplot(fig)
 
-    st.markdown("**사람 판정으로 확인한 지점** (Claude가 50~100개씩 판정, 사용자 검토 전 — 라벨 기준 정확도와 차이가 있음)")
+    st.markdown("**사람 판정으로 확인한 지점** (질의응답셋 기준으로 짝짓기를 고치기 **전** 데이터에서 Claude가 50~100개씩 판정, 사용자 검토 전 — 새 데이터로 다시 판정 필요)")
     st.table(pd.DataFrame([
         {"운영 지점": "원문 방식, 유사도 0.65", "적중률": "61.4%", "사람 판정 정확도": "약 60% (46~72%)", "100건당 맞는/틀린 캐시": "36.8 / 24.6"},
         {"운영 지점": "LightGBM, 확률 0.76", "적중률": "18.8%", "사람 판정 정확도": "약 86% (74~93%)", "100건당 맞는/틀린 캐시": "16.2 / 2.6"},
