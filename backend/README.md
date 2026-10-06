@@ -37,6 +37,9 @@ curl -s -X POST localhost:8000/api/decisions/1/regenerate
 # 5) 통계와 최근 판정 목록
 curl -s localhost:8000/api/stats
 curl -s "localhost:8000/api/decisions?limit=20"
+
+# 6) 처리 이력 로그 (LLM 호출만 보기)
+curl -s "localhost:8000/api/logs?type=llm_call&limit=20"
 ```
 
 응답 예시 (`source`가 `llm`이면 LLM이 만든 답장, `cache`면 캐시 답장):
@@ -60,6 +63,7 @@ curl -s "localhost:8000/api/decisions?limit=20"
 | POST | `/api/decisions/{id}/feedback` | `{action, final_text?}` action: `template_1`·`template_2`(캐시 답장), `llm`, `edited`, `reject` |
 | POST | `/api/decisions/{id}/regenerate` | 다른 답장(AI). 메시지 API와 같은 형식, 새 `decision_id` |
 | GET | `/api/decisions?limit=20` | 최근 판정 목록 (피드백 포함) |
+| GET | `/api/logs?limit=100&type=` | 처리 이력 로그 (최신순): 대화 생성·메시지·판정·LLM 호출·다시 생성·피드백·오류 |
 | GET | `/api/stats` | 메시지·캐시 적중·LLM 호출·다시 생성·피드백 수, 실제 비용. 절감률 항목은 아직 null |
 | GET | `/api/categories` | 업종 14개 (AI-Hub 데이터 기준) |
 | GET | `/api/model` | 판정 방식, 모델 버전, LLM 제공자·모델 |

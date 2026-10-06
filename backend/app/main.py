@@ -51,6 +51,16 @@ class MessageOut(BaseModel):
 
 FeedbackAction = Literal["template_1", "template_2", "llm", "edited", "reject"]
 
+FEEDBACK_LABELS = {
+    "template_1": "캐시 답장 1 사용",
+    "template_2": "캐시 답장 2 사용",
+    "llm": "AI 답장 사용",
+    "edited": "수정 후 사용",
+    "reject": "거절",
+}
+
+EventType = Literal["conversation", "message", "decision", "llm_call", "regenerate", "feedback", "error"]
+
 
 class FeedbackIn(BaseModel):
     action: FeedbackAction
@@ -78,6 +88,16 @@ class DecisionSummary(BaseModel):
     llm_model: str | None
     regenerated_from: int | None
     feedback: FeedbackAction | None
+
+
+class EventOut(BaseModel):
+    id: int
+    created_at: datetime
+    type: EventType
+    message: str
+    conversation_id: int | None
+    decision_id: int | None
+    data: dict
 
 
 class StatsOut(BaseModel):
@@ -124,9 +144,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="판정을 찾을 수 없습니다")
         return decision
 
+    def log_error(message: str, **ids) -> None:
+        app.state.store.add_event("error", message, **ids)
+
     @app.post("/api/conversations")
     def create_conversation(body: ConversationIn | None = None) -> dict:
-        return {"conversation_id": app.state.store.create(body.category if body else None)}
+        category = body.category if body else None
+        conversation_id = app.state.store.create(category)
+        app.state.store.add_event(
+            "conversation", f"대화 {conversation_id} 생성 · {category or '업종 없음'}", conversation_id=conversation_id
+        )
+        return {"conversation_id": conversation_id}
 
     @app.post("/api/conversations/{conversation_id}/messages", response_model=MessageOut)
     def post_message(conversation_id: int, body: MessageIn) -> dict:
@@ -139,6 +167,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.store, app.state.verifier, app.state.llm,
             )
         except LLMError as e:
+            log_error(f"답장 생성 실패: {e}", conversation_id=conversation_id)
             raise HTTPException(status_code=502, detail=str(e)) from e
         return decision_response(decision)
 
@@ -149,6 +178,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             decision = regenerate(original, app.state.store, app.state.llm)
         except LLMError as e:
+            log_error(f"다른 답장 생성 실패: {e}", conversation_id=original.conversation_id, decision_id=decision_id)
             raise HTTPException(status_code=502, detail=str(e)) from e
         return decision_response(decision)
 
@@ -164,6 +194,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # 사장님이 보낸 답장을 대화 기록에 넣어, 다음 메시지에서 LLM이 맥락을 보게 한다
         if body.action != "reject":
             app.state.store.add_message(decision.conversation_id, "owner", body.final_text.strip())
+        summary = FEEDBACK_LABELS[body.action] + (f' · "{body.final_text.strip()}"' if body.action != "reject" else "")
+        app.state.store.add_event(
+            "feedback", summary, conversation_id=decision.conversation_id, decision_id=decision_id, action=body.action
+        )
         return {"feedback_id": feedback.id, "decision_id": decision_id, "action": feedback.action}
 
     @app.get("/api/decisions", response_model=list[DecisionSummary])
@@ -187,6 +221,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "feedback": (f.action if (f := store.get_feedback(d.id)) else None),
             }
             for d in store.list_decisions(limit)
+        ]
+
+    @app.get("/api/logs", response_model=list[EventOut])
+    def list_logs(
+        limit: int = Query(default=100, ge=1, le=1000),
+        type: EventType | None = None,
+    ) -> list[dict]:
+        """처리 이력 로그 (최근 것부터). type으로 한 종류만 볼 수 있다."""
+        return [
+            {
+                "id": e.id,
+                "created_at": e.created_at,
+                "type": e.type,
+                "message": e.message,
+                "conversation_id": e.conversation_id,
+                "decision_id": e.decision_id,
+                "data": e.data,
+            }
+            for e in app.state.store.list_events(limit, type)
         ]
 
     @app.get("/api/stats", response_model=StatsOut)

@@ -1,10 +1,11 @@
 """임시 저장소(서버 메모리). 서버를 다시 켜면 사라진다.
 
-TODO(DB 단계): PostgreSQL의 conversations / messages / decisions / feedback 테이블로 교체.
+TODO(DB 단계): PostgreSQL의 conversations / messages / decisions / feedback / events 테이블로 교체.
 교체할 때 이 클래스의 메서드 이름·인자·반환 형식은 그대로 둔다 (pipeline.py, main.py가 이 모양에 의존한다).
 """
 
 import threading
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -59,6 +60,23 @@ class Feedback:
     created_at: datetime
 
 
+@dataclass
+class Event:
+    """처리 이력 로그 한 줄 (로그 탭). type: conversation | message | decision | llm_call | regenerate | feedback | error"""
+
+    id: int
+    created_at: datetime
+    type: str
+    message: str  # 사람이 읽는 한 줄 요약
+    conversation_id: int | None = None
+    decision_id: int | None = None
+    data: dict = field(default_factory=dict)  # 토큰 수, 비용 등 세부 값
+
+
+# 메모리가 끝없이 늘지 않게 최근 이벤트만 남긴다 (DB로 옮기면 필요 없음)
+MAX_EVENTS = 5000
+
+
 class FeedbackExistsError(Exception):
     """이미 피드백을 받은 판정에 다시 보낸 경우."""
 
@@ -68,7 +86,8 @@ class ConversationStore:
         self._conversations: dict[int, Conversation] = {}
         self._decisions: dict[int, Decision] = {}
         self._feedback: dict[int, Feedback] = {}  # decision_id → Feedback
-        self._next_ids = {"conversation": 1, "decision": 1, "feedback": 1}
+        self._events: deque[Event] = deque(maxlen=MAX_EVENTS)
+        self._next_ids = {"conversation": 1, "decision": 1, "feedback": 1, "event": 1}
         self._lock = threading.Lock()
 
     def _next_id(self, kind: str) -> int:
@@ -119,6 +138,20 @@ class ConversationStore:
 
     def get_feedback(self, decision_id: int) -> Feedback | None:
         return self._feedback.get(decision_id)
+
+    # ---------- 처리 이력 로그 ----------
+    def add_event(
+        self, type: str, message: str, *, conversation_id: int | None = None, decision_id: int | None = None, **data
+    ) -> Event:
+        with self._lock:
+            event = Event(self._next_id("event"), _now(), type, message, conversation_id, decision_id, data)
+            self._events.append(event)
+        return event
+
+    def list_events(self, limit: int = 100, type: str | None = None) -> list[Event]:
+        """최근 이벤트부터. type을 주면 그 종류만."""
+        events = [e for e in reversed(self._events) if type is None or e.type == type]
+        return events[:limit]
 
     # ---------- 통계 ----------
     def stats(self) -> dict:
