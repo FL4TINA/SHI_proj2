@@ -216,6 +216,110 @@
   background: var(--surface-muted);
 }
 
+/* 답장 속 빈칸 {날짜} 등: 노란 형광펜 */
+.slot {
+  padding: 0 3px;
+  border-radius: 4px;
+  background: #fff1b8;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* 답장이 2개일 때 고르는 버튼 */
+.suggestion--choice {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.suggestion--selected {
+  border-color: var(--accent);
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.suggestion-number {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+/* 수정 후 사용: 편집창 */
+.suggestion-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.editor-label {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.editor-textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  font: inherit;
+  resize: vertical;
+}
+
+.editor-hint {
+  font-size: 0.85rem;
+  color: var(--llm);
+}
+
+.editor-hint--ok {
+  color: var(--cache);
+}
+
+.editor-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.editor-actions .button {
+  flex: 1;
+}
+
+/* 대조 예시 버튼 */
+.example-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.example-label {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.example-chip {
+  padding: 4px 10px;
+  border: 1px dashed var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.example-chip:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.example-chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .suggestion-actions {
   display: grid;
   grid-template-columns: 1fr 1fr; /* 버튼 4개를 2×2로 */

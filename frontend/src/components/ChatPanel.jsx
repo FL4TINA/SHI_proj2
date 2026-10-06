@@ -6,7 +6,8 @@ const ROLE_LABELS = { customer: '고객', owner: '사장님' }
 // 대화 목록(messages)은 부모가 주고, 전송할 글은 onSend로 부모에게 넘긴다.
 // 입력 중인 글자(draft)는 이 컴포넌트 안에서만 쓰므로 여기서 상태로 가진다.
 // sending: 답장을 기다리는 중이면 true. 그동안은 다시 보내지 못하게 한다.
-function ChatPanel({ messages, onSend, sending }) {
+// examples: 눌러서 바로 보내는 예시 문장들
+function ChatPanel({ messages, onSend, sending, examples = [] }) {
   const [draft, setDraft] = useState('')
   const listRef = useRef(null)
 
@@ -37,6 +38,23 @@ function ChatPanel({ messages, onSend, sending }) {
           </li>
         ))}
       </ul>
+
+      {examples.length > 0 && (
+        <div className="example-row">
+          <span className="example-label">예시</span>
+          {examples.map((example) => (
+            <button
+              key={example}
+              type="button"
+              className="example-chip"
+              onClick={() => onSend(example)}
+              disabled={sending}
+            >
+              {example}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* 버튼을 누르거나 입력창에서 Enter를 치면 onSubmit이 실행된다 */}
       <form className="composer" onSubmit={handleSubmit}>

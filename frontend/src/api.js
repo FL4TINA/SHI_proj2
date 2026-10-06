@@ -41,3 +41,17 @@ export function sendMessage(conversationId, { text, category, threshold }) {
     body: { text, category, threshold },
   })
 }
+
+// POST /api/decisions/{id}/feedback → 사장님이 어떤 버튼을 눌렀는지 기록
+// action: template_1 | template_2 (캐시 답장) | llm (AI 답장) | edited (수정 후 사용) | reject (거절)
+export function sendFeedback(decisionId, { action, finalText }) {
+  return request(`/decisions/${decisionId}/feedback`, {
+    method: 'POST',
+    body: { action, final_text: finalText },
+  })
+}
+
+// POST /api/decisions/{id}/regenerate → 같은 고객 메시지로 AI 답장을 다시 만든다 (새 decision_id)
+export function regenerate(decisionId) {
+  return request(`/decisions/${decisionId}/regenerate`, { method: 'POST' })
+}
