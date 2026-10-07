@@ -43,3 +43,6 @@ mlartifacts/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+
+# 배포 ZIP 내부에서 자동 생성하는 파일 목록.
+/release-manifest.json

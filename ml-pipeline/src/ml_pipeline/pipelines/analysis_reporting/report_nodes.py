@@ -62,7 +62,8 @@ def create_research_report(eda, comparison, ablation, importance, test, build, c
     fig, ax = plt.subplots(figsize=(9, 4))
     for y, group in test.groupby("y"):
         ax.hist(group["sim"], bins=np.linspace(0, 1, 51), density=True, alpha=.5, label="same intent" if y else "different intent")
-    ax.axvline(thresholds["candidate_similarity"], color="#222222", linestyle="--", label="candidate gate")
+    if thresholds["candidate_similarity"] is not None:
+        ax.axvline(thresholds["candidate_similarity"], color="#222222", linestyle="--", label="candidate gate")
     ax.set(title="전체 test 문의의 유사도 분포", xlabel="similarity", ylabel="density")
     ax.legend()
     files["7_similarity.png"] = image_bytes(fig)

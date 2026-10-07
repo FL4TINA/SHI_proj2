@@ -3,16 +3,20 @@ mlops:
   handoff:
     samples:
       count: 10
-      tolerance: 0.00001
+      tolerance: 0.01
+      path: null  # 담당자가 확인한 sample_10.csv
+      expected: null  # 담당자가 확인한 expected.json
     backend:
       contract_confirmed: false
       base_url: ""  # 파이프라인 컨테이너가 접속할 수 있는 확정 HTTP(S) 주소.
       reload_path: /admin/reload
       ready_path: /readyz
       model_path: /api/model
+      bundle_version_field: bundle_version  # 검증한 묶음 식별자도 같은지 확인
       version_field: model_version
-      token_env: BACKEND_ADMIN_TOKEN
-      token_header: X-Admin-Token
-      reload_body: {}  # 상대 서버가 읽을 경로/URI와 실제 본문 규격이 오면 채운다.
+      token_env: MODEL_ADMIN_TOKEN
+      token_header: Authorization
+      token_prefix: "Bearer "
+      reload_body: {version: ""}  # 상대 서버가 읽을 경로/URI와 실제 본문 규격이 오면 채운다.
       timeout_seconds: 180
       poll_seconds: 1

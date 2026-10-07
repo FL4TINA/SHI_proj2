@@ -2,6 +2,7 @@
 튜닝 함수는 test를 아예 받지 않는다. 연구용 모델을 바꿔도 서비스용 verifier_model은 보존한다."""
 import json
 import logging
+from functools import partial
 import pickle
 from time import perf_counter
 
@@ -28,12 +29,12 @@ logger = logging.getLogger(__name__)
 FEATURE_GROUPS = {"similarity": FEATURES[:2], "cluster": FEATURES[2:7], "surface": FEATURES[7:15], "words": FEATURES[15:]}
 
 
-def choose_threshold(frame, scores, target, similarity=False, candidate_similarity=.8):
+def choose_threshold(frame, scores, target, similarity=False, candidate_similarity=.8, min_hits=1):
     """val에서 목표 정밀도를 넘는 통과선 중 적중률이 가장 큰 것을 고른다.
     없으면 None을 반환하여 실제 평가에서 아무 문의도 채택하지 않게 한다."""
-    grid = np.round(np.arange(candidate_similarity, 1.0001, .005), 3) if similarity else np.round(np.arange(0, 1.0001, .01), 2)
+    grid = np.round(np.arange(candidate_similarity if candidate_similarity is not None else 0., 1.0001, .005), 3) if similarity else np.round(np.arange(0, 1.0001, .01), 2)
     curve = threshold_curve(frame, scores, grid)
-    eligible = curve.loc[curve["precision"].ge(target)]
+    eligible = curve.loc[curve["precision"].ge(target) & curve["hits"].ge(min_hits)]
     row = eligible.sort_values(["hit_rate", "threshold"], ascending=[False, True]).iloc[0] if len(eligible) else None
     return {"threshold": float(row["threshold"]) if row is not None else None,
             "val_hit_rate": float(row["hit_rate"]) if row is not None else 0.0,
@@ -99,6 +100,7 @@ def fit_trial(kind, training, names, parameters, verifier):
 def tune_composite_models(models, val, target, config):
     """두/세 모델 결합과 1차→2차 구조를 val에서 선택한다. test는 입력으로 받지 않는다.
     이미 학습한 모델의 val 점수를 재사용해 탐색 계산을 줄인다. 최종 추론은 실제 부품을 호출한다."""
+    choose = partial(choose_threshold, min_hits=config.get("min_val_hits",1))
     added, selections, trials, curves = {}, {}, [], []
     scores = {name: predict_rows(models[name], val, FEATURES) for name in ("logistic", "random_forest", "lightgbm_tuned")}
     weights = config.get("voting_lgb_weights", [.25, .5, .75])
@@ -111,7 +113,7 @@ def tune_composite_models(models, val, target, config):
         for index, weight in enumerate(weights, 1):
             shares = [(1 - weight) / (len(members) - 1)] * (len(members) - 1) + [weight]
             probabilities = sum(part * scores[member] for part, member in zip(shares, members))
-            selected, curve = choose_threshold(val, probabilities, target)
+            selected, curve = choose(val, probabilities, target)
             parameters = {"members": members, "weights": shares}
             trials.append({"model": name, "trial": index, "parameters": json.dumps(parameters), **selected})
             if best is None or selected["val_hit_rate"] > best["val_hit_rate"]:
@@ -131,7 +133,7 @@ def tune_composite_models(models, val, target, config):
             middle = keep & (first_scores >= reject) & (first_scores <= accept)
             combined = np.where(first_scores < reject, -1., first_scores)
             combined[middle] = scores["lightgbm_tuned"][middle]
-            selected, curve = choose_threshold(val, combined, target)
+            selected, curve = choose(val, combined, target)
             fraction = float(middle.sum() / keep.sum()) if keep.any() else 0.
             parameters = {"first": first, "second": "lightgbm_tuned", "reject_below": reject, "accept_above": accept}
             trials.append({"model": name, "trial": index, "parameters": json.dumps(parameters), "val_stage2_fraction": fraction, **selected})
@@ -153,6 +155,7 @@ def tune_comparison_models(train, val, base_model, config, verifier):
     같은 33개 특징을 사용하고 의도 라벨은 정답 y로만 쓴다.
     이어서 선택된 LGB의 특징 네 묶음을 하나씩 빼서 다시 학습한다.
     기존 서비스 모델은 자동 교체하지 않는다."""
+    choose = partial(choose_threshold, min_hits=verifier.get("min_val_hits",200))
     training = train.loc[train["keep"]].reset_index(drop=True)
     if training.empty or training["y"].nunique() != 2 or val.empty:
         raise ValueError("모델 비교용 T 후보에 정답·오답과 별도 val 문의가 필요합니다.")
@@ -165,10 +168,10 @@ def tune_comparison_models(train, val, base_model, config, verifier):
     base_parameters["reg_lambda"] = base_model.get_params().get("reg_lambda", 0.0)
     models, selections, trials, curves = {"lightgbm_base": base_model}, {}, [], []
     target = verifier["target_precision"]
-    selections["similarity"], curve = choose_threshold(val, val["sim"].to_numpy(), target, True, verifier["candidate_similarity"])
+    selections["similarity"], curve = choose(val, val["sim"].to_numpy(), target, True, verifier["candidate_similarity"])
     selections["similarity"].update(fit_seconds=0.)
     curves.append(curve.assign(model="similarity"))
-    selections["lightgbm_base"], curve = choose_threshold(val, predict_rows(base_model, val, FEATURES), target)
+    selections["lightgbm_base"], curve = choose(val, predict_rows(base_model, val, FEATURES), target)
     selections["lightgbm_base"].update(features=FEATURES, parameters=base_parameters, fit_seconds=getattr(base_model, "_shi_fit_seconds", None))
     curves.append(curve.assign(model="lightgbm_base"))
     searches = {
@@ -194,7 +197,7 @@ def tune_comparison_models(train, val, base_model, config, verifier):
                 started = perf_counter()
                 model = fit_trial(kind, training, FEATURES, parameters, verifier)
                 seconds = perf_counter() - started
-                selected, _ = choose_threshold(val, predict_rows(model, val, FEATURES), target)
+                selected, _ = choose(val, predict_rows(model, val, FEATURES), target)
                 selected.update(features=FEATURES, parameters=parameters, fit_seconds=seconds)
                 trials.append({"model": kind, "trial": index, "parameters": json.dumps(parameters, sort_keys=True),
                                **{key: selected[key] for key in ("threshold", "val_hit_rate", "val_precision", "achievable_on_val", "fit_seconds")}})
@@ -202,10 +205,10 @@ def tune_comparison_models(train, val, base_model, config, verifier):
                 if best is None or selected["val_hit_rate"] > best["val_hit_rate"]:
                     best, winner = selected, model
             models[kind], selections[kind] = winner, best
-            _, curve = choose_threshold(val, predict_rows(winner, val, FEATURES), target)
+            _, curve = choose(val, predict_rows(winner, val, FEATURES), target)
             curves.append(curve.assign(model=kind))
         if config.get("composites", True):
-            added, selected, extra_trials, extra_curves = tune_composite_models(models, val, target, config)
+            added, selected, extra_trials, extra_curves = tune_composite_models(models, val, target, {**config,"min_val_hits":verifier.get("min_val_hits",200)})
             models.update(added); selections.update(selected); trials.extend(extra_trials); curves.extend(extra_curves)
         # 특징 제거도 val에서만 통과선을 고른다. test에서는 이미 고른 것을 적용한다.
         for group, removed in (FEATURE_GROUPS.items() if config.get("run_ablation", True) else []):
@@ -213,7 +216,7 @@ def tune_comparison_models(train, val, base_model, config, verifier):
             parameters = selections["lightgbm_tuned"]["parameters"]
             started = perf_counter()
             model = fit_trial("lightgbm_tuned", training, names, parameters, verifier)
-            selected, curve = choose_threshold(val, predict_rows(model, val, names), target)
+            selected, curve = choose(val, predict_rows(model, val, names), target)
             selected.update(features=names, parameters=parameters, fit_seconds=perf_counter() - started)
             models[f"without_{group}"], selections[f"without_{group}"] = model, selected
             curves.append(curve.assign(model=f"without_{group}"))

@@ -23,32 +23,9 @@ logger = logging.getLogger(__name__)
 
 
 def top_two(vectors, cache_vectors, batch_size=1024):
-    """[보조 함수] 문의마다 가장 비슷한 대표 문의 1등·2등을 찾는다.
-    
-    입력: 문의 벡터(vectors), 캐시 대표 문의 벡터(cache_vectors), 검색 묶음 크기.
-    처리: 문의 묶음과 캐시 벡터를 곱해 유사도 점수를 계산하고 높은 두 개를 고른다.
-    출력 순서: 1등 유사도, 2등 유사도, 1등 캐시의 행 번호.
-    
-    encode_texts가 길이를 1로 맞춘 벡터를 만들므로 내적은 코사인 유사도에 해당한다.
-    코사인 유사도는 두 숫자 목록이 향하는 방향이 얼마나 비슷한지를 나타내는 점수다.
-    예: 1등 0.91, 2등 0.60이면 차이가 크지만 둘 다 0.91이면 판단이 더 애매할 수 있다.
-    점수가 같으면 캐시에 먼저 나온 행을 우선하여 재실행 결과를 일정하게 만든다.
-    캐시는 적어도 2개 필요하다. 유사도 점수를 정답일 확률로 해석하면 안 된다."""
-    if len(cache_vectors) < 2 or cache_vectors.ndim != 2:
-        raise ValueError("후보 검색에는 캐시 대표 임베딩이 2개 이상 필요합니다.")
-    if vectors.shape[1] != cache_vectors.shape[1]:
-        raise ValueError("문의와 캐시 임베딩의 차원이 다릅니다.")
-    first, second = np.empty(len(vectors), np.float32), np.empty(len(vectors), np.float32)
-    indices = np.empty(len(vectors), np.int64)
-    for start in range(0, len(vectors), batch_size):
-        stop = min(start + batch_size, len(vectors))
-        # 이번 문의 묶음 × 전체 캐시: 각 문의가 각 대표 문의와 얼마나 비슷한지 계산한다.
-        similarity = vectors[start:stop] @ cache_vectors.T
-        # Stable sorting gives reproducible tie handling in small cache tables.
-        order = np.argsort(-similarity, axis=1, kind="stable")[:, :2]
-        scores = np.take_along_axis(similarity, order, axis=1)
-        first[start:stop], second[start:stop], indices[start:stop] = scores[:, 0], scores[:, 1], order[:, 0]
-    return first, second, indices
+    """학습과 서비스가 같은 검색 규칙을 쓰도록 공유 패키지에 연결한다."""
+    from semcache_core.model import top_two as shared_search
+    return shared_search(vectors, cache_vectors, batch_size)
 
 
 def make_candidates(queries, vectors, cache, cache_vectors, config):
@@ -57,7 +34,7 @@ def make_candidates(queries, vectors, cache, cache_vectors, config):
     입력: 문의 표·벡터, 캐시 표·벡터, 후보 유사도 기준 등의 config.
     처리:
         1. 대표 문의 1등·2등 유사도를 계산하고 1등 캐시를 문의에 붙인다.
-        2. 1등 점수가 candidate_similarity 이상이면 keep=True로 후보 표시한다. 기본은 0.80이다.
+        2. candidate_similarity가 null이면 모든 문의를 후보로 둔다. 숫자면 그 유사도 이상만 후보로 둔다.
         3. 문의 의도와 캐시의 대표 의도가 같으면 y=1, 다르면 y=0으로 정답표를 만든다.
         4. keep=True인 문의에 대해 features가 정한 비교 특징 33개를 계산한다.
     출력: 원래 문의 행을 유지하면서 캐시 위치·답변·특징·keep·y가 붙은 표.
@@ -73,7 +50,7 @@ def make_candidates(queries, vectors, cache, cache_vectors, config):
     first, second, indices = top_two(vectors, cache_vectors, config["lookup_batch_size"])
     result = queries.reset_index(drop=True).copy()
     # 1. 너무 안 닮은 후보는 이후 학습·채택 대상에서 제외하되, 문의 행 자체는 유지한다.
-    result["keep"] = first >= config["candidate_similarity"]
+    result["keep"] = np.ones(len(first), bool) if config["candidate_similarity"] is None else first >= config["candidate_similarity"]
     # 2. y는 맞음=1/다름=0 정답표다. 모델의 입력 FEATURES에 넣지 않는다.
     result["y"] = (result["intent"].to_numpy() == cache["intent"].to_numpy()[indices]).astype(np.int8)
     result["cache_row"] = indices
@@ -91,7 +68,7 @@ def make_candidates(queries, vectors, cache, cache_vectors, config):
             queries.iloc[rows].reset_index(drop=True), first[rows], second[rows], indices[rows], cache
         )
         result.loc[rows, FEATURES] = pair_features.to_numpy()
-    logger.info("문의 %s건 → 유사도 %.2f 이상 후보 %s건", f"{len(result):,}", config["candidate_similarity"], f"{len(selected):,}")
+    logger.info("문의 %s건 → 유사도 기준 %s 후보 %s건", f"{len(result):,}", config["candidate_similarity"], f"{len(selected):,}")
     return result
 
 
@@ -136,7 +113,7 @@ def train_cache_verifier(candidates, config, embedding_config, cache=None, cache
     이 점검용 10%는 T 안에서 고르며, 채택 기준을 고르는 V의 val과는 용도가 다르다.
     여기가 실제 판단 모델을 학습하는 단계다. CPU에서 학습하며 BGE 가중치는 바꾸지 않는다."""
     # 학습하기 전에 캐시 생성 근거를 확인한다. 다른 BGE 설정/행 순서면 먼저 멈춘다.
-    from ml_pipeline.handoff import environment_snapshot, cache_fingerprint
+    from ml_pipeline.mlops.handoff import environment_snapshot, cache_fingerprint
     fingerprint = cache_fingerprint(cache, cache_vectors) if cache is not None and cache_vectors is not None else None
     provenance = cache_provenance or {}
     if provenance:
@@ -175,13 +152,15 @@ def train_cache_verifier(candidates, config, embedding_config, cache=None, cache
         "feature_count": len(FEATURES), "training_candidates": len(training),
         "fit_rows": int((~inner).sum()), "early_stopping_rows": int(inner.sum()),
         "best_iteration": int(clf.best_iteration_), "early_stopping_split": "T consultations, md5 % 10 == 0",
-        "candidate_similarity": float(config["candidate_similarity"]),
+        "candidate_similarity": config["candidate_similarity"],
         "embedding_model": embedding_config["model_name"], "embedding_revision": embedding_config.get("revision"),
         "max_seq_length": int(embedding_config["max_seq_length"]),
     }
     # 전달 때 현재 PC 버전을 과거 학습 버전으로 기록하지 않도록, 학습 순간에 남긴다.
     # 캐시·벡터는 지문 계산에만 사용한다. val/test 정답을 모델 학습에 넣지 않는다.
     from datetime import datetime, timezone
+    from semcache_core import __version__ as core_version, code_hash
+    metadata["core_version"], metadata["core_sha256"] = core_version, code_hash()
     metadata["trained_at"] = datetime.now(timezone.utc).isoformat()
     metadata["training_environment"] = environment_snapshot()
     metadata["cache_fingerprint"] = fingerprint

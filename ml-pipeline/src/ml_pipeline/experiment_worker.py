@@ -14,8 +14,8 @@ import sys
 import time
 import uuid
 
-from ml_pipeline.editor import atomic_json, clock
-from ml_pipeline.workbench import Workbench, age_seconds, read_json, valid_id
+from ml_pipeline.web.editor import atomic_json, clock
+from ml_pipeline.web.workbench import Workbench, age_seconds, read_json, valid_id
 
 logger = logging.getLogger(__name__)
 

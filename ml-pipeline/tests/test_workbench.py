@@ -65,7 +65,7 @@ class TestWorkbench(unittest.TestCase):
         params["model_data"].update(n_build=60, n_train=120)
         params["embedding"].update(model_name="test-fixture", device="cpu", batch_size=16)
         params["cache"].update(pca_dim=2, n_tune=60, eps_grid=[.1], min_samples_grid=[3], min_purity=.5)
-        params["verifier"].update(n_estimators=30, early_stopping_rounds=5, min_child_samples=2, num_leaves=7, target_precision=.5)
+        params["verifier"].update(n_estimators=30, early_stopping_rounds=5, min_child_samples=2, num_leaves=7, target_precision=.5, min_val_hits=1)
         path.write_text(yaml.safe_dump(params))
         os.chdir(self.project);bootstrap_project(self.project)
         with patch.object(embedding, "_get_encoder", return_value=TestEncoder()), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):

@@ -1,5 +1,7 @@
 # Python 3.13과 MLflow 운영
 
+전달 규격 2의 공식 검증·Bearer 인증·품질 확정 절차는 [전달 가이드](handoff.md)가 기준이다. 신규 학습과 백엔드는 공유 판정 패키지 [semcache_core](core.md)를 사용한다.
+
 ## 무엇이 연결됐나
 
 ```mermaid

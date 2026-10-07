@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from ml_pipeline.editor import atomic_json, clock
+from ml_pipeline.web.editor import atomic_json, clock
 
 
 def main():

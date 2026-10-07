@@ -31,7 +31,7 @@ def record_cache_provenance(cache, vectors, embedding_config):
     모델 재학습만 할 때 현재 설정을 과거 벡터 생성 버전으로 오해하지 않게 한다.
     문의·답변 원문을 복사하지 않고 지문만 저장한다. 캐시 생성 흐름의 마지막에 실행한다."""
     from datetime import datetime, timezone
-    from ml_pipeline.handoff import cache_fingerprint
+    from ml_pipeline.mlops.handoff import cache_fingerprint
     return {"created_at": datetime.now(timezone.utc).isoformat(),
             "embedding_model": embedding_config["model_name"], "embedding_revision": embedding_config.get("revision"),
             "max_seq_length": int(embedding_config["max_seq_length"]), "cache_fingerprint": cache_fingerprint(cache, vectors)}

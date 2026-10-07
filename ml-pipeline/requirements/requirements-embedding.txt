@@ -1,4 +1,4 @@
 # 학습 이미지에서 BGE 임베딩을 계산할 라이브러리. PyTorch wheel은 Dockerfile에서 종류를 먼저 정한다.
-# For CPU-only machines, install the CPU torch wheel first (see MODEL_PIPELINE.md).
+# CPU/GPU별 PyTorch 설치 순서는 루트 Dockerfile과 docs/model.md를 참고한다.
 torch==2.11.0
 sentence-transformers~=6.1.0

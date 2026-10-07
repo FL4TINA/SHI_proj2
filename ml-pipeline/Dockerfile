@@ -22,18 +22,19 @@ RUN apt-get update \
     && useradd --uid "${PIPELINE_UID}" --gid "${PIPELINE_GID}" --create-home pipeline
 
 WORKDIR /app
-COPY requirements.txt requirements-viz.txt requirements-embedding.txt requirements-web.lock.txt requirements-training.lock.txt ./
+COPY requirements/ ./requirements/
 
 # The web image has no PyTorch, CUDA or notebook dependencies.
 # 웹 이미지: CUDA·PyTorch 없이 Viz·편집기·EDA를 실행한다.
 FROM base AS viz
 RUN --mount=type=cache,target=/root/.cache/pip \
-    python -m pip install -r requirements-web.lock.txt \
+    python -m pip install -r requirements/requirements-web.lock.txt \
     && python -m pip check
 
 COPY pyproject.toml README.md ./
 # 프로젝트 코드를 이미지에 넣는다. 개발 Compose는 이 코드를 호스트 폴더로 연결할 수 있다.
 COPY src/ src/
+COPY scripts/package_core.py scripts/package_core.py
 COPY conf/base/ conf/base/
 COPY docker/entrypoint.sh /usr/local/bin/shi-entrypoint
 RUN python -m pip install --no-deps -e . \
@@ -64,13 +65,14 @@ ARG CUDA_REQUIRED=1
 RUN --mount=type=cache,target=/root/.cache/pip \
     python -m pip install "torch==${TORCH_VERSION}" --index-url "${TORCH_INDEX_URL}" \
     && printf 'torch==%s\n' "${TORCH_VERSION}" > /tmp/torch-constraints.txt \
-    && python -m pip install -c /tmp/torch-constraints.txt -r requirements-training.lock.txt \
+    && python -m pip install -c /tmp/torch-constraints.txt -r requirements/requirements-training.lock.txt \
     && python -m pip check \
     && CUDA_REQUIRED="${CUDA_REQUIRED}" python -c "import os, torch; assert bool(torch.version.cuda) == bool(int(os.environ['CUDA_REQUIRED'])), 'Unexpected torch wheel type'"
 
 COPY pyproject.toml README.md ./
 # 프로젝트 코드를 이미지에 넣는다. 개발 Compose는 이 코드를 호스트 폴더로 연결할 수 있다.
 COPY src/ src/
+COPY scripts/package_core.py scripts/package_core.py
 COPY conf/base/ conf/base/
 COPY docker/entrypoint.sh /usr/local/bin/shi-entrypoint
 RUN python -m pip install --no-deps -e . \

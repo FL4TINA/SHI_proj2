@@ -8,5 +8,5 @@ CONFIG_LOADER_ARGS = {"base_env": "base", "default_run_env": "local",
                       "merge_strategy": {"parameters": "soft"}}
 
 # 훅 = 작업 앞뒤에 기록을 붙이는 담당자. 계산 함수에 MLflow 코드를 흩뿌리지 않는다.
-from ml_pipeline.tracking import MLflowHooks
+from ml_pipeline.mlops.tracking import MLflowHooks
 HOOKS = (MLflowHooks(),)

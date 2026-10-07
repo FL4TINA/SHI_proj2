@@ -6,11 +6,11 @@ cd "$project_root"
 prefix="${1:?Usage: publish.sh REGISTRY/REPOSITORY [--gpu] [--cpu] [--push]}"
 shift
 if [[ ! "$prefix" =~ ^[a-z0-9][a-z0-9./_-]+$ ]]; then echo 'Invalid lowercase image prefix.' >&2; exit 2; fi
-export VIZ_IMAGE="$prefix:0.6.0-viz"
-export GPU_IMAGE="$prefix:0.6.0-gpu"
-export CPU_IMAGE="$prefix:0.6.0-cpu"
+export VIZ_IMAGE="$prefix:0.7.0-viz"
+export GPU_IMAGE="$prefix:0.7.0-gpu"
+export CPU_IMAGE="$prefix:0.7.0-cpu"
 # 공개 배포에서도 실험 기록 서버가 있어야 하므로 MLflow 이미지를 함께 만든다.
-export MLFLOW_IMAGE="$prefix:0.6.0-mlflow"
+export MLFLOW_IMAGE="$prefix:0.7.0-mlflow"
 services=(viz mlflow)
 push=false
 # GPU·CPU 이미지를 포함할지, 레지스트리에 올릴지를 옵션으로 결정한다.

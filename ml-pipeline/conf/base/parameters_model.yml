@@ -53,9 +53,10 @@ verifier:
   # 난수의 시작값. 같은 입력과 설정에서 표본 선택·모델 계산을 재현하기 위한 값.
   seed: 42
   # 대표 문의와 충분히 비슷해야 후보로 보는 기준. 최종 모델 점수 통과선과 다르다.
-  candidate_similarity: 0.80
+  candidate_similarity: null  # 전체 문의 정책: 코사인 공통 필터 없음
   # val에서 채택한 문의의 의도 일치율 목표. test에서도 달성된다는 보장은 아니다.
   target_precision: 0.95
+  min_val_hits: 200  # validation에서 최소 200건을 추천하는 기준만 선택
   # 캐시 검색과 후보 특징 계산에서 한 번에 처리할 문의 수.
   lookup_batch_size: 1024
   # LightGBM이 학습할 최대 나무 수. 조기 종료로 더 적게 쓸 수 있다.

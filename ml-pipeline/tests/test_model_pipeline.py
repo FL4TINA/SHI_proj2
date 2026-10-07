@@ -180,7 +180,7 @@ class TestModelPipeline(unittest.TestCase):
             parameters["model_data"].update(n_build=60, n_train=120)
             parameters["embedding"].update(model_name="test-fixture", device="cpu", batch_size=16)
             parameters["cache"].update(pca_dim=2, n_tune=60, eps_grid=[0.1, 0.25], min_samples_grid=[3], min_purity=0.5)
-            parameters["verifier"].update(n_estimators=30, early_stopping_rounds=5, min_child_samples=2, num_leaves=7, target_precision=0.5)
+            parameters["verifier"].update(n_estimators=30, early_stopping_rounds=5, min_child_samples=2, num_leaves=7, target_precision=0.5, min_val_hits=1)
             parameters_file.write_text(yaml.safe_dump(parameters))
             # 통합 검사는 작은 탐색 공간을 쓰되 EDA·비교·특징 제거·문서까지 실제 Kedro로 저장한다.
             analysis_file = target / "conf/base/parameters_analysis.yml"

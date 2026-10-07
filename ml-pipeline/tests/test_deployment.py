@@ -1,7 +1,9 @@
 """실제 사용자 자료를 바꾸지 않고 임시 자료로 프로젝트 동작을 확인하는 테스트.
 각 test_ 함수 아래에 무엇을 확인하는지 적었다."""
 
+import importlib
 import importlib.util
+import pickle
 import json
 from pathlib import Path
 import tempfile
@@ -44,6 +46,13 @@ class TestDeployment(unittest.TestCase):
                 self.assertIn("src/ml_pipeline/resources/intent_merge.json", members)
                 self.assertIn(".env.example", members)
                 self.assertIn("release-manifest.json", members)
+                self.assertIn("requirements/requirements-web.lock.txt", members)
+                self.assertIn("requirements/requirements-training.lock.txt", members)
+                self.assertIn("src/ml_pipeline/web/editor.py", members)
+                self.assertIn("src/ml_pipeline/mlops/model_bundle.py", members)
+                self.assertIn("src/ml_pipeline/model_bundle.py", members)
+                self.assertIn("docs/README.md", members)
+                self.assertNotIn("requirements-web.lock.txt", members)
                 for name in members:
                     self.assertFalse(name.startswith("data/") and name != "data/.gitkeep", name)
                     self.assertFalse(name.startswith("conf/local/") and name != "conf/local/.gitkeep", name)
@@ -52,6 +61,24 @@ class TestDeployment(unittest.TestCase):
                     self.assertNotIn(".viz/", name)
                     self.assertNotIn(".env", name if name != ".env.example" else "")
                     self.assertNotIn("Move-ToD", name)
+
+
+    def test_legacy_module_paths_resolve_to_moved_implementations(self):
+        """검사: 옛 import·패치·저장 모델 경로도 새 실제 모듈과 같은 객체를 가리키는가."""
+        groups = {
+            "web": ("editor", "eda", "workbench"),
+            "mlops": ("tracking", "registry", "handoff", "backend_link", "monitoring", "model_bundle"),
+        }
+        for group, names in groups.items():
+            for name in names:
+                with self.subTest(module=name):
+                    legacy = importlib.import_module(f"ml_pipeline.{name}")
+                    moved = importlib.import_module(f"ml_pipeline.{group}.{name}")
+                    self.assertIs(legacy, moved)
+        # 옛 pickle의 모듈/클래스 참조를 그대로 읽어 실제 예측 클래스로 연결한다.
+        from ml_pipeline.mlops.model_bundle import SemanticCacheModel
+        legacy_class = pickle.loads(b"cml_pipeline.model_bundle\nSemanticCacheModel\n.")
+        self.assertIs(legacy_class, SemanticCacheModel)
 
 
 if __name__ == "__main__":

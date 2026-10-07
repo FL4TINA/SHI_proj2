@@ -3,6 +3,7 @@
 from contextlib import redirect_stdout, redirect_stderr
 import io
 import json
+import joblib
 import os
 from pathlib import Path
 import shutil
@@ -112,13 +113,18 @@ class TestMLflowLifecycle(unittest.TestCase):
         parameters["model_data"].update(n_build=60, n_train=120)
         parameters["embedding"].update(model_name="test-fixture", device="cpu", batch_size=16)
         parameters["cache"].update(pca_dim=2, n_tune=60, eps_grid=[.1], min_samples_grid=[3], min_purity=.5)
-        parameters["verifier"].update(n_estimators=30, early_stopping_rounds=5, min_child_samples=2, num_leaves=7, target_precision=.5)
+        parameters["verifier"].update(n_estimators=30, early_stopping_rounds=5, min_child_samples=2, num_leaves=7, target_precision=.5, min_val_hits=1)
         parameters_path.write_text(yaml.safe_dump(parameters))
         analysis_path = cls.project / "conf/base/parameters_analysis.yml"
         analysis = yaml.safe_load(analysis_path.read_text())
         analysis["comparison"].update(logistic_c=[1.], forest_trees=8, forest_min_leaf=[2], forest_max_features=["sqrt"], lightgbm_trials=1, xgboost_trials=1, catboost_trials=1,
                                       lightgbm_space={"num_leaves": [7], "min_child_samples": [2], "learning_rate": [.05], "colsample_bytree": [.8], "reg_lambda": [0.]})
         analysis_path.write_text(yaml.safe_dump(analysis))
+        ops_path = cls.project / 'conf/base/parameters_mlops.yml'
+        ops = yaml.safe_load(ops_path.read_text())
+        ops['mlops']['promotion'].update(quality_policy_confirmed=True, min_val_precision=0, min_val_hits=1,
+            min_test_precision=0, min_test_hit_rate=0, min_test_hits=1, require_human_review=False)
+        ops_path.write_text(yaml.safe_dump(ops))
         with socket.socket() as port:
             port.bind(("127.0.0.1", 0)); cls.port = port.getsockname()[1]
         cls.uri = f"http://127.0.0.1:{cls.port}"
@@ -155,6 +161,27 @@ class TestMLflowLifecycle(unittest.TestCase):
                     session.run(pipeline_names=["research"])
             cls.client = MlflowClient(tracking_uri=cls.uri)
             cls.name = "shi-semantic-cache"
+            cls.training_run_id = cls.client.get_model_version_by_alias(cls.name, "candidate").run_id
+            # 시험용 고정 벡터를 쓴다. sklearn 모델 예측을 기준으로 원본 형식의 저장을 검사한다.
+            from ml_pipeline.handoff import write_json
+            from ml_pipeline.features import features
+            from ml_pipeline.pipelines.verifier_training.nodes import top_two
+            cache = pd.read_parquet(cls.project / 'data/06_models/cache_intent_clean.parquet')
+            vectors = np.load(cls.project / 'data/06_models/cache_emb_intent_clean.npy')
+            clf = joblib.load(cls.project / 'data/06_models/verifier_lgbm.pkl')
+            samples = pd.DataFrame([{'id': str(i), 'text': '배송 문의', 'category': '식품'} for i in range(10)])
+            first, second, indices = top_two(TestEncoder().encode(samples['text'].tolist()), vectors)
+            scores = clf.predict_proba(features(samples, first, second, indices, cache))[:,1]
+            thresholds = json.loads((cls.project / 'data/06_models/thresholds.json').read_text())
+            selected = thresholds['methods']['lightgbm']['threshold']
+            samples_path, expected_path = cls.project/'sample_10.csv', cls.project/'expected.json'
+            samples.to_csv(samples_path,index=False)
+            write_json(expected_path,{str(i):{'hit':bool(scores[i]>=selected), 'cluster_id':int(cache.iloc[indices[i]]['cluster']), 'probability':float(scores[i])} for i in range(10)})
+            ops['mlops']['handoff']['samples'].update(path=str(samples_path), expected=str(expected_path))
+            ops_path.write_text(yaml.safe_dump(ops))
+            with patch.object(embedding, '_get_encoder', return_value=TestEncoder()), redirect_stdout(output), redirect_stderr(output):
+                with KedroSession.create(project_path=cls.project) as session:
+                    import_current(cls.project, session.load_context())
             cls.first = cls.client.get_model_version_by_alias(cls.name, "candidate")
         except Exception:
             print(output.getvalue())
@@ -186,7 +213,16 @@ class TestMLflowLifecycle(unittest.TestCase):
         atomic_json(bench.jobs / "workers" / ("1" * 32 + ".json"),
                     {"id": "1" * 32, "device": "cpu", "ready": True, "updated": clock(), "host": "test"})
         before = (self.project / "data/06_models/verifier_lgbm.pkl").read_bytes()
-        job = bench.enqueue({"name": "웹에서 학습 속도 변경", "mode": "fast", "settings": {"learning_rate": .02, "n_estimators": 20}})
+        # 새 모델의 공식 기대값은 담당자가 새로 확인한다. 웹 연구 실험은 준비용으로 등록한다.
+        ops_path = self.project / "conf/base/parameters_mlops.yml"
+        saved = ops_path.read_text()
+        draft = yaml.safe_load(saved)
+        draft["mlops"]["handoff"]["samples"].update(path=None, expected=None)
+        try:
+            ops_path.write_text(yaml.safe_dump(draft))
+            job = bench.enqueue({"name": "웹에서 학습 속도 변경", "mode": "fast", "settings": {"learning_rate": .02, "n_estimators": 20}})
+        finally:
+            ops_path.write_text(saved)
         with patch.object(embedding, "_get_encoder", side_effect=AssertionError("빠른 학습은 BGE 재계산 금지")), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             run_job(self.project, job["id"])
         result = bench.job(job["id"])
@@ -199,6 +235,7 @@ class TestMLflowLifecycle(unittest.TestCase):
         version = self.client.get_model_version(self.name, run.data.tags["model_version"])
         self.assertEqual(version.run_id, run.info.run_id)
         self.assertNotEqual(version.version, self.first.version)
+        self.assertEqual(version.tags["handoff.deployable"], "false")
         self.assertEqual((self.project / "data/06_models/verifier_lgbm.pkl").read_bytes(), before)
 
     def test_composite_research_models_round_trip_through_mlflow(self):
@@ -234,14 +271,14 @@ class TestMLflowLifecycle(unittest.TestCase):
 
     def test_pipeline_records_parameters_metrics_reports_and_models(self):
         """코드/자료 해시·지표·그림·서비스 모델·연구 모델이 같은 실행에서 연결되어야 한다."""
-        run = self.client.get_run(self.first.run_id)
+        run = self.client.get_run(self.training_run_id)
         self.assertEqual(run.info.status, "FINISHED")
         self.assertEqual(run.data.params["python_version"].split(".")[:2], ["3", "13"])
         self.assertIn("code_sha256", run.data.params)
         self.assertIn("configuration_sha256", run.data.params)
         self.assertIn("test_metrics.lightgbm.hit_rate", run.data.metrics)
         self.assertTrue(any(key.endswith("save_seconds") for key in run.data.metrics))
-        location = self.client.download_artifacts(self.first.run_id, "lineage/inputs.json", str(self.root))
+        location = self.client.download_artifacts(self.training_run_id, "lineage/inputs.json", str(self.root))
         lineage = json.loads(Path(location).read_text())
         self.assertTrue(all(item["sha256"] for item in lineage.values()))
         experiment = self.client.get_experiment_by_name("shi-shop-qa")
@@ -256,7 +293,7 @@ class TestMLflowLifecycle(unittest.TestCase):
     def test_quality_checked_promotion_and_rollback_restore_model_version(self):
         """기준 미달은 별명을 바꾸지 못하고, 승인한 두 버전은 previous로 복구할 수 있어야 한다."""
         from kedro.framework.session import KedroSession
-        with KedroSession.create(project_path=self.project) as session:
+        with patch.object(embedding, "_get_encoder", return_value=TestEncoder()), KedroSession.create(project_path=self.project) as session:
             imported = import_current(self.project, session.load_context())
         second = imported["candidate_version"]
         policy = {"min_test_precision": 0, "min_test_hit_rate": 0, "min_test_hits": 1, "require_human_review": False}
@@ -289,6 +326,9 @@ class TestMLflowLifecycle(unittest.TestCase):
         """등록된 모델을 실제로 다시 로드해 문의만으로 추천하고 입력 제한·관측을 확인한다."""
         service = ModelService(f"models:/{self.name}/{self.first.version}", self.root / "inference.sqlite")
         with patch.object(embedding, "_get_encoder", return_value=TestEncoder()), TestClient(create_app(service)) as client:
+            deadline=time.monotonic()+30
+            while client.get('/readyz').status_code != 200 and time.monotonic()<deadline:
+                time.sleep(.05)
             self.assertEqual(client.get("/health").status_code, 200)
             response = client.post("/suggest", json={"queries": [{"text": "배송 언제 되나요?", "category": "식품"}]})
             self.assertEqual(response.status_code, 200, response.text)

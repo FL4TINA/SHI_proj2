@@ -10,10 +10,10 @@ import zipfile
 
 TOP_LEVEL = (
     "README.md", "Start-Workbench.cmd", "Start-Workbench-CPU.cmd", "Dockerfile", "compose.yaml", "compose.dev.yaml", "compose.release.yaml",
-    ".python-version", "pyproject.toml", "requirements-web.lock.txt", "requirements-training.lock.txt", "requirements.txt", "requirements-viz.txt", "requirements-embedding.txt",
+    ".python-version", "pyproject.toml",
     ".env.example", ".dockerignore", ".gitignore",
 )
-SOURCE_DIRS = ("src", "conf/base", "docs", "docker", "scripts", "tests", ".github/workflows")
+SOURCE_DIRS = ("requirements", "src", "conf/base", "docs", "docker", "scripts", "tests", ".github/workflows")
 
 
 def package(project, output=None):

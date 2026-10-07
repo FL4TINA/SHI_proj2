@@ -19,7 +19,7 @@ def create_app():
     load_and_populate_data(project)
     app = create_api_app_from_project(project, autoreload=True)
     assets = files("ml_pipeline.resources")
-    from ml_pipeline.editor import register_editor
+    from ml_pipeline.web.editor import register_editor
     register_editor(app, project, enabled=os.environ.get("ML_PIPELINE_EDITOR") == "1")
 
     @app.get("/shi-viz/regions.js", include_in_schema=False)

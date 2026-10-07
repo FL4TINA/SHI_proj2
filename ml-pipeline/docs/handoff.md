@@ -1,150 +1,139 @@
-# 백엔드 규격 오기 전에 준비한 것
+# 모델 전달과 교체: 규격 2
 
-지금은 **파일 포장과 검증 도구까지 준비**했다. 실제 채팅 백엔드와 연결됐다는 뜻은 아니다.
-상대의 판정 함수 규격·관리자 API 요청/응답·검증 10건이 오면 아래 설정과 함수 경계를 맞춘다.
-합의서의 미확정 항목을 임의로 합의 처리하지 않았다.
+사용자 확정: **전체 문의 정책 1개**, BGE + LightGBM. 짧은 문의/CatBoost 정책은 이번 운영 묶음에 넣지 않는다.
+학습과 서비스 모두 Python 3.13이며, 같은 `semcache_core` 버전·코드 지문을 사용한다.
+실제 채팅 백엔드는 별도 저장소다. 이 프로젝트의 API는 연결 계약을 시험하는 추천 API다.
 
-```mermaid
-flowchart LR
-  A[캐시 생성] --> P[BGE 커밋·캐시 지문 기록]
-  P --> B[Python 3.13 학습·평가]
-  B --> C[전달 폴더 5개 파일]
-  C --> L[로컬 폴더 전달]
-  C --> M[MLflow에 같은 폴더 보관]
-  L --> V[담당자 검증 10건 비교]
-  M --> V
-  V --> D{규격·품질·검증 준비?}
-  D -->|아직| W[대기·계획만 확인]
-  D -->|모두 준비| R[관리자 reload]
-  R --> S[준비 상태와 실제 버전 확인]
+## 전달 폴더
+
+```text
+shi-semantic-cache/
+├─ meta.json
+├─ thresholds.json
+├─ cache.parquet
+├─ cache_emb.npy
+├─ verifier_lgbm.txt
+└─ validation/
+   ├─ sample_10.csv
+   └─ expected.json
 ```
 
-## 1. 지금 할 수 있는 것
+- 캐시 열: `cluster_id,intent,category,rep_question,template_1,template_2,purity,size,consistency,fact_rate`.
+- 캐시와 벡터의 행 순서는 반드시 같다. **658개로 잘라 맞추지 않는다.** 실제 학습 캐시의 행 수·차원을 기록한다. 보고서 모델을 전달하면 그 모델의 658개 캐시가 필요하다.
+- 전달에는 pickle이 없다. 학습 원본 `.pkl`은 프로젝트 안에 유지하고, Export 때 `.txt`와 예측 일치 여부를 검사한다.
+- BGE 가중치는 전달하지 않는다. 서비스가 `embedding_revision`으로 받아 `HF_HOME`에 저장한다.
+- `meta.json`: 실제 학습 환경 전체 버전 목록, `core_version/core_sha256`, 캐시 지문, 지표의 평가 집단, 파일 해시. 과거 기록이 없으면 미확인으로 둔다.
+- 모델 표시: MLflow API의 `model_version`은 Registry 번호(예: `"12"`). meta의 `model_version`은 묶음 식별자이며 API에서 `bundle_version`으로 구분한다. 등록 번호를 얻기 전의 파일에 번호를 임의로 쓰지 않는다.
 
-PowerShell에서 **각 줄을 따로** 실행한다. 새 코드를 이미지에 반영하려면 한 번 빌드한다.
-CPU 환경이면 아래 명령의 `ml-pipeline`을 `ml-pipeline-cpu`로 바꾼다.
+## 기준값은 한 곳에만
+
+`thresholds.json`의 형식은 아래와 같다. 실제 값은 validation에서 선택한 값으로 채운다.
+
+```text
+similarity_filter: null 또는 실제 학습에 사용한 유사도 기준
+policies.all.verifier: validation에서 확정한 모델 점수 기준
+```
+
+신규 기본 학습은 보고서처럼 **코사인 공통 필터 없음(null)**이다.
+이전 모델에 0.8 필터가 있었다면 Export가 그 값을 보존한다. 파일 포장으로 새 실험 조건을 만들지 않는다.
+`meta.json`과 환경변수에는 운영 기준값을 중복 저장하지 않는다.
+AP는 필터가 없으면 전체 문의, 필터가 있으면 후보 집단의 값으로 범위를 기록한다.
+
+## 공식 검증 10건
+
+CSV: `id,text,category`, 중복 없는 id 10개.
+JSON: 같은 id별 `hit`(bool), `cluster_id`(문자/정수), `probability`(0~1)가 필수다.
+답장 틀 비교를 원하면 `template`, `alternative_template`도 넣는다.
+확률은 절대 오차 **0.01**, hit와 군집 번호는 정확히 일치해야 한다.
+[CSV 양식](sample_10.template.csv), [기대값 양식](expected.template.json)은 비어 있다. 모델 담당이 확인한 실제 자료를 넣는다.
+
+파이프라인은 Export 완료 전에 학습 환경에서 검사한다.
+서비스는 새 모델을 읽은 뒤 자기 환경에서 같은 10건을 검사하고, 성공한 뒤 기존 모델과 교체한다.
+검증 원문은 일반 로그에 남기지 않지만 전달 폴더에는 포함되므로 권한 있는 검증 자료만 사용한다.
+
+## 실행
+
+PowerShell에서 각 줄을 따로 실행한다. CPU 환경이면 `ml-pipeline`을 `ml-pipeline-cpu`로 바꾼다.
 
 ```powershell
 cd D:\SHI_PJT2\ml-pipeline
 docker compose build ml-pipeline
-docker compose run --rm ml-pipeline python -m ml_pipeline.ops export-bundle --version trial-001 --output data/10_delivery/trial-001
+docker compose run --rm ml-pipeline python scripts/package_core.py --output data/10_delivery/packages
 ```
 
-결과는 Windows의 `D:\SHI_PJT2\ml-pipeline\data\10_delivery\trial-001`에 남는다.
-원래 학습 파일은 그대로 있고, 같은 전달 폴더는 덮어쓰지 않는다. 다음에는 다른 버전/폴더를 지정한다.
+위 Docker 명령의 독립 wheel은 `data/10_delivery/packages/semcache_core-0.1.0-py3-none-any.whl`에 남는다. 백엔드에 wheel과 전달 폴더를 함께 제공한다.
+[판정 패키지 사용법](core.md)에 환경 설치·판정 함수를 설명했다.
 
-```text
-trial-001/
-  cache_intent_clean.parquet
-  cache_emb.npy
-  verifier_lgbm.pkl
-  verifier_lgbm.txt
-  meta.json
-```
-
-`meta.json`에는 실제 **학습 당시** Python·라이브러리 버전, BGE 커밋,
-val 기준값/지표, test 품질 검사, 파일 해시, 캐시/벡터 내용과 행 순서 지문이 들어간다.
-예전 파일에 정보가 없으면 `null`/미확인으로 남긴다. 내보낸 현재 PC 버전을 과거 학습 버전으로 꾸미지 않는다.
-
-- `structure_passed: true`: 파일 구조·해시·행 순서·특징 순서·pkl/txt의 예측 일치 검사 통과.
-- `deployable: true`: 기록된 생성 버전·학습 환경·품질 조건도 통과. **검증 10건/API 연결 완료 뜻은 아님.**
-- `samples.status: pending`: 담당자의 검증 자료가 아직 없어 기다리는 상태.
-
-현재 과거 모델은 생성 기록과 학습 버전 정보가 부족하며 test 정밀도도 기본 0.95 미만이라 운영 교체가 막힌다.
-단순 포장으로 과거 정보를 복구하지 않는다. 다음 전체 `model_training`은 캐시 생성 기록을 함께 남긴다.
-기존 후보만 쓰는 빠른 연구 비교는 계속 가능하되, 생성 기록 없는 모델은 운영 승격할 수 없다.
-
-파일 확인과 서버 교체 계획 확인은 아래처럼 한다. **이 두 명령은 서버를 교체하지 않는다.**
+공식 자료가 아직 없으면 준비용 포장만 만들 수 있다. 운영 교체와 승격은 막힌다.
 
 ```powershell
-docker compose run --rm ml-pipeline python -m ml_pipeline.ops validate-bundle --bundle data/10_delivery/trial-001
-docker compose run --rm ml-pipeline python -m ml_pipeline.ops reload-backend --bundle data/10_delivery/trial-001
+docker compose run --rm ml-pipeline python -m ml_pipeline.ops export-bundle --version trial-001 --output data/10_delivery/trial-001 --prepare-only
 ```
 
-## 2. 담당자에게 받아야 하는 것
-
-| 받을 것 | 어디에 넣나 |
-|---|---|
-| 판정 함수·캐시 컬럼·반환값 규격 | `handoff.py`의 전달 경계와 `model_bundle.py`의 로더/판정 함수 |
-| 확정된 서버 주소·API 경로·요청 본문·버전 응답 항목 | `conf/local/parameters_handoff.yml` |
-| 관리자 토큰 | 각자 `.env`의 `BACKEND_ADMIN_TOKEN` |
-| 실제 검증 10건 | `data/10_delivery/validation/sample_10.csv` |
-| 담당자가 확인한 기대 결과 | 같은 위치의 `expected.json` |
-| 모델 버전 표기 규칙 | `--version`과 서버가 보여주는 `model_version`을 동일하게 |
-
-설정 틀은 [parameters_handoff.example.yml](parameters_handoff.example.yml)이다.
-이 파일을 `conf/local/parameters_handoff.yml`로 복사하고 실제 값을 채운다.
-`contract_confirmed: false`와 빈 주소/본문은 의도적인 대기 상태다.
-샘플 형식도 현재 파이프라인 쪽 제안이다. 상대 형식이 다르면 CSV/JSON 읽는 경계를 맞춘다.
-
-`sample_10.csv`: `id,text,category`, 중복 없는 id로 정확히 10건.
-`expected.json`: 같은 id별 사전. `accepted`의 참/거짓이 필수이고 점수/답변 틀도 비교할 수 있다.
-
-```json
-{"검증건의id": {"accepted": true, "probability": 0.92345, "template": "담당자가 확인한 기대 답변"}}
-```
-
-이 JSON은 **형식 설명**이다. 수치/답변을 운영 검증에 그대로 사용하지 않는다.
-[sample_10.template.csv](sample_10.template.csv)와 [expected.template.json](expected.template.json)은 빈 틀만 제공한다.
-모델 출력으로 기대 결과를 자동 생성해서 통과시키는 명령은 없다.
-
-실제 샘플과 답이 준비되면:
+실제 공식 자료가 준비되면 정식 Export한다. 같은 출력 폴더를 덮어쓰지 않는다.
 
 ```powershell
-docker compose run --rm ml-pipeline python -m ml_pipeline.ops validate-bundle --bundle data/10_delivery/trial-001 --samples data/10_delivery/validation/sample_10.csv --expected data/10_delivery/validation/expected.json --require-ready
+docker compose run --rm ml-pipeline python -m ml_pipeline.ops export-bundle --version release-001 --output data/10_delivery/release-001 --samples data/10_delivery/validation/sample_10.csv --expected data/10_delivery/validation/expected.json
+docker compose run --rm ml-pipeline python -m ml_pipeline.ops validate-bundle --bundle data/10_delivery/release-001 --require-ready
 ```
 
-구조/생성 근거/학습 환경/품질/10건 중 하나라도 미달이면 종료 코드가 실패다.
-비교 오차는 `mlops.handoff.samples.tolerance`, 개수는 `count`로 설정한다.
+MLflow 등록에도 같은 공식 자료를 넣으려면 `conf/local`의
+`mlops.handoff.samples.path/expected`를 지정하고 `import-current`를 실행한다.
+자료 없는 자동 학습은 연구 candidate로 보관할 수 있지만 운영 승인에는 사용할 수 없다.
+모델을 새로 학습하면 확률과 적중 여부가 바뀔 수 있으므로 그 버전에 맞는 공식 기대값을 다시 확인한다.
 
-## 3. MLflow로 같은 폴더 받기
+## 서비스 API 계약
 
-새 코드로 모델을 등록하면 pyfunc 모델의 artifact에 `handoff/` 폴더도 저장된다.
-모델 표시 버전은 현재 제안 구현에서 `run-<학습 run_id>`다. MLflow Registry 번호는 별도로 존재한다.
-정식 표기 규칙이 오면 양쪽에서 맞춘다. 예전 등록 버전에는 이 폴더가 없으므로 새 코드로 등록해야 한다.
+`POST /admin/reload`, `Authorization: Bearer <MODEL_ADMIN_TOKEN>`, 본문 `{"version":"12"}`.
+서비스가 MLflow의 **지정 번호**를 내려받는다. reload 대상은 champion으로 자동 추정하지 않는다.
+버전 생략 시 서비스는 `@champion`을 읽는다. 파이프라인 도구는 교체할 번호를 반드시 지정한다.
+개발용 로컬 폴더는 `MODEL_SOURCE=local`, `MODEL_DIR=<폴더>`로 시작한다.
+
+| 상황 | 응답 |
+| --- | --- |
+| 교체 완료 | 200: `status=reloaded,model_version,previous_version,load_seconds` |
+| 파일·환경·코드·공식 샘플 검사 실패 | 422: `status=failed,reason,model_version` — 기존 모델 유지 |
+| 이미 교체 중 | 409 |
+| 토큰 없음/불일치 | 401 |
+
+`/readyz`: 기존 모델과 DB가 준비됐으면 교체 중에도 200 `status=ready`; 최초 준비 중 또는 DB 실패는 503.
+`/api/model`: 등록 모델 이름, Registry 번호, bundle 식별자, embedding revision, core version, loaded_at, 판정기 종류.
+LLM 제공자와 업무 DB 상태는 실제 채팅 백엔드가 추가한다.
+`/admin/reload`는 프론트 프록시에 공개하지 않고 파이프라인이 확정한 NodePort 주소로 직접 호출한다.
+포트·서버 주소는 임의로 채우지 않는다.
+
+같은 BGE revision·장치·최대 길이는 기존 객체를 재사용한다. revision이 다르면 기존 모델을 유지하며 새 객체를 준비하므로 두 가중치의 메모리를 확보해야 한다.
+
+## 배포 순서와 복구
+
+1. 학습·validation 기준 선택 → 공식 10건 검사 → Export/MLflow candidate 등록.
+2. `conf/local/parameters_handoff.yml`에 실제 주소를 넣고 규격 확인 후 `contract_confirmed: true`.
+3. 관리자 토큰은 `.env`의 `MODEL_ADMIN_TOKEN`에만 넣는다.
+4. 아래 계획을 확인하고 `--execute`로 지정 버전을 교체한다.
+5. `/readyz`와 `/api/model`의 실제 Registry 번호와 묶음 식별자가 맞는지 확인한 직후 `promote`한다.
+
+아래 12는 예시다. `import-current` 결과의 실제 candidate 번호로 바꾼다.
+등록 모델의 폴더를 먼저 받아 검증한다. 별도로 Export한 release-001은 같은 학습 모델이어도
+묶음 식별자가 다르므로 Registry 12의 검증 파일로 사용하지 않는다.
 
 ```powershell
-docker compose run --rm ml-pipeline python -m ml_pipeline.ops fetch-bundle --model-uri models:/shi-semantic-cache@candidate --output data/10_delivery/received-001
+docker compose run --rm ml-pipeline python -m ml_pipeline.ops fetch-bundle --model-uri models:/shi-semantic-cache/12 --output data/10_delivery/registry-12
+docker compose run --rm ml-pipeline python -m ml_pipeline.ops reload-backend --bundle data/10_delivery/registry-12 --version 12
+docker compose run --rm ml-pipeline python -m ml_pipeline.ops reload-backend --bundle data/10_delivery/registry-12 --version 12 --execute
+docker compose run --rm ml-pipeline python -m ml_pipeline.ops promote --version 12
 ```
 
-받은 폴더도 로컬 전달과 같은 5개 파일이다. `candidate`는 연구 보관, `champion`은 운영 승인 모델이다.
-이 명령은 다운로드만 하며 자동 승인/교체하지 않는다.
+reload는 동기 응답, 총 확인 제한 180초이며 POST를 자동 반복하지 않는다. reload 명령 자체는 별칭을 이동하지 않는다.
+서비스 재시작 기본값은 `@champion`이므로 확인 후 승격을 지연하지 않는다.
+별칭은 `candidate/champion/previous`만 사용한다. stage 기능은 사용하지 않는다.
+복구는 검증된 previous 번호를 명시해 reload하고, 확인한 뒤 이전 승인 버전으로 별칭을 복구한다.
 
-## 4. 실제 서버 교체
+## 아직 담당자와 확정할 것
 
-파일은 먼저 상대 서버가 볼 수 있는 위치로 전달한다. 파이프라인의 `/app/data/...`와
-상대 서버의 `MODEL_DIR`가 같은 경로라고 가정하지 않는다. 확정 설정의 `reload_body`에는 **상대 서버가 읽을 위치/URI**를 쓴다.
-MLflow 방식이면 승인된 별칭/버전의 폴더를 받는 작업도 상대 로더에 필요하다.
+품질 숫자는 **검토안**이다: validation 정밀도 ≥95%, 추천 ≥200건, 동일 validation 자료에서 Champion 대비 처리 비율 감소 ≤1%p.
+기존 test 최소 정밀도·추천량 검사와 사람 검토도 유지한다.
+`mlops.promotion.quality_policy_confirmed: false`이므로 합의 전에는 승격되지 않는다.
+보고서의 정밀도는 의도 일치율이며 실제 답장 정확도 95% 보장을 뜻하지 않는다.
+공식 샘플/기대값, 실학습 모델의 기록, 품질 승인, 백엔드 주소/메모리 한도, 실제 채팅 서버 통합 검증이 필요하다.
 
-기본 `reload-backend`는 계획만 보여준다. 규격 확정·주소·토큰·기대 결과가 모두 준비되고 위 검증을 통과한 뒤에 실행한다.
-
-```powershell
-docker compose run --rm ml-pipeline python -m ml_pipeline.ops reload-backend --bundle data/10_delivery/trial-001 --samples data/10_delivery/validation/sample_10.csv --expected data/10_delivery/validation/expected.json --execute
-```
-
-실행 순서: 파일 검사 → 샘플 비교 → 현재 버전 읽기 → 토큰을 붙인 POST 1회 → 준비 상태 확인 → 목표 버전과 비교.
-HTTP 200만으로 교체 성공 처리하지 않는다. 버전이 다르거나 시간 초과면 실패다.
-실패한 POST는 자동 반복하지 않는다. 이 명령은 MLflow 별칭을 바꾸지 않는다.
-복구는 **검증된 이전 폴더/URI**로 설정을 바꿔 같은 검사/교체 명령을 다시 실행한다.
-실제 백엔드의 기존 요청 유지·실패 시 이전 모델 유지도 상대 담당과 통합 검증해야 한다.
-
-## 5. 내부 추천 API로 먼저 시험할 때
-
-내부 시험 API에 `/readyz`, `/api/model`, 관리자 토큰을 검사하는 `/admin/reload`를 추가했다.
-새 모델은 별도로 읽고 검사하며 실패하면 기존 모델/버전/위치를 유지한다.
-토큰이 비어 있으면 관리자 교체 기능이 비활성화된다.
-**이 구현은 채팅 백엔드가 아니다.** 상대 서버의 동작이 이와 같다고 확정한 것도 아니다.
-
-기본은 `MODEL_SOURCE=mlflow`. 로컬 시험은 `.env`에 `MODEL_SOURCE=local`,
-`MODEL_DIR=/app/data/10_delivery/<준비된버전>`을 설정한다. 로컬 모드는 운영 조건/학습 라이브러리 일치를 요구한다.
-`MODEL_THRESHOLD`, `SIMILARITY_THRESHOLD`가 비어 있으면 포장된 기본 기준을 사용한다.
-
-내부 시험 API의 reload 본문:
-
-```json
-{"model_dir": "/app/data/10_delivery/준비된버전", "expected_version": "meta.json의모델버전"}
-```
-
-MLflow는 `model_dir` 대신 `model_uri`를 넣는다. 두 위치를 동시에 받을 수 없다.
-`/api/model.model_version`은 meta.json 버전이며 `registry_version`은 MLflow 번호다.
-기존 `/suggest.model_version`은 모니터링 호환을 위해 Registry 번호를 유지하고 `bundle_version`을 함께 반환한다.
+파이프라인 교체 도구는 `/api/model`의 Registry `model_version`과 `bundle_version`을 모두 확인한다. 다른 파일을 검증한 뒤 다른 등록 모델을 교체했다고 성공 처리하지 않는다.

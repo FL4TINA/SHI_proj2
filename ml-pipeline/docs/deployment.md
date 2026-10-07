@@ -80,7 +80,7 @@ docker login
 bash scripts/publish.sh your_account/shi-ml-pipeline --gpu --cpu --push
 ```
 
-스크립트는 `0.6.0-viz`, `0.6.0-mlflow`, `0.6.0-gpu`, `0.6.0-cpu` 태그로 선택한 이미지를 빌드·전송합니다.
+스크립트는 `0.7.0-viz`, `0.7.0-mlflow`, `0.7.0-gpu`, `0.7.0-cpu` 태그로 선택한 이미지를 빌드·전송합니다.
 `-Push` / `--push`가 없으면 로컬 빌드만 합니다.
 공개 저장소로 설정하면 다른 사람이 로그인 없이 pull할 수 있습니다.
 GHCR은 `docker login ghcr.io` 후 `ghcr.io/계정/프로젝트` 형식의 경로를 사용합니다.
@@ -104,7 +104,7 @@ docker compose --env-file images.env -f compose.release.yaml run --rm ml-pipelin
 python scripts/package_release.py
 ```
 
-`dist/ml-pipeline-0.6.0.zip`에는 소스·설정·문서·Docker 실행 파일·테스트와 SHA-256 목록이 들어갑니다.
+`dist/ml-pipeline-0.7.0.zip`에는 소스·설정·문서·Docker 실행 파일·테스트와 SHA-256 목록이 들어갑니다.
 받는 사람은 압축을 풀고 `Start-Workbench.cmd`를 더블클릭합니다. GPU가 없으면 `Start-Workbench-CPU.cmd`를 사용합니다.
 자료 업로드·컬럼 편집·실제 학습·결과 비교는 열린 웹 작업실에서 진행합니다. [작업실 안내](workbench.md).
 현재 원천 데이터와 학습 모델은 별도로 유지되며 이 압축파일에 포함하지 않습니다.

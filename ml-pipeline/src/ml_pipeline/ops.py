@@ -19,8 +19,8 @@ def current_context(project):
 def import_current(project, context):
     """이미 저장된 모델·평가·보고서를 MLflow로 가져온다. GPU 임베딩과 학습을 반복하지 않는다."""
     import mlflow
-    from ml_pipeline.registry import register_bundle, log_comparison_models
-    from ml_pipeline.tracking import RunRecorder, REPORT_IDS, MODEL_INPUT_IDS, dataset_path
+    from ml_pipeline.mlops.registry import register_bundle, log_comparison_models
+    from ml_pipeline.mlops.tracking import RunRecorder, REPORT_IDS, MODEL_INPUT_IDS, dataset_path
     recorder = RunRecorder(project, context.params["mlops"], context.params, context.catalog, "import_current")
     try:
         recorder.record_setup()
@@ -43,8 +43,8 @@ def main():
     """명령줄을 읽어 요청한 운영 작업만 실행한다. 배포나 복구는 해당 명령을 직접 호출해야 한다."""
     from mlflow import MlflowClient
     import mlflow
-    from ml_pipeline.registry import promote, rollback
-    from ml_pipeline.tracking import tracking_uri, RunRecorder
+    from ml_pipeline.mlops.registry import promote, rollback
+    from ml_pipeline.mlops.tracking import tracking_uri, RunRecorder
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", default=".")
     sub = parser.add_subparsers(dest="action", required=True)
@@ -57,7 +57,10 @@ def main():
     observe.add_argument("--version", required=True)
     export = sub.add_parser("export-bundle", help="기존 학습 결과를 백엔드 전달 폴더로 복사")
     export.add_argument("--output", required=True)
-    export.add_argument("--version", required=True, help="meta.json에 기록할 모델 버전")
+    export.add_argument("--version", required=True, help="meta.json에 기록할 묶음 식별자")
+    export.add_argument("--samples")
+    export.add_argument("--expected")
+    export.add_argument("--prepare-only", action="store_true", help="공식 검증 없는 준비용 포장. 운영 교체 불가")
     receive = sub.add_parser("fetch-bundle", help="MLflow에서 같은 규격의 전달 폴더 받기")
     receive.add_argument("--model-uri", required=True)
     receive.add_argument("--output", required=True)
@@ -67,6 +70,7 @@ def main():
     validate.add_argument("--expected")
     validate.add_argument("--require-ready", action="store_true")
     reload = sub.add_parser("reload-backend", help="검증 후 서버 모델 교체. 기본은 계획 확인만")
+    reload.add_argument("--version", help="명시적으로 reload할 MLflow 등록 버전 번호")
     reload.add_argument("--bundle", required=True)
     reload.add_argument("--samples")
     reload.add_argument("--expected")
@@ -91,20 +95,23 @@ def main():
         elif args.action == "rollback":
             result = rollback(client, name)
         elif args.action == "export-bundle":
-            from ml_pipeline.handoff import export_bundle
-            from ml_pipeline.tracking import dataset_path
+            from ml_pipeline.mlops.handoff import export_bundle
+            from ml_pipeline.mlops.tracking import dataset_path
             paths = {key: dataset_path(context.catalog, dataset) for key, dataset in {
                 "cache": "cache_entries", "vectors": "cache_vectors", "verifier": "verifier_model", "metadata": "verifier_metadata"}.items()}
             metrics = context.catalog.load("test_metrics")
             if config.get("data_origin") == "synthetic_demo":
                 metrics = {**metrics, "is_demo_data": True}
             result = export_bundle(paths, context.catalog.load("thresholds"), metrics, config["promotion"],
-                                   args.output, args.version, serving_policy=config["serving"])
+                                   args.output, args.version, serving_policy=config["serving"],
+                                   samples=args.samples or config["handoff"]["samples"].get("path"),
+                                   expected=args.expected or config["handoff"]["samples"].get("expected"),
+                                   require_samples=not args.prepare_only, tolerance=config["handoff"]["samples"]["tolerance"])
         elif args.action == "fetch-bundle":
-            from ml_pipeline.handoff import fetch_bundle
+            from ml_pipeline.mlops.handoff import fetch_bundle
             result = fetch_bundle(args.model_uri, args.output)
         elif args.action == "validate-bundle":
-            from ml_pipeline.handoff import validate_bundle, validate_samples
+            from ml_pipeline.mlops.handoff import validate_bundle, validate_samples
             result = validate_bundle(args.bundle, require_ready=args.require_ready, check_environment=args.require_ready)
             sample_config = config["handoff"]["samples"]
             if args.samples or args.expected or args.require_ready:
@@ -115,10 +122,10 @@ def main():
             else:
                 result["samples"] = {"status": "pending", "passed": False}
         elif args.action == "reload-backend":
-            from ml_pipeline.backend_link import reload_backend
-            result = reload_backend(args.bundle, config["handoff"], args.samples, args.expected, args.execute)
+            from ml_pipeline.mlops.backend_link import reload_backend
+            result = reload_backend(args.bundle, config["handoff"], args.samples, args.expected, args.execute, version=args.version)
         else:
-            from ml_pipeline.monitoring import InferenceMonitor
+            from ml_pipeline.mlops.monitoring import InferenceMonitor
             result = InferenceMonitor(project / "data/09_tracking/inference.sqlite").summarize(args.version)
             recorder = RunRecorder(project, config, context.params, context.catalog, "monitoring")
             try:

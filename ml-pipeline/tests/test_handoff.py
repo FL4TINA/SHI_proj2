@@ -19,7 +19,8 @@ import yaml
 
 from ml_pipeline import embedding
 from ml_pipeline.backend_link import reload_backend
-from ml_pipeline.features import FEATURES
+from ml_pipeline.features import FEATURES, features
+from semcache_core import __version__ as CORE_VERSION, code_hash
 from ml_pipeline.handoff import (FILES, cache_fingerprint, environment_snapshot, export_bundle,
                                 load_bundle, threshold_override, validate_bundle, validate_samples, write_json)
 from ml_pipeline.serving import ModelService, Query, create_app
@@ -38,7 +39,7 @@ class TestHandoff(unittest.TestCase):
         x = pd.DataFrame(rng.uniform(size=(80, len(FEATURES))), columns=FEATURES)
         clf = lgb.LGBMClassifier(n_estimators=5, num_leaves=4, min_child_samples=2, n_jobs=1, verbose=-1)
         clf.fit(x, (x['sim'] > .5).astype(int))
-        cache = pd.DataFrame({'rep_text': ['배송 문의', '반품 문의'], 'category': ['식품', '식품'],
+        cache = pd.DataFrame({'cluster': [10,20], 'intent': ['배송','반품'], 'rep_text': ['배송 문의', '반품 문의'], 'category': ['식품', '식품'],
                               'purity': [1., 1.], 'size': [3, 3], 'consistency': [1., 1.],
                               'fact_rate': [0., 0.], 'reply1': ['배송 답변', '반품 답변'], 'reply2': ['', '']})
         vectors = np.eye(6, dtype=np.float32)[:2]
@@ -49,35 +50,44 @@ class TestHandoff(unittest.TestCase):
         joblib.dump(clf, self.paths['verifier'])
         self.metadata = {'embedding_model': 'test-fixture', 'embedding_revision': 'a' * 40, 'max_seq_length': 32,
                          'candidate_similarity': .8, 'feature_names': FEATURES, 'cache_generation_verified': True,
-                         'training_environment': environment_snapshot(), 'cache_fingerprint': cache_fingerprint(cache, vectors)}
+                         'core_version': CORE_VERSION, 'core_sha256': code_hash(), 'training_environment': environment_snapshot(), 'cache_fingerprint': cache_fingerprint(cache, vectors)}
         write_json(self.paths['metadata'], self.metadata)
         self.thresholds = {'selection_split': 'val', 'candidate_similarity': .8, 'methods': {'lightgbm': {
-            'threshold': 0., 'achievable_on_val': True, 'val_precision': 1., 'val_hit_rate': 1.}}}
+            'threshold': 0., 'achievable_on_val': True, 'val_precision': 1., 'val_hit_rate': 1., 'val_hits': 1000, 'val_ap': 1., 'ap_scope': 'all_queries'}}}
         self.metrics = {'evaluation_split': 'test', 'lightgbm': {'precision': .96, 'hit_rate': .2, 'hits': 1000, 'achievable_on_val': True}}
         self.policy = {'min_test_precision': .95, 'min_test_hit_rate': .01, 'min_test_hits': 100, 'require_human_review': False}
         self.bundle = self.root / 'delivery'
         self.config = yaml.safe_load((Path(__file__).parents[1] / 'conf/base/parameters_mlops.yml').read_text())['mlops']['handoff']
 
-    def export(self):
+    def export(self, prepare_only=False):
         """시험 자료만 포장한다. 실제 프로젝트의 모델이나 MLflow는 변경하지 않는다."""
-        return export_bundle(self.paths, self.thresholds, self.metrics, self.policy, self.bundle, 'test-v1')
+        if prepare_only:
+            return export_bundle(self.paths, self.thresholds, self.metrics, self.policy, self.bundle, 'test-v1')
+        samples, expected = self.samples()
+        with patch.object(embedding, '_get_encoder', return_value=TestEncoder()):
+            return export_bundle(self.paths, self.thresholds, self.metrics, self.policy, self.bundle, 'test-v1', samples=samples, expected=expected, require_samples=True)
 
     def samples(self):
         """주어진 시험 규칙: 유사도 1/임계값 0인 10건은 모두 채택돼야 한다."""
         samples, expected = self.root / 'sample_10.csv', self.root / 'expected.json'
         frame = pd.DataFrame([{'id': str(i), 'text': '배송 문의' if i % 2 else '반품 문의', 'category': '식품'} for i in range(10)])
         frame.to_csv(samples, index=False)
-        write_json(expected, {str(i): {'accepted': True, 'similarity': 1.} for i in range(10)})
+        # fixture의 sklearn 모델로 정의한 기준값과 native 형식의 예측을 비교한다.
+        cache = pd.read_parquet(self.paths['cache'])
+        index = frame['text'].str.contains('배송').map({True:0, False:1}).to_numpy()
+        values = features(frame, np.ones(10), np.zeros(10), index, cache)
+        scores = joblib.load(self.paths['verifier']).predict_proba(values)[:,1]
+        write_json(expected, {str(i): {'hit': True, 'cluster_id': int(cache.iloc[index[i]]['cluster']), 'probability': float(scores[i])} for i in range(10)})
         return samples, expected
 
-    def test_bundle_has_five_files_native_matches_and_does_not_overwrite(self):
+    def test_bundle_has_v2_files_native_matches_and_does_not_overwrite(self):
         """고정 파일명·정확한 학습 버전·캐시 행 수를 확인하고 기존 전달 폴더를 보호한다."""
         result = self.export()
         self.assertTrue(result['deployable'])
-        self.assertEqual({p.name for p in self.bundle.iterdir()}, {*FILES.values(), 'meta.json'})
+        self.assertEqual({p.name for p in self.bundle.iterdir()}, {*FILES.values(), 'meta.json', 'validation'})
         meta = json.loads((self.bundle / 'meta.json').read_text())
         self.assertEqual(meta['python'], environment_snapshot()['python'])
-        self.assertEqual(meta['sample_validation']['status'], 'pending')
+        self.assertEqual(meta['sample_validation']['status'], 'passed')
         self.assertEqual(validate_bundle(self.bundle, require_ready=True, check_environment=True)['cache_rows'], 2)
         with self.assertRaises(FileExistsError):
             self.export()
@@ -89,7 +99,7 @@ class TestHandoff(unittest.TestCase):
         self.metadata.pop('cache_fingerprint')
         self.metadata['embedding_revision'] = None
         write_json(self.paths['metadata'], self.metadata)
-        self.assertFalse(self.export()['deployable'])
+        self.assertFalse(self.export(prepare_only=True)['deployable'])
         meta = json.loads((self.bundle / 'meta.json').read_text())
         self.assertIsNone(meta['python'])
         self.assertIsNone(meta['embedding_revision'])
@@ -100,13 +110,13 @@ class TestHandoff(unittest.TestCase):
         """등록 때 refs/main을 채웠어도 원래 생성 리비전이 불명이면 승인을 막는다."""
         self.metadata['embedding_revision_source'] = 'cached_main_at_registration; original_training_revision_unknown'
         write_json(self.paths['metadata'], self.metadata)
-        self.assertFalse(self.export()['deployable'])
+        self.assertFalse(self.export(prepare_only=True)['deployable'])
 
     def test_missing_generation_record_never_verifies_current_settings(self):
         """현재 설정에 커밋이 있어도 원래 벡터 생성 기록이 없으면 승격하지 않는다."""
         self.metadata['cache_generation_verified'] = False
         write_json(self.paths['metadata'], self.metadata)
-        self.assertFalse(self.export()['deployable'])
+        self.assertFalse(self.export(prepare_only=True)['deployable'])
 
     def test_training_checks_cache_provenance_before_fitting(self):
         """캐시 생성 기록과 다른 커밋으로 학습하려 하면 fit 호출 전에 실패한다."""
@@ -177,16 +187,16 @@ class TestHandoff(unittest.TestCase):
         self.export(); samples, expected = self.samples()
         with patch.object(embedding, '_get_encoder', return_value=TestEncoder()):
             self.assertTrue(validate_samples(self.bundle, samples, expected)['passed'])
-            answers = json.loads(expected.read_text()); answers['1']['accepted'] = False
+            answers = json.loads(expected.read_text()); answers['1']['hit'] = False
             write_json(expected, answers)
             result = validate_samples(self.bundle, samples, expected)
-            self.assertEqual(result['mismatches'], [{'id': '1', 'field': 'accepted'}])
+            self.assertEqual(result['mismatches'], [{'id': '1', 'field': 'hit'}])
             self.assertNotIn('배송 문의', json.dumps(result, ensure_ascii=False))
             answers.pop('1'); write_json(expected, answers)
             with self.assertRaises(ValueError):
                 validate_samples(self.bundle, samples, expected)
         with self.assertRaises(ValueError):
-            validate_samples(self.bundle, None, None)
+            validate_samples(self.bundle, self.root/'missing.csv', self.root/'missing.json')
 
     def test_degraded_scores_and_demo_cannot_deploy(self):
         """구조가 맞아도 정밀도 94.99%나 가상 자료 점수는 운영 승인의 근거가 아니다."""
@@ -213,17 +223,17 @@ class TestHandoff(unittest.TestCase):
         """공식 기대값 통과 후에만 한 번 POST한다. old 버전을 새 버전으로 오인하지 않는다."""
         self.export(); samples, expected = self.samples()
         config = copy.deepcopy(self.config)
-        config['backend'].update(contract_confirmed=True, base_url='http://test-backend', reload_body={'model_dir': '/models/test-v1'})
-        responses = [{'model_version': 'old-v0'}, {}, {}, {'model_version': 'old-v0'}, {}, {'model_version': 'test-v1'}]
-        with patch.dict(os.environ, {'BACKEND_ADMIN_TOKEN': 'secret-test-token'}), patch.object(embedding, '_get_encoder', return_value=TestEncoder()), patch('ml_pipeline.backend_link.time.sleep'), patch('ml_pipeline.backend_link.json_request', side_effect=responses) as request:
+        config['backend'].update(contract_confirmed=True, base_url='http://test-backend', reload_body={'version': '12'})
+        responses = [{'model_version': '11'}, {'status':'reloaded','model_version':'12','previous_version':'11'}, {'status':'ready'}, {'model_version':'11'}, {'status':'ready'}, {'model_version':'12','bundle_version':'test-v1'}]
+        with patch.dict(os.environ, {'MODEL_ADMIN_TOKEN': 'secret-test-token'}), patch.object(embedding, '_get_encoder', return_value=TestEncoder()), patch('ml_pipeline.backend_link.time.sleep'), patch('ml_pipeline.backend_link.json_request', side_effect=responses) as request:
             result = reload_backend(self.bundle, config, samples, expected, execute=True)
             self.assertTrue(result['verified'])
-            self.assertEqual(result['previous_version'], 'old-v0')
+            self.assertEqual(result['previous_version'], '11')
             self.assertEqual(sum(call.args[1:] == ('POST',) for call in request.call_args_list), 1)
             self.assertNotIn('secret-test-token', json.dumps(result))
-            self.assertEqual(request.call_args_list[1].kwargs['headers']['X-Admin-Token'], 'secret-test-token')
-        answers = json.loads(expected.read_text()); answers['1']['accepted'] = False; write_json(expected, answers)
-        with patch.dict(os.environ, {'BACKEND_ADMIN_TOKEN': 'token'}), patch.object(embedding, '_get_encoder', return_value=TestEncoder()), patch('ml_pipeline.backend_link.json_request') as request:
+            self.assertEqual(request.call_args_list[1].kwargs['headers']['Authorization'], 'Bearer secret-test-token')
+        answers = json.loads(expected.read_text()); answers['1']['hit'] = False; write_json(expected, answers)
+        with patch.dict(os.environ, {'MODEL_ADMIN_TOKEN': 'token'}), patch.object(embedding, '_get_encoder', return_value=TestEncoder()), patch('ml_pipeline.backend_link.json_request') as request:
             with self.assertRaisesRegex(ValueError, '기대 결과'):
                 reload_backend(self.bundle, config, samples, expected, execute=True)
             request.assert_not_called()
@@ -295,15 +305,15 @@ class TestAtomicService(unittest.TestCase):
 
     def test_reload_api_auth_readiness_and_failure_keep_old_model(self):
         """관리자 토큰을 검사하고 실패해도 readyz와 기존 버전을 유지한다."""
-        with patch.dict(os.environ, {'BACKEND_ADMIN_TOKEN': 'test-admin-token'}), patch.object(self.service, 'prepare', return_value=(self.old, 'v1', 'v1', None)) as prepare, TestClient(create_app(self.service)) as client:
+        with patch.dict(os.environ, {'MODEL_ADMIN_TOKEN': 'test-admin-token'}), patch.object(self.service, 'prepare', return_value=(self.old, 'v1', 'v1', None)) as prepare, TestClient(create_app(self.service)) as client:
             self.assertEqual(client.get('/readyz').status_code, 200)
             self.assertEqual(client.get('/api/model').json()['model_version'], 'v1')
             prepare.reset_mock()
-            self.assertEqual(client.post('/admin/reload', json={}).status_code, 403)
+            self.assertEqual(client.post('/admin/reload', json={}).status_code, 401)
             prepare.assert_not_called()
             prepare.side_effect = ValueError('invalid new bundle')
-            response = client.post('/admin/reload', json={'model_dir': 'new-dir'}, headers={'X-Admin-Token': 'test-admin-token'})
-            self.assertEqual(response.status_code, 503)
+            response = client.post('/admin/reload', json={'model_dir': 'new-dir'}, headers={'Authorization': 'Bearer test-admin-token'})
+            self.assertEqual(response.status_code, 422)
             self.assertEqual(client.get('/readyz').status_code, 200)
             self.assertEqual(client.get('/api/model').json()['model_version'], 'v1')
 

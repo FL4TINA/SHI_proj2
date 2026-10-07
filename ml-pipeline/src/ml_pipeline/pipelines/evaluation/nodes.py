@@ -73,10 +73,10 @@ def select_cache_threshold(val_scored, cache, config):
         raise ValueError("기준값 선택용 val 데이터가 없습니다.")
     chosen, curves = {}, []
     for method in ("similarity", "purity", "lightgbm"):
-        grid = np.round(np.arange(0, 1.0001, 0.01), 2) if method == "lightgbm" else np.round(np.arange(config["candidate_similarity"], 1.0001, 0.005), 3)
+        grid = np.round(np.arange(0, 1.0001, 0.01), 2) if method == "lightgbm" else np.round(np.arange(config["candidate_similarity"] if config["candidate_similarity"] is not None else 0., 1.0001, 0.005), 3)
         curve = threshold_curve(val_scored, _scores(val_scored, cache, method), grid)
         # 목표 의도 일치율을 못 넘는 통과선은 후보에서 뺀다.
-        eligible = curve.loc[curve["precision"].ge(config["target_precision"])]
+        eligible = curve.loc[curve["precision"].ge(config["target_precision"]) & curve["hits"].ge(config.get("min_val_hits", 1))]
         best = eligible.sort_values(["hit_rate", "threshold"], ascending=[False, True]).iloc[0] if not eligible.empty else None
         # 가능한 기준이 하나도 없으면 None을 저장한다. 최종 평가에서 채택을 막는다.
         chosen[method] = {
@@ -84,10 +84,17 @@ def select_cache_threshold(val_scored, cache, config):
             "achievable_on_val": best is not None,
             "val_hit_rate": float(best["hit_rate"]) if best is not None else 0.0,
             "val_precision": float(best["precision"]) if best is not None else None,
+            "val_hits": int(best["hits"]) if best is not None else 0,
+            "val_ap": float(average_precision_score(val_scored.loc[val_scored["keep"], "y"], _scores(val_scored, cache, method)[val_scored["keep"]])) if val_scored.loc[val_scored["keep"], "y"].nunique() == 2 else None,
+            "ap_scope": "all_queries" if config["candidate_similarity"] is None else "filtered_candidates",
         }
         curves.append(curve.assign(method=method))
+    import hashlib
+    raw_columns = [name for name in ('consult_id','seq','text','category','intent') if name in val_scored]
+    validation_fingerprint = hashlib.sha256(pd.util.hash_pandas_object(val_scored[raw_columns], index=False).to_numpy().tobytes()).hexdigest() if raw_columns else None
+    chosen['lightgbm']['evaluation_dataset_sha256'] = validation_fingerprint
     metadata = {"target_precision": float(config["target_precision"]),
-                "candidate_similarity": float(config["candidate_similarity"]), "selection_split": "val", "methods": chosen}
+                "candidate_similarity": config["candidate_similarity"], "selection_split": "val", "methods": chosen}
     return metadata, pd.concat(curves, ignore_index=True)
 
 

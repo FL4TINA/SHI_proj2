@@ -36,7 +36,7 @@ GPU가 없으면 서비스 이름을 `ml-pipeline-cpu`로 바꾸고 `embedding.d
 | 파이프라인 | 내용 |
 |---|---|
 | `cache_building` | 표본 준비, bge-m3 문의·답장 임베딩, PCA 50차원, DBSCAN 탐색, 대표 문의와 답장 2개, 답장 교정 |
-| `verifier_training` | 유사도 0.8 이상 후보, MLData와 같은 특징 33개, LightGBM 학습·예측 |
+| `verifier_training` | 공통 유사도 필터 없음(null), 공유 패키지의 특징 33개, LightGBM 학습·예측 |
 | `evaluation` | val에서 precision 0.95 이상 중 적중률 최대 기준값 선택, test 및 업종별 평가 |
 | `model_training` | 위 3개를 순서대로 연결 |
 
