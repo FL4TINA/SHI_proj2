@@ -21,6 +21,7 @@ CATEGORIES = [
 
 class ConversationIn(BaseModel):
     category: str | None = None
+    customer_name: str | None = Field(default=None, max_length=50)  # 없으면 "고객 {id}"
 
 
 class MessageIn(BaseModel):
@@ -49,6 +50,32 @@ class MessageOut(BaseModel):
     output_tokens: int
     cost_krw: float
     latency_ms: int
+
+
+class MessageItem(BaseModel):
+    id: int
+    role: str  # customer | owner
+    text: str
+    created_at: datetime
+
+
+class ConversationSummaryOut(BaseModel):
+    conversation_id: int
+    customer_name: str
+    category: str | None
+    created_at: datetime
+    updated_at: datetime
+    last_message: MessageItem | None
+    waiting: bool  # 마지막 메시지가 고객 메시지 (사장님 답장 대기)
+
+
+class ConversationDetailOut(BaseModel):
+    conversation_id: int
+    customer_name: str
+    category: str | None
+    created_at: datetime
+    messages: list[MessageItem]
+    pending: MessageOut | None  # 아직 처리하지 않은 답장 추천 (고객을 다시 골랐을 때 추천 카드에 보여준다)
 
 
 FeedbackAction = Literal["template_1", "template_2", "llm", "edited", "reject"]
@@ -153,12 +180,48 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/conversations")
     def create_conversation(body: ConversationIn | None = None) -> dict:
-        category = body.category if body else None
-        conversation_id = app.state.store.create(category)
+        body = body or ConversationIn()
+        name = body.customer_name.strip() if body.customer_name else None
+        conversation = app.state.store.create(body.category, name)
         app.state.store.add_event(
-            "conversation", f"대화 {conversation_id} 생성 · {category or '업종 없음'}", conversation_id=conversation_id
+            "conversation",
+            f"대화 {conversation.id} 생성 · {conversation.customer_name} · {conversation.category or '업종 없음'}",
+            conversation_id=conversation.id,
         )
-        return {"conversation_id": conversation_id}
+        return {"conversation_id": conversation.id, "customer_name": conversation.customer_name}
+
+    @app.get("/api/conversations", response_model=list[ConversationSummaryOut])
+    def list_conversations(limit: int = Query(default=100, ge=1, le=500)) -> list[dict]:
+        """고객 목록 (최근에 메시지가 오간 대화부터)."""
+        return [
+            {
+                "conversation_id": c.id,
+                "customer_name": c.customer_name,
+                "category": c.category,
+                "created_at": c.created_at,
+                "updated_at": c.updated_at,
+                "last_message": c.last_message,
+                "waiting": c.waiting,
+            }
+            for c in app.state.store.list_conversations(limit)
+        ]
+
+    @app.get("/api/conversations/{conversation_id}", response_model=ConversationDetailOut)
+    def get_conversation(conversation_id: int) -> dict:
+        """대화 하나: 메시지 전체와 아직 처리하지 않은 답장 추천."""
+        store = app.state.store
+        conversation = store.get_conversation(conversation_id)
+        if conversation is None:
+            raise HTTPException(status_code=404, detail="대화를 찾을 수 없습니다")
+        pending = store.pending_decision(conversation_id)
+        return {
+            "conversation_id": conversation.id,
+            "customer_name": conversation.customer_name,
+            "category": conversation.category,
+            "created_at": conversation.created_at,
+            "messages": store.all_messages(conversation_id),
+            "pending": decision_response(pending) if pending else None,
+        }
 
     @app.post("/api/conversations/{conversation_id}/messages", response_model=MessageOut)
     def post_message(conversation_id: int, body: MessageIn) -> dict:

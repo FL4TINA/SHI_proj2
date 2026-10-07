@@ -86,6 +86,7 @@ git checkout BackEnd
 | B1 | 캐시 없는 챗봇: OpenAI 답장 + 목업, 토큰·비용(원) 계산, 문맥 필터, Verifier 자리 | ✅ |
 | B1 나머지 | 피드백·다시 생성·판정 목록·통계 API | ✅ |
 | 로그 API | 처리 이력 로그 `GET /api/logs` (F5 로그 탭용) | ✅ |
+| 고객 목록 API | `GET /api/conversations`(고객 목록), `GET /api/conversations/{id}`(대화 + 처리 안 한 추천), 고객 이름 자동 부여 | ✅ (화면은 다음 단계) |
 | B1 DB | PostgreSQL 저장소 (`app` 스키마, 테이블 5개), 루트 docker-compose(postgres), `/readyz` DB 확인 | ✅ |
 | F0 | Vite + React(JavaScript) 프로젝트, 버전 고정 | ✅ |
 | F1 | 정적 채팅 화면 레이아웃 (좌: 대화, 우: 추천 카드, 상단: 업종) | ✅ |
@@ -120,7 +121,7 @@ SHI_proj2/
 │  │  ├─ pipeline.py     문맥 필터 → 판정 → LLM → 기록
 │  │  ├─ db.py           PostgreSQL 테이블 정의·연결
 │  │  └─ store.py        저장/조회 (db.py 테이블 사용)
-│  └─ tests/             pytest 46개 (실제 API 호출 없음, 기본 SQLite)
+│  └─ tests/             pytest 54개 (실제 API 호출 없음, 기본 SQLite)
 ├─ frontend/             React + Vite
 │  ├─ vite.config.js     /api → localhost:8000 프록시, 파일 감시 polling
 │  └─ src/
@@ -154,7 +155,9 @@ SHI_proj2/
 
 | 메서드 | 경로 | 설명 |
 |---|---|---|
-| POST | `/api/conversations` | `{category?}` → `{conversation_id}` |
+| POST | `/api/conversations` | `{category?, customer_name?}` → `{conversation_id, customer_name}` (이름 없으면 `고객 {id}`) |
+| GET | `/api/conversations` | 고객 목록 (최근 활동순, `waiting` = 답장 대기) |
+| GET | `/api/conversations/{id}` | 대화 하나: 메시지 전체 + `pending`(처리 안 한 추천) |
 | POST | `/api/conversations/{id}/messages` | `{text, category, threshold?}` → 답장 초안 (`decision_id`, `source`, `suggestions`, `cost_krw` …) |
 | POST | `/api/decisions/{id}/feedback` | `{action, final_text?}` · action: `template_1`/`template_2`(캐시 답장), `llm`, `edited`, `reject`. reject가 아니면 `final_text`가 사장님 답장으로 대화 기록에 들어감 |
 | POST | `/api/decisions/{id}/regenerate` | 다른 답장(AI). 메시지 API와 같은 형식, 새 `decision_id` |

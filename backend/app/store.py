@@ -15,6 +15,27 @@ from .db import ConversationRow, DecisionRow, EventRow, FeedbackRow, MessageRow
 
 
 @dataclass
+class Conversation:
+    id: int
+    customer_name: str
+    category: str | None
+    created_at: datetime
+
+
+@dataclass
+class ConversationSummary:
+    """고객 목록 한 줄."""
+
+    id: int
+    customer_name: str
+    category: str | None
+    created_at: datetime
+    updated_at: datetime  # 마지막 메시지 시각 (메시지가 없으면 대화를 만든 시각)
+    last_message: dict | None  # {role, text, created_at}
+    waiting: bool  # 마지막 메시지가 고객 메시지 = 사장님이 아직 답하지 않음
+
+
+@dataclass
 class Decision:
     """메시지 한 건에 대한 판정과 답장 추천 (decisions 테이블 한 줄)."""
 
@@ -99,6 +120,14 @@ def _to_decision(row: DecisionRow) -> Decision:
     )
 
 
+def _to_conversation(row: ConversationRow) -> Conversation:
+    return Conversation(row.id, row.customer_name, row.category, row.created_at)
+
+
+def _message_dict(row: MessageRow) -> dict:
+    return {"id": row.id, "role": row.role, "text": row.text, "created_at": row.created_at}
+
+
 def _to_feedback(row: FeedbackRow) -> Feedback:
     return Feedback(row.id, row.decision_id, row.action, row.final_text, row.created_at)
 
@@ -117,16 +146,80 @@ class ConversationStore:
         return self._session.begin()
 
     # ---------- 대화 ----------
-    def create(self, category: str | None = None) -> int:
+    def create(self, category: str | None = None, customer_name: str | None = None) -> Conversation:
         with self._begin() as s:
-            row = ConversationRow(category=category)
+            row = ConversationRow(category=category, customer_name=customer_name or "")
             s.add(row)
-            s.flush()
-            return row.id
+            s.flush()  # 여기서 id가 정해진다
+            if not customer_name:
+                row.customer_name = f"고객 {row.id}"
+            return _to_conversation(row)
 
     def exists(self, conversation_id: int) -> bool:
         with self._session() as s:
             return s.get(ConversationRow, conversation_id) is not None
+
+    def get_conversation(self, conversation_id: int) -> Conversation | None:
+        with self._session() as s:
+            row = s.get(ConversationRow, conversation_id)
+            return _to_conversation(row) if row else None
+
+    def list_conversations(self, limit: int = 100) -> list[ConversationSummary]:
+        """고객 목록. 최근에 메시지가 오간 대화부터."""
+        # 대화마다 가장 마지막 메시지 id를 구해서, 그 메시지를 대화와 함께 가져온다
+        last = (
+            select(MessageRow.conversation_id, func.max(MessageRow.id).label("message_id"))
+            .group_by(MessageRow.conversation_id)
+            .subquery()
+        )
+        query = (
+            select(ConversationRow, MessageRow)
+            .outerjoin(last, last.c.conversation_id == ConversationRow.id)
+            .outerjoin(MessageRow, MessageRow.id == last.c.message_id)
+        )
+        with self._session() as s:
+            rows = s.execute(query).all()
+        summaries = [
+            ConversationSummary(
+                id=conversation.id,
+                customer_name=conversation.customer_name,
+                category=conversation.category,
+                created_at=conversation.created_at,
+                updated_at=message.created_at if message else conversation.created_at,
+                last_message=_message_dict(message) if message else None,
+                waiting=bool(message and message.role == "customer"),
+            )
+            for conversation, message in rows
+        ]
+        summaries.sort(key=lambda c: (c.updated_at, c.id), reverse=True)
+        return summaries[:limit]
+
+    def all_messages(self, conversation_id: int) -> list[dict]:
+        """대화의 메시지 전체, 오래된 것부터 ({id, role, text, created_at})."""
+        with self._session() as s:
+            rows = s.scalars(
+                select(MessageRow).where(MessageRow.conversation_id == conversation_id).order_by(MessageRow.id)
+            ).all()
+        return [_message_dict(r) for r in rows]
+
+    def pending_decision(self, conversation_id: int) -> Decision | None:
+        """아직 처리하지 않은 답장 추천.
+
+        마지막 메시지가 고객 메시지이고, 그 메시지의 가장 최근 판정("다른 답장"이면 새 판정)에 피드백이 없을 때만 돌려준다.
+        """
+        with self._session() as s:
+            last_message = s.scalar(
+                select(MessageRow).where(MessageRow.conversation_id == conversation_id).order_by(MessageRow.id.desc())
+            )
+            if last_message is None or last_message.role != "customer":
+                return None
+            decision = s.scalar(
+                select(DecisionRow).where(DecisionRow.message_id == last_message.id).order_by(DecisionRow.id.desc())
+            )
+            if decision is None:
+                return None
+            has_feedback = s.scalar(select(FeedbackRow.id).where(FeedbackRow.decision_id == decision.id))
+            return None if has_feedback else _to_decision(decision)
 
     def add_message(self, conversation_id: int, role: str, text: str) -> int:
         with self._begin() as s:

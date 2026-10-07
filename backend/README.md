@@ -51,6 +51,10 @@ curl -s "localhost:8000/api/decisions?limit=20"
 
 # 6) 처리 이력 로그 (LLM 호출만 보기)
 curl -s "localhost:8000/api/logs?type=llm_call&limit=20"
+
+# 7) 고객 목록 (최근에 메시지가 오간 고객부터)과 대화 하나 (메시지 전체 + 아직 처리하지 않은 추천)
+curl -s localhost:8000/api/conversations
+curl -s localhost:8000/api/conversations/1
 ```
 
 응답 예시 (`source`가 `llm`이면 LLM이 만든 답장, `cache`면 캐시 답장):
@@ -69,7 +73,9 @@ curl -s "localhost:8000/api/logs?type=llm_call&limit=20"
 
 | 메서드 | 경로 | 설명 |
 |---|---|---|
-| POST | `/api/conversations` | 대화 생성 `{category?}` → `{conversation_id}` |
+| POST | `/api/conversations` | 대화(고객) 생성 `{category?, customer_name?}` → `{conversation_id, customer_name}`. 이름이 없으면 `고객 {id}` |
+| GET | `/api/conversations?limit=100` | 고객 목록 (최근 활동순): 이름, 마지막 메시지, `waiting`(마지막 메시지가 고객 메시지 = 답장 대기) |
+| GET | `/api/conversations/{id}` | 대화 하나: 메시지 전체, `pending`(아직 처리하지 않은 답장 추천, 메시지 API와 같은 형식. 없으면 null) |
 | POST | `/api/conversations/{id}/messages` | `{text, category, threshold?}` → 답장 초안 (`decision_id` 포함) |
 | POST | `/api/decisions/{id}/feedback` | `{action, final_text?}` action: `template_1`·`template_2`(캐시 답장), `llm`, `edited`, `reject` |
 | POST | `/api/decisions/{id}/regenerate` | 다른 답장(AI). 메시지 API와 같은 형식, 새 `decision_id` |
@@ -142,3 +148,16 @@ docker compose exec postgres psql -U semcache -d semcache -c "DROP SCHEMA app CA
 
 그다음 백엔드를 다시 켜면 빈 테이블이 새로 만들어진다.
 `.env`의 `POSTGRES_PASSWORD`를 바꾼 경우에는 DB를 처음부터 다시 만들어야 한다 (`docker compose down -v` 후 `up -d postgres`, **데이터가 모두 지워진다**).
+
+## DB 변경 기록
+
+서버는 이미 있는 테이블을 고치지 않는다. **이미 DB를 만들어 둔 PC**는 아래를 한 번씩 실행한다 (Windows 터미널, 저장소 루트).
+처음 DB를 만드는 PC는 실행하지 않아도 된다 (서버가 새 구조로 만든다).
+
+| 날짜 | 변경 | 실행할 SQL |
+|---|---|---|
+| 2026-10-07 | 대화에 고객 이름(`customer_name`) 추가 (고객 목록) | 아래 |
+
+```bash
+docker compose exec -T postgres psql -U semcache -d semcache -c "ALTER TABLE app.conversations ADD COLUMN IF NOT EXISTS customer_name varchar(50); UPDATE app.conversations SET customer_name = '고객 ' || id WHERE customer_name IS NULL; ALTER TABLE app.conversations ALTER COLUMN customer_name SET NOT NULL;"
+```

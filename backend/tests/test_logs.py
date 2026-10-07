@@ -28,7 +28,7 @@ def test_message_flow_is_logged_newest_first(client):
 
     logs = _logs(client)
     assert [e["type"] for e in logs] == ["llm_call", "decision", "message", "conversation"]
-    assert logs[3]["message"] == f"대화 {conversation_id} 생성 · 식품"
+    assert logs[3]["message"] == f"대화 {conversation_id} 생성 · 고객 {conversation_id} · 식품"
     assert logs[2]["message"] == '고객: "빵 언제 도착하나요?" (식품)'
     assert "캐시 미적중" in logs[1]["message"] and "AI 생성" in logs[1]["message"]
     assert logs[0]["decision_id"] == decision["decision_id"]

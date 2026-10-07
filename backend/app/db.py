@@ -43,6 +43,7 @@ class ConversationRow(Base):
     __table_args__ = {"schema": SCHEMA}
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    customer_name: Mapped[str] = mapped_column(String(50))  # 고객 목록에 보이는 이름 (주지 않으면 "고객 {id}")
     category: Mapped[str | None] = mapped_column(String(50))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
