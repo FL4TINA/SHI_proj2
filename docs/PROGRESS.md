@@ -1,6 +1,6 @@
 # 진행 현황 · 인수인계 문서
 
-> 마지막 갱신: 2026-10-06 (F5까지 완료) · 작업 브랜치: **`BackEnd`** (백엔드·프론트엔드 모두 이 브랜치에서 작업)
+> 마지막 갱신: 2026-10-07 (F5 + DB 연결 완료) · 작업 브랜치: **`BackEnd`** (백엔드·프론트엔드 모두 이 브랜치에서 작업)
 >
 > 다른 PC에서 이어서 작업할 때 이 문서부터 읽는다. 프로젝트 규칙은 루트 [`CLAUDE.md`](../CLAUDE.md), 단계별 작업 안내는 [`docs/prompts/`](prompts/README.md),
 > ML 팀원 시스템과 회의 결정 사항은 [`docs/meeting/2026-10-06_스택_아키텍처.md`](meeting/2026-10-06_스택_아키텍처.md).
@@ -9,24 +9,21 @@
 
 ## ⚠️ 먼저 알아야 할 것: 임시 구현 (반드시 나중에 교체)
 
-**DB와 ML 모델이 아직 완성되지 않아서, 아래 부분은 "자리만 맞춘 임시 구현"이다.**
+**ML 모델이 아직 완성되지 않았고 배포 구성 전이라, 아래 부분은 "자리만 맞춘 임시 구현"이다.**
 API 주소와 응답 형식은 확정본이므로 프론트엔드는 그대로 두고, **백엔드 안쪽만 교체**하면 된다.
 교체할 때 함수 이름·인자·반환 형식은 유지한다.
 
 | # | 항목 | 지금 (임시) | 반드시 바꿀 것 | 위치 | 코드 표시 |
 |---|---|---|---|---|---|
-| 1 | **저장소** | 서버 **메모리**에 저장. **서버를 다시 켜면 대화·판정·피드백·통계가 전부 사라짐** | PostgreSQL + SQLAlchemy (`app` 스키마, 테이블: conversations / messages / decisions / feedback) | `backend/app/store.py`, `main.py`의 `ConversationStore()` | `# TODO(DB 단계)` |
 | 2 | **캐시 판정** | `MODEL_SOURCE=none` → `NoCacheVerifier` (**항상 미적중**, 모든 메시지가 LLM으로 감. 유사도는 항상 `-`) | ML 팀원 모델 연결 (`MODEL_SOURCE=local` / `mlflow`, B3 단계) | `backend/app/verifier.py` | `# TODO(ML팀 연결)` |
-| 3 | **모델 로딩 상태** | `/readyz`가 항상 200 | 모델 로딩 전에는 503 (쿠버네티스 startupProbe가 사용) | `backend/app/main.py` | `# TODO(ML팀 연결)` |
+| 3 | **모델 로딩 상태** | `/readyz`가 DB 연결만 확인 (DB가 꺼지면 503) | 모델 로딩 전에는 503 (쿠버네티스 startupProbe가 사용) | `backend/app/main.py` | `# TODO(ML팀 연결)` |
 | 4 | **절감률·추정 절감액** | 계산하지 않음 (`/api/stats`의 `savings_rate`, `estimated_cost_without_cache_krw`, `estimated_savings_krw`가 `null`) | 기능 완성 후 계산식 확정 | `/api/stats` (`store.py`의 `stats()`) | |
-| 5 | **처리 이력 로그** | 서버 메모리, 최근 5000개까지 (**재시작하면 사라짐**) | PostgreSQL `events` 테이블 | `backend/app/store.py`의 `add_event` / `list_events` | `# TODO(DB 단계)` |
-| 6 | **docker-compose** | 없음 (컨테이너 안에서 uvicorn·vite 직접 실행) | backend + postgres (+ mlflow) | 루트 | |
+| 6 | **docker-compose** | postgres만 (백엔드·프론트는 dev container에서 uvicorn·vite 직접 실행) | backend + postgres (+ mlflow) | 루트 `docker-compose.yml` | `# TODO(배포 단계)` |
 
 - 이 표는 `CLAUDE.md`의 "임시 구현" 표와 같은 내용이다. **교체를 끝내면 두 곳 모두에서 해당 줄을 지운다.**
 - 남은 임시 코드 찾기: `grep -rn "TODO(" backend/app frontend/src`
 
 **교체 전까지 생기는 현상 (버그 아님)**
-- 백엔드를 재시작하면 화면에 보이던 대화가 백엔드에는 없어서, 다음 메시지가 "대화를 찾을 수 없습니다"(404)가 될 수 있다 → 브라우저를 새로고침하면 새 대화가 만들어진다.
 - 캐시 배지·답장 2개·유사도 화면은 실제로 볼 수 없다 (백엔드 테스트의 가짜 Verifier로만 검증됨).
 
 ---
@@ -53,7 +50,13 @@ git checkout BackEnd
    cp .env.example .env
    ```
    `OPENAI_API_KEY=` 뒤에 키를 붙여 넣는다 (따옴표·공백 없이). 비워 두면 목업 답장.
-3. 컨테이너 터미널 **2개**를 열어 각각 실행
+3. PostgreSQL 켜기: **Windows 터미널(PowerShell)**에서 저장소 루트로 가서 실행 (dev container 안에서는 docker 명령이 없다)
+   ```bash
+   docker compose up -d postgres
+   ```
+   `docker compose ps`에서 `healthy`가 보이면 준비 완료. 한 번 켜 두면 Docker Desktop과 함께 자동으로 켜진다.
+   데이터는 Docker 볼륨(`pgdata`)에 저장되어 컨테이너를 다시 만들어도 남는다. **PC마다 DB가 따로**라 다른 PC의 대화 기록은 보이지 않는다.
+4. 컨테이너 터미널 **2개**를 열어 각각 실행
 
    터미널 ① 백엔드 → http://localhost:8000/docs
    ```bash
@@ -67,9 +70,9 @@ git checkout BackEnd
    cd /workspace/frontend
    npm run dev
    ```
-4. 테스트
+5. 테스트
    ```bash
-   cd /workspace/backend && pytest          # 백엔드 (실제 API 호출 없음)
+   cd /workspace/backend && pytest          # 백엔드 (실제 API 호출 없음, SQLite 메모리 DB 사용)
    cd /workspace/frontend && npm run lint   # 프론트 코드 검사 (oxlint)
    ```
 
@@ -80,9 +83,10 @@ git checkout BackEnd
 | 단계 | 내용 | 상태 |
 |---|---|---|
 | 개발 환경 | dev container (Python 3.13 + Node.js 22), 포트 8000·5173 전달 | ✅ |
-| B1 | 캐시 없는 챗봇: OpenAI 답장 + 목업, 토큰·비용(원) 계산, 문맥 필터, Verifier 자리 | ✅ (저장은 메모리 임시) |
-| B1 나머지 | 피드백·다시 생성·판정 목록·통계 API | ✅ (메모리 임시) |
-| 로그 API | 처리 이력 로그 `GET /api/logs` (F5 로그 탭용) | ✅ (메모리 임시) |
+| B1 | 캐시 없는 챗봇: OpenAI 답장 + 목업, 토큰·비용(원) 계산, 문맥 필터, Verifier 자리 | ✅ |
+| B1 나머지 | 피드백·다시 생성·판정 목록·통계 API | ✅ |
+| 로그 API | 처리 이력 로그 `GET /api/logs` (F5 로그 탭용) | ✅ |
+| B1 DB | PostgreSQL 저장소 (`app` 스키마, 테이블 5개), 루트 docker-compose(postgres), `/readyz` DB 확인 | ✅ |
 | F0 | Vite + React(JavaScript) 프로젝트, 버전 고정 | ✅ |
 | F1 | 정적 채팅 화면 레이아웃 (좌: 대화, 우: 추천 카드, 상단: 업종) | ✅ |
 | F2 | 입력·전송, 컴포넌트 3개 분리, 업종 상태 | ✅ |
@@ -114,8 +118,9 @@ SHI_proj2/
 │  │  ├─ prompts.py      답장 프롬프트 ({날짜} 빈칸 보존)
 │  │  ├─ verifier.py     캐시 판정 인터페이스      ⚠️ 임시: NoCacheVerifier
 │  │  ├─ pipeline.py     문맥 필터 → 판정 → LLM → 기록
-│  │  └─ store.py        저장소                    ⚠️ 임시: 메모리
-│  └─ tests/             pytest 45개 (실제 API 호출 없음)
+│  │  ├─ db.py           PostgreSQL 테이블 정의·연결
+│  │  └─ store.py        저장/조회 (db.py 테이블 사용)
+│  └─ tests/             pytest 46개 (실제 API 호출 없음, 기본 SQLite)
 ├─ frontend/             React + Vite
 │  ├─ vite.config.js     /api → localhost:8000 프록시, 파일 감시 polling
 │  └─ src/
@@ -140,7 +145,7 @@ SHI_proj2/
                                           ├─ 문맥 필터 ("네", "그거요" 등은 캐시 건너뜀)
                                           ├─ Verifier (⚠️ 지금은 항상 미적중)
                                           ├─ 미적중 → OpenAI (키 없으면 MockLLM)
-                                          └─ 판정 기록 (⚠️ 지금은 메모리)
+                                          └─ 판정 기록 → PostgreSQL (docker-compose)
 ```
 
 ---
@@ -155,7 +160,7 @@ SHI_proj2/
 | POST | `/api/decisions/{id}/regenerate` | 다른 답장(AI). 메시지 API와 같은 형식, 새 `decision_id` |
 | GET | `/api/decisions?limit=20` | 최근 판정 목록 (피드백 포함) |
 | GET | `/api/stats` | 메시지·캐시 적중·LLM 호출·다시 생성·피드백 수, 실제 비용 (절감률은 ⚠️ null) |
-| GET | `/api/logs?limit=100&type=` | 처리 이력 로그 (최신순). type: `conversation` `message` `decision` `llm_call` `regenerate` `feedback` `error` (⚠️ 메모리) |
+| GET | `/api/logs?limit=100&type=` | 처리 이력 로그 (최신순). type: `conversation` `message` `decision` `llm_call` `regenerate` `feedback` `error` |
 | GET | `/api/categories` | 업종 14개 (AI-Hub 데이터 기준) |
 | GET | `/api/model` | 판정 방식, LLM 제공자·모델 (키가 인식됐는지 확인할 때 `llm_provider` 확인) |
 | GET | `/healthz`, `/readyz` | 상태 확인 |
@@ -174,7 +179,7 @@ F5까지 끝났다. 남은 일은 **ML 팀원 결과물이 있어야 하는 것*
 | **B3 ML 연결** → 임시 구현 표 2·3번 교체 | ✅ 필요 | 판정 함수 + 모델 파일 3개. 아래 "아직 정해야 할 것" 합의 후 |
 | **F6-b 시뮬레이션 그래프** (Recharts) | ✅ 필요 | 기준값별 적중률·정확도·100건당 맞는/틀린 캐시·LLM 호출 수 데이터 |
 | F6-a 설정 화면 (기준값 전역 상태, Context) | 불필요 | 지금은 캐시 판정이 없어 값을 바꿔도 결과는 같음 |
-| DB 연결 (PostgreSQL) + docker-compose → 임시 구현 표 1·5·6번 | 불필요 | 담당자 확인 필요 (아래 "다음에 정할 것") |
+| ~~DB 연결 (PostgreSQL)~~ | 불필요 | ✅ 2026-10-07 완료 (백엔드 담당이 진행) |
 | 절감률 계산식 → 임시 구현 표 4번 | 불필요 | 캐시 적중이 생겨야 0이 아닌 값이 나옴 |
 | F7 빌드·nginx, B4 쿠버네티스 | 거의 불필요 | ML 연결 후 모델 파일 볼륨·startupProbe만 추가 |
 
@@ -211,7 +216,9 @@ F5까지 끝났다. 남은 일은 **ML 팀원 결과물이 있어야 하는 것*
 - **버전 고정**: `requirements.txt`, `package.json` 모두 정확한 버전(`==`, `^` 없음). 패키지를 추가할 때도 고정한다.
 - **openai SDK 3.x**: `chat.completions` + `response_format={"type": "json_object"}` 방식 사용 (설치 후 확인함).
 - **`.env`는 절대 커밋하지 않는다** (`.gitignore`에 포함됨).
-- **메모리 저장소는 모든 접속자가 공유한다**: 대시보드·로그에 모든 사람의 대화가 섞여 보이고, 백엔드가 다시 켜지면(코드 저장 시 `--reload` 포함) 전부 사라진다. 화면에서 404("대화를 찾을 수 없습니다")가 나면 브라우저를 새로고침한다.
+- **DB는 모든 접속자가 공유한다**: 대시보드·로그에 모든 사람의 대화가 섞여 보인다 (사용자 구분은 아직 없음).
+- **DB 초기화·직접 보기**: `backend/README.md`의 "DB 직접 보기", "DB 초기화". 테이블 구조를 바꾸면 `app` 스키마를 지우고 백엔드를 다시 켠다 (서버는 이미 있는 테이블을 고치지 않는다).
+- **백엔드가 "PostgreSQL에 연결할 수 없습니다"로 시작하지 않으면**: Windows 터미널에서 `docker compose ps`로 postgres가 켜져 있는지 확인한다.
 - **확인용 서버는 따로 띄운다**: 실제 키로 켜 둔 서버(8000·5173)를 건드리지 않으려면, 목업 백엔드를 다른 포트(예: 8010)에 `OPENAI_API_KEY=`로 띄우고 테스트용 Vite 설정으로 프록시를 그쪽에 연결해 확인한다. 끝나면 **포트 번호로 골라서** 끈다 (이름으로 일괄 종료하면 켜 둔 서버까지 꺼진다).
 
 ---
@@ -232,7 +239,7 @@ F5까지 끝났다. 남은 일은 **ML 팀원 결과물이 있어야 하는 것*
 
 ## 8. 다음에 정할 것
 
-- [ ] **DB 담당**: 이 저장소 담당(백엔드)이 할지, 다른 팀원이 할지
+- [x] **DB 담당**: 백엔드 담당이 진행 (2026-10-07, Docker PostgreSQL)
 - [ ] **웹 공유**: A(터널) / B(배포), 요금 처리(목업 / 실제 키 + 사용 한도)
 - [ ] **ML 팀원 요청 사항** 전달 (5장)
 

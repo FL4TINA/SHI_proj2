@@ -5,7 +5,6 @@ from fastapi.testclient import TestClient
 
 from app.llm import LLMError
 from app.main import create_app
-from app.store import MAX_EVENTS, ConversationStore
 from tests.test_decisions import AlwaysHitVerifier
 
 
@@ -107,13 +106,17 @@ def test_cache_hit_logs_no_llm_call(settings):
     assert "캐시 적중" in _logs(client, type="decision")[0]["message"]
 
 
-def test_event_log_keeps_only_recent():
-    store = ConversationStore()
-    for i in range(MAX_EVENTS + 10):
-        store.add_event("message", f"m{i}")
-    events = store.list_events(limit=MAX_EVENTS + 100)
-    assert len(events) == MAX_EVENTS
-    assert events[0].message == f"m{MAX_EVENTS + 9}"  # 최신이 남고 가장 오래된 10개가 밀려남
+def test_data_survives_restart(settings, tmp_path):
+    """서버를 다시 켜도(앱을 새로 만들어도) 대화·판정·로그가 DB에 남아 있다."""
+    db_settings = settings.model_copy(update={"database_url": f"sqlite+pysqlite:///{tmp_path / 'restart.db'}"})
+    first = TestClient(create_app(db_settings))
+    conversation_id = _start(first)
+    decision = _send(first, conversation_id, "빵 언제 도착하나요?")
+
+    second = TestClient(create_app(db_settings))  # 재시작
+    assert _send(second, conversation_id, "포장도 되나요?")["decision_id"] == decision["decision_id"] + 1
+    assert second.get("/api/stats").json()["messages"] == 2
+    assert [e["type"] for e in _logs(second, type="conversation")] == ["conversation"]
 
 
 @pytest.mark.parametrize("bad_limit", [0, 1001])

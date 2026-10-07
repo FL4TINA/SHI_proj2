@@ -1,11 +1,21 @@
 # semcache backend
 
-소상공인 문의 답장 초안 API (FastAPI). 현재 단계: **캐시 없는 챗봇(B1)**, 저장소는 메모리 임시 구현.
+소상공인 문의 답장 초안 API (FastAPI). 현재 단계: **캐시 없는 챗봇(B1)**, 저장소는 PostgreSQL.
 
-> 임시 구현: 대화·판정·피드백은 서버 메모리에 저장되어 **서버를 다시 켜면 사라진다**.
-> DB(PostgreSQL)와 ML 캐시 판정이 완성되면 교체한다 (루트 `CLAUDE.md`의 "임시 구현" 표 참고).
+> 임시 구현: 캐시 판정은 아직 없다(항상 미적중). ML 모델이 완성되면 교체한다 (루트 `CLAUDE.md`의 "임시 구현" 표 참고).
 
-## 실행 (dev container 터미널)
+## 실행
+
+### 1) PostgreSQL 켜기 (Windows 터미널, 저장소 루트에서)
+
+```bash
+docker compose up -d postgres
+```
+
+`docker compose ps`에서 `STATUS`가 `healthy`면 준비 완료. 한 번 켜 두면 PC를 다시 켜도 Docker Desktop과 함께 자동으로 켜진다.
+DB가 꺼져 있으면 백엔드가 시작하지 못하고 "PostgreSQL에 연결할 수 없습니다" 에러를 낸다.
+
+### 2) 백엔드 켜기 (dev container 터미널)
 
 ```bash
 cd /workspace/backend
@@ -13,7 +23,8 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-- 설정은 저장소 루트의 `.env`를 읽는다 (`.env.example` 참고).
+- 설정은 저장소 루트의 `.env`를 읽는다 (`.env.example` 참고). DB 접속 값은 `POSTGRES_*`.
+- 서버가 시작할 때 `app` 스키마와 테이블 5개(conversations, messages, decisions, feedback, events)를 만든다. 이미 있으면 그대로 둔다.
 - `OPENAI_API_KEY`가 비어 있으면 목업 답장(MockLLM)으로 동작한다. `GET /api/model`의 `llm_provider`로 확인.
 - 브라우저: http://localhost:8000/docs 에서 직접 요청을 보내볼 수 있다.
 
@@ -82,7 +93,8 @@ app/
   prompts.py   답장 프롬프트 ({날짜} 빈칸 보존을 위해 string.Template 사용)
   verifier.py  캐시 판정 인터페이스, NoCacheVerifier  # TODO(ML팀 연결)
   pipeline.py  문맥 필터 → 캐시 판정 → LLM
-  store.py     대화·판정·피드백 임시 저장(메모리)   # TODO(DB 단계)
+  db.py        PostgreSQL 테이블 정의(app 스키마), 연결, 테이블 생성
+  store.py     대화·판정·피드백·로그 저장/조회 (db.py의 테이블 사용)
 tests/         pytest (MockLLM·가짜 OpenAI 클라이언트·가짜 Verifier, 실제 API 호출 없음)
 ```
 
@@ -92,3 +104,41 @@ tests/         pytest (MockLLM·가짜 OpenAI 클라이언트·가짜 Verifier, 
 cd /workspace/backend
 pytest
 ```
+
+기본은 **SQLite 메모리 DB**로 실행한다 (PostgreSQL을 켜지 않아도 된다).
+실제 PostgreSQL로 확인하려면 테스트용 DB `semcache_test`를 한 번 만들고(Windows 터미널), 주소를 주고 실행한다.
+테스트는 테이블을 지우므로 DB 이름이 `_test`로 끝나지 않으면 실행을 거부한다.
+
+```bash
+docker compose exec postgres createdb -U semcache semcache_test
+```
+
+```bash
+TEST_DATABASE_URL=postgresql+psycopg://semcache:change-me@host.docker.internal:5432/semcache_test pytest
+```
+
+## DB 직접 보기
+
+Windows 터미널에서 psql로 접속한다.
+
+```bash
+docker compose exec postgres psql -U semcache -d semcache
+```
+
+```sql
+\dt app.*                                                -- 테이블 목록
+SELECT id, source, cost_krw FROM app.decisions ORDER BY id DESC LIMIT 5;
+```
+
+pgAdmin·DBeaver 같은 프로그램은 `localhost:5432`, 사용자·비밀번호·DB 이름은 `.env`의 `POSTGRES_*`로 접속한다.
+
+## DB 초기화
+
+테이블 구조를 바꿨거나(서버는 이미 있는 테이블을 고치지 않는다) 데이터를 모두 지우고 싶을 때 (Windows 터미널):
+
+```bash
+docker compose exec postgres psql -U semcache -d semcache -c "DROP SCHEMA app CASCADE"
+```
+
+그다음 백엔드를 다시 켜면 빈 테이블이 새로 만들어진다.
+`.env`의 `POSTGRES_PASSWORD`를 바꾼 경우에는 DB를 처음부터 다시 만들어야 한다 (`docker compose down -v` 후 `up -d postgres`, **데이터가 모두 지워진다**).

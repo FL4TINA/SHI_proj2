@@ -27,18 +27,16 @@
 - ML 팀과 연결되는 곳에는 `# TODO(ML팀 연결)` 주석을 단다.
 - DB로 바꿔야 하는 곳에는 `# TODO(DB 단계)` 주석을 단다.
 
-## 임시 구현 (DB·ML 완성 후 교체)
-DB와 ML 모델이 아직 없어서 아래는 임시 구현이다. API 주소와 응답 형식은 확정본으로 만들고, 안쪽 구현만 나중에 바꾼다.
+## 임시 구현 (ML 완성·배포 단계에서 교체)
+ML 모델이 아직 없고 배포 구성 전이라 아래는 임시 구현이다. API 주소와 응답 형식은 확정본으로 만들고, 안쪽 구현만 나중에 바꾼다.
 교체할 때 함수 이름·인자·반환 형식은 유지해서 프론트엔드와 API를 고치지 않게 한다.
 
 | 항목 | 지금 (임시) | 교체 후 | 위치 |
 |---|---|---|---|
-| 저장소 | 서버 메모리 (재시작하면 사라짐) | PostgreSQL + SQLAlchemy (`app` 스키마) | `backend/app/store.py` |
 | 캐시 판정 | `MODEL_SOURCE=none` (NoCacheVerifier, 항상 미적중) | ML 팀원 모델 (`local` / `mlflow`) | `backend/app/verifier.py` |
 | 절감률·추정 절감액 | 계산하지 않음 (`/api/stats`에서 null) | 기능 완성 후 계산식 확정 | `/api/stats` |
-| 처리 이력 로그 | 서버 메모리, 최근 5000개 (재시작하면 사라짐) | PostgreSQL `events` 테이블 | `backend/app/store.py` (`add_event`) |
-| 모델 로딩 상태 | `/readyz`가 항상 200 | 모델 로딩(약 25초) 전에는 503 | `backend/app/main.py` |
-| docker-compose | 없음 (uvicorn 직접 실행) | backend + postgres (+ mlflow) | 루트 |
+| 모델 로딩 상태 | `/readyz`가 DB 연결만 확인 (DB가 꺼지면 503) | 모델 로딩(약 25초) 전에는 503 | `backend/app/main.py` |
+| docker-compose | postgres만 (백엔드는 dev container에서 uvicorn 직접 실행) | backend + postgres (+ mlflow) | 루트 `docker-compose.yml` |
 
 - 임시 구현을 새로 추가하면 이 표에 한 줄 추가한다.
 - 교체가 끝나면 이 표에서 해당 줄을 지운다.

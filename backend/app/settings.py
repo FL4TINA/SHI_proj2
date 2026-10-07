@@ -2,6 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import URL
 
 # 저장소 루트의 .env (docker-compose와 같은 파일을 쓴다)
 ROOT_ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
@@ -25,6 +26,30 @@ class Settings(BaseSettings):
     # TODO(ML팀 연결): similarity_threshold는 Verifier(local/mlflow) 구현에서 사용
     default_threshold: float = 0.76
     similarity_threshold: float = 0.8
+
+    # PostgreSQL (루트 docker-compose.yml의 postgres 서비스).
+    # 백엔드는 dev container 안에서 돌기 때문에 Windows에 열린 5432 포트를 host.docker.internal로 찾아간다.
+    postgres_user: str = "semcache"
+    postgres_password: str = "change-me"
+    postgres_db: str = "semcache"
+    postgres_host: str = "host.docker.internal"
+    postgres_port: int = 5432
+    # 값을 주면 위 POSTGRES_* 대신 이 주소를 그대로 쓴다 (테스트의 SQLite 등)
+    database_url: str = ""
+
+    @property
+    def db_url(self) -> str | URL:
+        if self.database_url:
+            return self.database_url
+        # URL.create는 비밀번호의 특수문자(@, / 등)를 알아서 처리해 준다
+        return URL.create(
+            "postgresql+psycopg",
+            username=self.postgres_user,
+            password=self.postgres_password,
+            host=self.postgres_host,
+            port=self.postgres_port,
+            database=self.postgres_db,
+        )
 
 
 @lru_cache

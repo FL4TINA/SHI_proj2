@@ -1,3 +1,6 @@
+from app.db import make_engine
+
+
 def _new_conversation(client) -> int:
     response = client.post("/api/conversations", json={"category": "꽃집"})
     assert response.status_code == 200
@@ -60,3 +63,11 @@ def test_categories_and_health(client):
     assert len(client.get("/api/categories").json()) == 14
     assert client.get("/healthz").json() == {"status": "ok"}
     assert client.get("/readyz").status_code == 200
+
+
+def test_readyz_is_503_when_db_is_down(client):
+    # 아무것도 열려 있지 않은 포트로 연결을 바꿔서 DB가 꺼진 상황을 만든다
+    client.app.state.engine = make_engine("postgresql+psycopg://semcache:x@127.0.0.1:1/semcache")
+    response = client.get("/readyz")
+    assert response.status_code == 503
+    assert response.json()["status"] == "not ready"

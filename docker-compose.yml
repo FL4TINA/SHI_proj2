@@ -1,0 +1,30 @@
+# 개발용 PostgreSQL. Windows 터미널(PowerShell)에서 이 폴더로 와서 실행한다:
+#   docker compose up -d postgres     켜기
+#   docker compose ps                 상태 확인 (STATUS가 healthy면 준비 완료)
+#   docker compose stop postgres      끄기 (데이터는 남는다)
+# 백엔드는 dev container 안에서 uvicorn으로 실행하고, host.docker.internal:5432로 이 DB에 접속한다.
+# 값(사용자·비밀번호·DB 이름)은 루트 .env의 POSTGRES_* 를 읽는다.
+# TODO(배포 단계): backend 컨테이너(+ mlflow)를 여기에 추가한다 (F7·B4)
+
+services:
+  postgres:
+    image: postgres:18.6-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-semcache}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_DB: ${POSTGRES_DB:-semcache}
+    ports:
+      - "5432:5432"
+    volumes:
+      # 데이터는 Docker 볼륨에 저장한다. 컨테이너를 지워도 남고, `docker compose down -v`로만 지워진다.
+      # PostgreSQL 18 이미지부터는 /var/lib/postgresql 폴더 전체를 연결한다.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  pgdata:

@@ -1,33 +1,26 @@
-"""임시 저장소(서버 메모리). 서버를 다시 켜면 사라진다.
+"""저장소 (PostgreSQL). 테이블 정의는 db.py.
 
-TODO(DB 단계): PostgreSQL의 conversations / messages / decisions / feedback / events 테이블로 교체.
-교체할 때 이 클래스의 메서드 이름·인자·반환 형식은 그대로 둔다 (pipeline.py, main.py가 이 모양에 의존한다).
+메서드 이름·인자·반환 형식은 메모리 저장소 시절과 같다 (pipeline.py, main.py가 이 모양에 의존한다).
+반환값은 DB 행이 아니라 아래 dataclass로 바꿔서 돌려준다. 세션이 닫힌 뒤에도 안전하게 쓰기 위해서다.
 """
 
-import threading
-from collections import deque
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime
 
+from sqlalchemy import Engine, func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import sessionmaker
 
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-@dataclass
-class Conversation:
-    id: int
-    category: str | None
-    created_at: datetime
-    messages: list[dict] = field(default_factory=list)  # [{role: customer|owner, text}]
+from .db import ConversationRow, DecisionRow, EventRow, FeedbackRow, MessageRow
 
 
 @dataclass
 class Decision:
-    """메시지 한 건에 대한 판정과 답장 추천 (B1 decisions 테이블에 대응)."""
+    """메시지 한 건에 대한 판정과 답장 추천 (decisions 테이블 한 줄)."""
 
     id: int
     conversation_id: int
+    message_id: int
     created_at: datetime
     text: str  # 고객 메시지
     category: str
@@ -73,99 +66,161 @@ class Event:
     data: dict = field(default_factory=dict)  # 토큰 수, 비용 등 세부 값
 
 
-# 메모리가 끝없이 늘지 않게 최근 이벤트만 남긴다 (DB로 옮기면 필요 없음)
-MAX_EVENTS = 5000
-
-
 class FeedbackExistsError(Exception):
     """이미 피드백을 받은 판정에 다시 보낸 경우."""
 
 
-class ConversationStore:
-    def __init__(self):
-        self._conversations: dict[int, Conversation] = {}
-        self._decisions: dict[int, Decision] = {}
-        self._feedback: dict[int, Feedback] = {}  # decision_id → Feedback
-        self._events: deque[Event] = deque(maxlen=MAX_EVENTS)
-        self._next_ids = {"conversation": 1, "decision": 1, "feedback": 1, "event": 1}
-        self._lock = threading.Lock()
+def _to_decision(row: DecisionRow) -> Decision:
+    return Decision(
+        id=row.id,
+        conversation_id=row.conversation_id,
+        message_id=row.message_id,
+        created_at=row.created_at,
+        text=row.message.text,
+        category=row.category,
+        history=row.history,
+        threshold=row.threshold,
+        verifier=row.verifier,
+        model_version=row.model_version,
+        skipped_by_filter=row.skipped_by_filter,
+        hit=row.hit,
+        similarity=row.similarity,
+        hit_prob=row.hit_prob,
+        cluster=row.cluster,
+        reference_templates=row.reference_templates,
+        source=row.source,
+        suggestions=row.suggestions,
+        llm_model=row.llm_model,
+        input_tokens=row.input_tokens,
+        output_tokens=row.output_tokens,
+        cost_krw=row.cost_krw,
+        latency_ms=row.latency_ms,
+        regenerated_from=row.regenerated_from,
+    )
 
-    def _next_id(self, kind: str) -> int:
-        value = self._next_ids[kind]
-        self._next_ids[kind] += 1
-        return value
+
+def _to_feedback(row: FeedbackRow) -> Feedback:
+    return Feedback(row.id, row.decision_id, row.action, row.final_text, row.created_at)
+
+
+def _to_event(row: EventRow) -> Event:
+    return Event(row.id, row.created_at, row.type, row.message, row.conversation_id, row.decision_id, row.data)
+
+
+class ConversationStore:
+    def __init__(self, engine: Engine):
+        # expire_on_commit=False: 커밋 뒤에도 행의 값(id 등)을 다시 읽지 않고 쓸 수 있게
+        self._session = sessionmaker(engine, expire_on_commit=False)
+
+    def _begin(self):
+        """with 블록이 끝나면 커밋, 에러가 나면 되돌린다."""
+        return self._session.begin()
 
     # ---------- 대화 ----------
     def create(self, category: str | None = None) -> int:
-        with self._lock:
-            conversation_id = self._next_id("conversation")
-            self._conversations[conversation_id] = Conversation(conversation_id, category, _now())
-        return conversation_id
+        with self._begin() as s:
+            row = ConversationRow(category=category)
+            s.add(row)
+            s.flush()
+            return row.id
 
     def exists(self, conversation_id: int) -> bool:
-        return conversation_id in self._conversations
+        with self._session() as s:
+            return s.get(ConversationRow, conversation_id) is not None
 
-    def add_message(self, conversation_id: int, role: str, text: str) -> None:
-        with self._lock:
-            self._conversations[conversation_id].messages.append({"role": role, "text": text})
+    def add_message(self, conversation_id: int, role: str, text: str) -> int:
+        with self._begin() as s:
+            row = MessageRow(conversation_id=conversation_id, role=role, text=text)
+            s.add(row)
+            s.flush()
+            return row.id
 
     def recent_messages(self, conversation_id: int, turns: int = 3) -> list[dict]:
-        """최근 N턴(고객 메시지 + 사장님 답장 한 쌍 = 1턴)."""
-        return list(self._conversations[conversation_id].messages[-turns * 2:])
+        """최근 N턴(고객 메시지 + 사장님 답장 한 쌍 = 1턴), 오래된 것부터."""
+        with self._session() as s:
+            rows = s.scalars(
+                select(MessageRow)
+                .where(MessageRow.conversation_id == conversation_id)
+                .order_by(MessageRow.id.desc())
+                .limit(turns * 2)
+            ).all()
+        return [{"role": r.role, "text": r.text} for r in reversed(rows)]
 
     # ---------- 판정 ----------
-    def add_decision(self, **fields) -> Decision:
-        with self._lock:
-            decision = Decision(id=self._next_id("decision"), created_at=_now(), **fields)
-            self._decisions[decision.id] = decision
-        return decision
+    def add_decision(self, *, text: str, **fields) -> Decision:
+        # text는 messages 테이블에 이미 있으므로 따로 저장하지 않는다 (message_id로 찾아온다)
+        with self._begin() as s:
+            row = DecisionRow(**fields)
+            s.add(row)
+            s.flush()
+            s.refresh(row)
+            return _to_decision(row)
 
     def get_decision(self, decision_id: int) -> Decision | None:
-        return self._decisions.get(decision_id)
+        with self._session() as s:
+            row = s.get(DecisionRow, decision_id)
+            return _to_decision(row) if row else None
 
     def list_decisions(self, limit: int = 20) -> list[Decision]:
         """최근 판정부터."""
-        return sorted(self._decisions.values(), key=lambda d: d.id, reverse=True)[:limit]
+        with self._session() as s:
+            rows = s.scalars(select(DecisionRow).order_by(DecisionRow.id.desc()).limit(limit)).all()
+            return [_to_decision(r) for r in rows]
 
     # ---------- 피드백 ----------
     def add_feedback(self, decision_id: int, action: str, final_text: str | None) -> Feedback:
-        with self._lock:
-            if decision_id in self._feedback:
-                raise FeedbackExistsError(decision_id)
-            feedback = Feedback(self._next_id("feedback"), decision_id, action, final_text, _now())
-            self._feedback[decision_id] = feedback
-        return feedback
+        try:
+            with self._begin() as s:
+                row = FeedbackRow(decision_id=decision_id, action=action, final_text=final_text)
+                s.add(row)
+                s.flush()
+                return _to_feedback(row)
+        except IntegrityError as e:  # decision_id unique 위반 = 이미 피드백이 있음
+            raise FeedbackExistsError(decision_id) from e
 
     def get_feedback(self, decision_id: int) -> Feedback | None:
-        return self._feedback.get(decision_id)
+        with self._session() as s:
+            row = s.scalar(select(FeedbackRow).where(FeedbackRow.decision_id == decision_id))
+            return _to_feedback(row) if row else None
 
     # ---------- 처리 이력 로그 ----------
     def add_event(
         self, type: str, message: str, *, conversation_id: int | None = None, decision_id: int | None = None, **data
     ) -> Event:
-        with self._lock:
-            event = Event(self._next_id("event"), _now(), type, message, conversation_id, decision_id, data)
-            self._events.append(event)
-        return event
+        with self._begin() as s:
+            row = EventRow(
+                type=type, message=message, conversation_id=conversation_id, decision_id=decision_id, data=data
+            )
+            s.add(row)
+            s.flush()
+            return _to_event(row)
 
     def list_events(self, limit: int = 100, type: str | None = None) -> list[Event]:
         """최근 이벤트부터. type을 주면 그 종류만."""
-        events = [e for e in reversed(self._events) if type is None or e.type == type]
-        return events[:limit]
+        query = select(EventRow).order_by(EventRow.id.desc()).limit(limit)
+        if type is not None:
+            query = query.where(EventRow.type == type)
+        with self._session() as s:
+            return [_to_event(r) for r in s.scalars(query).all()]
 
     # ---------- 통계 ----------
     def stats(self) -> dict:
-        decisions = list(self._decisions.values())
-        originals = [d for d in decisions if d.regenerated_from is None]
-        llm_decisions = [d for d in decisions if d.source == "llm"]
-        total_cost = sum(d.cost_krw for d in decisions)
+        original = DecisionRow.regenerated_from.is_(None)
+        with self._session() as s:
+            decisions = s.scalar(select(func.count(DecisionRow.id)))
+            messages = s.scalar(select(func.count(DecisionRow.id)).where(original))
+            cache_hits = s.scalar(select(func.count(DecisionRow.id)).where(original, DecisionRow.source == "cache"))
+            skipped = s.scalar(select(func.count(DecisionRow.id)).where(original, DecisionRow.skipped_by_filter))
+            llm_calls = s.scalar(select(func.count(DecisionRow.id)).where(DecisionRow.source == "llm"))
+            total_cost = s.scalar(select(func.coalesce(func.sum(DecisionRow.cost_krw), 0.0)))
+            feedback = s.scalar(select(func.count(FeedbackRow.id)))
         return {
-            "messages": len(originals),
-            "cache_hits": sum(d.source == "cache" for d in originals),
-            "llm_calls": len(llm_decisions),
-            "regenerations": len(decisions) - len(originals),
-            "skipped_by_filter": sum(d.skipped_by_filter for d in originals),
-            "feedback": len(self._feedback),
+            "messages": messages,
+            "cache_hits": cache_hits,
+            "llm_calls": llm_calls,
+            "regenerations": decisions - messages,
+            "skipped_by_filter": skipped,
+            "feedback": feedback,
             "total_cost_krw": round(total_cost, 4),
-            "avg_llm_cost_krw": round(total_cost / len(llm_decisions), 4) if llm_decisions else None,
+            "avg_llm_cost_krw": round(total_cost / llm_calls, 4) if llm_calls else None,
         }

@@ -113,7 +113,7 @@ def handle_message(
 ) -> Decision:
     start = time.perf_counter()
     history = store.recent_messages(conversation_id)
-    store.add_message(conversation_id, "customer", text)
+    message_id = store.add_message(conversation_id, "customer", text)
     store.add_event("message", f'고객: "{text}" ({category})', conversation_id=conversation_id, category=category)
 
     skipped = is_context_dependent(text)
@@ -122,6 +122,7 @@ def handle_message(
 
     common = {
         "conversation_id": conversation_id,
+        "message_id": message_id,
         "text": text,
         "category": category,
         "history": history,
@@ -160,6 +161,7 @@ def regenerate(original: Decision, store: ConversationStore, llm: LLMClient) -> 
     llm_result = llm.generate(original.category, original.history, original.text, original.reference_templates)
     decision = store.add_decision(
         conversation_id=original.conversation_id,
+        message_id=original.message_id,
         text=original.text,
         category=original.category,
         history=original.history,

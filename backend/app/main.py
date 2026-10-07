@@ -2,8 +2,10 @@ from datetime import datetime
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from .db import init_db, is_db_ready, make_engine
 from .llm import LLMError, get_llm
 from .pipeline import decision_response, handle_message, regenerate
 from .settings import Settings, get_settings
@@ -136,7 +138,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.verifier = get_verifier(settings)
     app.state.llm = get_llm(settings)
-    app.state.store = ConversationStore()  # TODO(DB 단계): PostgreSQL 저장소로 교체
+    app.state.engine = make_engine(settings.db_url)
+    init_db(app.state.engine)
+    app.state.store = ConversationStore(app.state.engine)
 
     def get_decision_or_404(decision_id: int):
         decision = app.state.store.get_decision(decision_id)
@@ -264,8 +268,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"status": "ok"}
 
     @app.get("/readyz")
-    def readyz() -> dict:
-        # TODO(ML팀 연결): 모델 로딩 전에는 503을 돌려주도록 바꾼다 (B3)
+    def readyz():
+        if not is_db_ready(app.state.engine):
+            return JSONResponse(status_code=503, content={"status": "not ready", "reason": "DB 연결 안 됨"})
+        # TODO(ML팀 연결): 모델 로딩 전에도 503을 돌려주도록 바꾼다 (B3)
         return {"status": "ready"}
 
     return app

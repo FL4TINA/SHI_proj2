@@ -1,4 +1,4 @@
-"""판정 기록, 피드백, 다시 생성, 통계 API 테스트 (메모리 저장소)."""
+"""판정 기록, 피드백, 다시 생성, 통계 API 테스트."""
 
 import pytest
 from fastapi.testclient import TestClient
