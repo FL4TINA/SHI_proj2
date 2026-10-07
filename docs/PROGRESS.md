@@ -86,7 +86,8 @@ git checkout BackEnd
 | B1 | 캐시 없는 챗봇: OpenAI 답장 + 목업, 토큰·비용(원) 계산, 문맥 필터, Verifier 자리 | ✅ |
 | B1 나머지 | 피드백·다시 생성·판정 목록·통계 API | ✅ |
 | 로그 API | 처리 이력 로그 `GET /api/logs` (F5 로그 탭용) | ✅ |
-| 고객 목록 API | `GET /api/conversations`(고객 목록), `GET /api/conversations/{id}`(대화 + 처리 안 한 추천), 고객 이름 자동 부여 | ✅ (화면은 다음 단계) |
+| 고객 목록 API | `GET /api/conversations`(고객 목록), `GET /api/conversations/{id}`(대화 + 처리 안 한 추천), 고객 이름 자동 부여 | ✅ |
+| F5-3 고객 목록 | 채팅 화면 왼쪽에 메신저식 고객 목록(최근 활동순, 답장 대기 표시, + 새 고객). 고객을 바꾸면 대화·처리 안 한 추천을 서버에서 불러옴. 좁은 화면은 위쪽 가로 줄 | ✅ |
 | B1 DB | PostgreSQL 저장소 (`app` 스키마, 테이블 5개), 루트 docker-compose(postgres), `/readyz` DB 확인 | ✅ |
 | F0 | Vite + React(JavaScript) 프로젝트, 버전 고정 | ✅ |
 | F1 | 정적 채팅 화면 레이아웃 (좌: 대화, 우: 추천 카드, 상단: 업종) | ✅ |
@@ -100,6 +101,7 @@ git checkout BackEnd
 - ✅ 메시지 전송 → AI 답장 초안, 비용, 응답 시간 표시
 - ✅ 업종 선택이 답장 말투에 반영됨 (메시지마다 업종을 함께 보냄)
 - ✅ 추천 카드 버튼 4개, 빈칸 색칠·편집, 대시보드, 처리 이력 로그
+- ✅ 왼쪽 고객 목록: 고객별 대화 전환, 새로고침해도 대화·처리 안 한 추천이 남음 (고객 메시지는 시연용으로 사장님 화면 입력창에 직접 입력)
 - ✅ 좁은 화면(휴대폰)에서도 탭·표가 깨지지 않음 (탭 줄은 가로 스크롤)
 - ❌ 시뮬레이션 그래프, 설정(기준값) → F6
 - ❌ 캐시 적중 화면(답장 2개 고르기, 유사도·확률 값) → ML 연결(B3) 후 실제로 보임
@@ -129,7 +131,7 @@ SHI_proj2/
 │     ├─ api.js          백엔드 호출 모음 (fetch)
 │     ├─ slots.js        빈칸 9종 정규식 (백엔드 SLOT_NAMES와 같은 목록)
 │     ├─ format.js       시각·점수·원화·버튼 이름 표시 형식
-│     ├─ components/     TabBar, CategorySelect, ChatPanel, SuggestionCard, SlotText
+│     ├─ components/     TabBar, CategorySelect, CustomerList, ChatPanel, SuggestionCard, SlotText
 │     └─ pages/          DashboardPage, LogPage, PlaceholderPage(시뮬레이션·설정 자리)
 ├─ docs/
 │  ├─ PROGRESS.md        이 문서
@@ -213,7 +215,7 @@ F5까지 끝났다. 남은 일은 **ML 팀원 결과물이 있어야 하는 것*
 
 - **OpenAI 요금**: `.env`에 키가 있으면 메시지·다시 생성마다 실제 호출(1건 약 1~2원). 확인용으로는 `OPENAI_API_KEY=`를 앞에 붙여 목업으로 띄운다.
 - **포트 충돌**: 백엔드(8000)·프론트(5173)가 이미 떠 있는데 하나 더 띄우면 실패하거나(백엔드) 다른 포트로 뜬다(프론트 5174). 터미널을 확인하고 하나만 띄운다.
-- **개발 모드에서 대화가 2개 생성됨**: React StrictMode가 `useEffect`를 두 번 실행하기 때문. 앞쪽 결과는 버리므로 동작에는 문제 없고, 빌드 결과에서는 한 번만 실행된다.
+- **개발 모드에서 effect가 두 번 실행됨**: React StrictMode 때문. 화면을 열 때 고객 목록을 불러오는 effect는 앞쪽 실행 결과를 버리므로(`ignore`) 고객이 두 명 만들어지지 않는다.
 - **파일 저장 후 화면 자동 반영**: Windows 폴더를 컨테이너에 연결해서 `vite.config.js`에 `usePolling`을 켜 둠. 저장소를 WSL 안으로 옮기면 더 빠르다.
 - **코드 검사 도구**: Vite 템플릿이 **oxlint**를 쓴다. devcontainer에 설치되는 ESLint 확장은 이 프로젝트에서 동작하지 않는다 (기능상 문제 없음).
 - **버전 고정**: `requirements.txt`, `package.json` 모두 정확한 버전(`==`, `^` 없음). 패키지를 추가할 때도 고정한다.

@@ -6,6 +6,16 @@ export function formatTime(isoText) {
   return [date.getHours(), date.getMinutes(), date.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':')
 }
 
+// 고객 목록용: 오늘이면 "14:02", 아니면 "10/6"
+export function formatListTime(isoText) {
+  const date = new Date(isoText)
+  const today = new Date()
+  if (date.toDateString() === today.toDateString()) {
+    return [date.getHours(), date.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':')
+  }
+  return `${date.getMonth() + 1}/${date.getDate()}`
+}
+
 export function formatScore(value) {
   return value === null || value === undefined ? '-' : value.toFixed(2)
 }

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import './App.css'
-import { createConversation, regenerate, sendFeedback, sendMessage } from './api.js'
+import { createConversation, getConversation, listConversations, regenerate, sendFeedback, sendMessage } from './api.js'
 import CategorySelect from './components/CategorySelect.jsx'
 import ChatPanel from './components/ChatPanel.jsx'
+import CustomerList from './components/CustomerList.jsx'
 import SuggestionCard from './components/SuggestionCard.jsx'
 import TabBar from './components/TabBar.jsx'
 import DashboardPage from './pages/DashboardPage.jsx'
@@ -32,21 +33,62 @@ function App() {
   // 지금 보이는 화면. 라우터 없이 이 값 하나로 화면을 바꾼다
   const [tab, setTab] = useState('chat')
   const [category, setCategory] = useState(DEFAULT_CATEGORY)
-  const [messages, setMessages] = useState([])
-  const [conversationId, setConversationId] = useState(null)
-  const [result, setResult] = useState(null) // 마지막 답장 추천 응답
+  const [conversations, setConversations] = useState([]) // 왼쪽 고객 목록
+  const [listError, setListError] = useState(null)
+  const [conversationId, setConversationId] = useState(null) // 지금 고른 고객(대화)
+  const [messages, setMessages] = useState([]) // 고른 고객의 대화 내역
+  const [result, setResult] = useState(null) // 고른 고객의 처리하지 않은 답장 추천
   // 무엇을 기다리는 중인지: 'send'(메시지) | 'regenerate'(다른 답장) | 'feedback'(버튼 기록) | null
   const [pending, setPending] = useState(null)
   const [error, setError] = useState(null)
   const [notice, setNotice] = useState(null) // 답장을 보냈거나 거절한 뒤 카드에 보여줄 안내
 
-  // 화면이 처음 열릴 때 한 번 대화를 만든다.
+  // 화면이 처음 열릴 때 고객 목록을 불러와 가장 최근 고객을 고른다. 고객이 한 명도 없으면 한 명 만든다.
   // 개발 모드의 StrictMode는 이 effect를 일부러 두 번 실행하므로, 먼저 실행된 쪽의 결과는 ignore로 버린다.
+  // (버리지 않으면 고객이 두 명 만들어진다)
   useEffect(() => {
     let ignore = false
-    createConversation(DEFAULT_CATEGORY)
+    async function start() {
+      try {
+        let list = await listConversations()
+        if (ignore) return
+        if (list.length === 0) {
+          await createConversation(DEFAULT_CATEGORY)
+          list = await listConversations()
+          if (ignore) return
+        }
+        setConversations(list)
+        selectConversation(list[0].conversation_id)
+      } catch (e) {
+        if (!ignore) setListError(e.message)
+      }
+    }
+    start()
+    return () => {
+      ignore = true
+    }
+  }, []) // 빈 배열 = 처음 한 번만
+
+  // 고객을 고르면: 앞 고객의 화면을 비우고 id를 바꾼다. 불러오기는 아래 effect가 한다.
+  // (화면 비우기는 "고르기"라는 사건의 일부라서 effect가 아니라 여기서 한다)
+  function selectConversation(id) {
+    setMessages([])
+    setResult(null)
+    setError(null)
+    setNotice(null)
+    setConversationId(id)
+  }
+
+  // 고른 고객이 바뀔 때마다 그 고객의 대화 내역과 처리하지 않은 추천을 서버에서 불러온다.
+  // 고객을 빠르게 바꾸면 앞 요청의 응답이 늦게 올 수 있으므로, 이미 다른 고객으로 바뀌었으면(ignore) 버린다.
+  useEffect(() => {
+    if (conversationId === null) return
+    let ignore = false
+    getConversation(conversationId)
       .then((data) => {
-        if (!ignore) setConversationId(data.conversation_id)
+        if (ignore) return
+        setMessages(data.messages)
+        setResult(data.pending)
       })
       .catch((e) => {
         if (!ignore) setError(e.message)
@@ -54,8 +96,28 @@ function App() {
     return () => {
       ignore = true
     }
-    // 빈 배열 = 처음 한 번만 실행. 업종은 메시지마다 함께 보내므로, 대화는 처음 업종으로 한 번만 만든다.
-  }, [])
+  }, [conversationId]) // conversationId가 바뀔 때마다 다시 실행
+
+  // 메시지를 보내거나 답장한 뒤 목록을 다시 불러온다 (마지막 메시지·답장 대기·순서가 바뀌므로)
+  async function refreshConversations() {
+    try {
+      setConversations(await listConversations())
+      setListError(null)
+    } catch (e) {
+      setListError(e.message)
+    }
+  }
+
+  // "+ 새 고객": 대화를 하나 만들고 그 고객을 고른다
+  async function handleCreateCustomer() {
+    try {
+      const data = await createConversation(category)
+      await refreshConversations()
+      selectConversation(data.conversation_id)
+    } catch (e) {
+      setListError(e.message)
+    }
+  }
 
   async function handleSend(text) {
     setMessages((previous) => [...previous, { id: crypto.randomUUID(), role: 'customer', text }])
@@ -63,16 +125,13 @@ function App() {
     setError(null)
     setNotice(null)
     try {
-      // 처음에 대화 만들기가 실패했다면(백엔드가 늦게 켜진 경우 등) 여기서 다시 만든다
-      const id = conversationId ?? (await createConversation(category)).conversation_id
-      setConversationId(id)
-      const data = await sendMessage(id, { text, category })
-      setResult(data)
+      setResult(await sendMessage(conversationId, { text, category }))
     } catch (e) {
       setResult(null)
       setError(e.message)
     } finally {
       setPending(null)
+      refreshConversations()
     }
   }
 
@@ -85,6 +144,7 @@ function App() {
       setMessages((previous) => [...previous, { id: crypto.randomUUID(), role: 'owner', text }])
       setResult(null)
       setNotice('답장을 보냈습니다. 다음 고객 메시지를 기다리는 중입니다.')
+      refreshConversations()
     } catch (e) {
       setError(e.message) // 추천은 그대로 두고 에러만 보여준다
     } finally {
@@ -113,13 +173,16 @@ function App() {
     try {
       await sendFeedback(result.decision_id, { action: 'reject' })
       setResult(null)
-      setNotice('추천을 거절했습니다.')
+      setNotice('추천을 거절했습니다. 고객은 아직 답장을 받지 못했습니다.')
     } catch (e) {
       setError(e.message)
     } finally {
       setPending(null)
     }
   }
+
+  // 목록에서 지금 고른 고객 (이름 표시용). 상태를 따로 두지 않고 목록과 id로 계산한다
+  const selectedCustomer = conversations.find((c) => c.conversation_id === conversationId)
 
   return (
     <div className="app">
@@ -132,7 +195,21 @@ function App() {
       {/* 조건부 렌더링: 지금 탭의 화면만 그린다. 다른 탭으로 가면 그 화면은 사라졌다가(언마운트) 돌아오면 새로 만들어진다 */}
       {tab === 'chat' && (
         <main className="workspace">
-          <ChatPanel messages={messages} onSend={handleSend} sending={pending !== null} examples={EXAMPLES} />
+          <CustomerList
+            conversations={conversations}
+            selectedId={conversationId}
+            onSelect={selectConversation}
+            onCreate={handleCreateCustomer}
+            disabled={pending !== null}
+            error={listError}
+          />
+          <ChatPanel
+            customerName={selectedCustomer?.customer_name}
+            messages={messages}
+            onSend={handleSend}
+            sending={pending !== null || conversationId === null}
+            examples={EXAMPLES}
+          />
           <SuggestionCard
             category={category}
             result={result}

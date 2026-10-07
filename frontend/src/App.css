@@ -38,7 +38,7 @@
   background: var(--surface);
 }
 
-/* ---------- 작업 영역: 왼쪽(대화) / 오른쪽(추천 카드) ---------- */
+/* ---------- 작업 영역: 왼쪽(고객 목록) / 가운데(대화) / 오른쪽(추천 카드) ---------- */
 .workspace {
   flex: 1; /* 헤더를 뺀 남은 높이를 전부 차지 */
   min-height: 0; /* 안쪽 목록이 넘칠 때 스크롤되게 하려면 필요 */
@@ -47,6 +47,7 @@
   padding: 16px 24px;
 }
 
+.customer-list,
 .chat-panel,
 .suggestion-card {
   display: flex;
@@ -66,6 +67,85 @@
 .suggestion-card {
   flex: 0 0 360px; /* 늘지도 줄지도 않고 360px 고정 */
   overflow-y: auto;
+}
+
+/* ---------- 고객 목록 (메신저의 채팅방 목록) ---------- */
+.customer-list {
+  flex: 0 0 240px; /* 240px 고정 */
+  min-height: 0;
+}
+
+.customer-list-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.customer-items {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto; /* 고객이 많아지면 목록만 스크롤 */
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 -8px; /* 항목 배경이 패널 가장자리 가까이까지 차도록 */
+}
+
+/* 한 줄: [이름 ······ 시각]
+          [미리보기 ··· 답장 대기] */
+.customer-item {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto; /* 왼쪽은 남는 너비 전부, 오른쪽은 내용만큼 */
+  gap: 2px 8px;
+  padding: 10px 8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.customer-item:hover:not(:disabled) {
+  background: var(--surface-muted);
+}
+
+.customer-item--selected {
+  background: var(--surface-muted);
+  box-shadow: inset 3px 0 0 var(--accent); /* 왼쪽에 파란 줄 */
+}
+
+.customer-item:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.customer-name {
+  font-weight: 600;
+}
+
+.customer-time {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.customer-preview {
+  overflow: hidden; /* 긴 메시지는 한 줄로 자르고 … 표시 */
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.customer-waiting {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 0.7rem;
+  white-space: nowrap;
 }
 
 .panel-title {
@@ -379,6 +459,22 @@
 
   .suggestion-card {
     flex-basis: auto;
+  }
+
+  /* 고객 목록: 위쪽 가로 한 줄로 바꾸고, 넘치면 옆으로 밀어서 본다 (탭 줄과 같은 방식) */
+  .customer-list {
+    flex-basis: auto;
+  }
+
+  .customer-items {
+    flex-direction: row;
+    overflow-x: auto;
+    overflow-y: hidden;
+    margin: 0;
+  }
+
+  .customer-items li {
+    flex: 0 0 180px; /* 고객 하나당 180px */
   }
 }
 

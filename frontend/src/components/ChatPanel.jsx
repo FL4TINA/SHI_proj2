@@ -7,7 +7,8 @@ const ROLE_LABELS = { customer: '고객', owner: '사장님' }
 // 입력 중인 글자(draft)는 이 컴포넌트 안에서만 쓰므로 여기서 상태로 가진다.
 // sending: 답장을 기다리는 중이면 true. 그동안은 다시 보내지 못하게 한다.
 // examples: 눌러서 바로 보내는 예시 문장들
-function ChatPanel({ messages, onSend, sending, examples = [] }) {
+// customerName: 왼쪽 목록에서 고른 고객 이름 (제목에 표시)
+function ChatPanel({ customerName, messages, onSend, sending, examples = [] }) {
   const [draft, setDraft] = useState('')
   const listRef = useRef(null)
 
@@ -27,7 +28,7 @@ function ChatPanel({ messages, onSend, sending, examples = [] }) {
 
   return (
     <section className="chat-panel" aria-label="대화 내역">
-      <h2 className="panel-title">대화 내역</h2>
+      <h2 className="panel-title">{customerName ?? '대화 내역'}</h2>
 
       <ul className="message-list" ref={listRef}>
         {messages.length === 0 && <li className="message-empty">고객 메시지를 입력해 대화를 시작하세요.</li>}
@@ -61,7 +62,7 @@ function ChatPanel({ messages, onSend, sending, examples = [] }) {
         <input
           className="composer-input"
           type="text"
-          placeholder="고객 메시지를 입력하세요"
+          placeholder="고객 메시지 입력 (시연용)"
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
         />

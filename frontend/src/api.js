@@ -29,9 +29,19 @@ async function request(path, { method = 'GET', body } = {}) {
   return data
 }
 
-// POST /api/conversations → { conversation_id }
+// POST /api/conversations → { conversation_id, customer_name } (이름은 "고객 {id}"로 자동)
 export function createConversation(category) {
   return request('/conversations', { method: 'POST', body: { category } })
+}
+
+// GET /api/conversations → 고객 목록 (최근에 메시지가 오간 고객부터). waiting: 답장 대기
+export function listConversations() {
+  return request('/conversations')
+}
+
+// GET /api/conversations/{id} → { messages, pending } (pending: 아직 처리하지 않은 답장 추천 또는 null)
+export function getConversation(conversationId) {
+  return request(`/conversations/${conversationId}`)
 }
 
 // POST /api/conversations/{id}/messages → 답장 초안과 판정 정보
