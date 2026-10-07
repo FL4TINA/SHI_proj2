@@ -1,0 +1,18 @@
+# conf/local/parameters_handoff.yml로 복사. 실제 규격을 받기 전에는 대기 상태로 둔다.
+mlops:
+  handoff:
+    samples:
+      count: 10
+      tolerance: 0.00001
+    backend:
+      contract_confirmed: false
+      base_url: ""  # 파이프라인 컨테이너가 접속할 수 있는 확정 HTTP(S) 주소.
+      reload_path: /admin/reload
+      ready_path: /readyz
+      model_path: /api/model
+      version_field: model_version
+      token_env: BACKEND_ADMIN_TOKEN
+      token_header: X-Admin-Token
+      reload_body: {}  # 상대 서버가 읽을 경로/URI와 실제 본문 규격이 오면 채운다.
+      timeout_seconds: 180
+      poll_seconds: 1

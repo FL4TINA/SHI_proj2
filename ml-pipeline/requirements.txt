@@ -1,0 +1,17 @@
+# 전처리·군집화·LightGBM·파일 저장에 필요한 공통 Python 라이브러리.
+kedro~=1.7.0
+kedro-datasets[json]>=7.0,<10.0
+pandas>=2.2,<3.0
+pyarrow>=16.0
+duckdb>=1.5,<2.0
+numpy>=2.2,<2.3
+scikit-learn~=1.7.0
+lightgbm~=4.7.0
+# 같은 후보로 실제 다른 알고리즘을 학습한다. XGBoost 비교는 CPU 휠을 사용한다.
+xgboost-cpu==3.4.1
+catboost==1.2.10
+joblib>=1.5,<2.0
+# EDA와 비교 실험의 공유용 PNG 그림.
+matplotlib>=3.9,<4.0
+# 실험 기록·모델 버전·추론 패키지를 관리한다. 서버/클라이언트 버전을 맞춘다.
+mlflow==3.16.1

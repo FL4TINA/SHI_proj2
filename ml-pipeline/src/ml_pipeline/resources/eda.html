@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ko"><!-- EDA 화면의 CSS·JS를 읽는다. 서버 통계는 페이지를 연 뒤 별도 API로 받는다. --><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>데이터 탐색 · ML Pipeline</title><link rel="stylesheet" href="/editor/assets/editor.css"><link rel="stylesheet" href="/editor/assets/eda.css">
+<script defer src="/editor/assets/eda.js"></script></head>
+<!-- 흐름도·전처리 편집기로 돌아가는 링크와 데이터 탐색 화면. --><body><header><a href="/editor/workbench">학습 · 실험 비교</a><a class="brand" href="/">ML Pipeline</a><span>데이터 탐색 · EDA</span><nav><a href="/editor">전처리 편집</a><a href="/">흐름도 ↗</a></nav></header>
+<main>
+<div class="intro"><div><p class="eyebrow">EXPLORE YOUR DATA</p><h1>데이터를 보고, 전처리를 결정하세요.</h1><p>원천 → 문의·답변 연결 → 전처리 완료. 단계별 분포와 품질을 확인합니다.</p></div><button id="export" class="secondary" disabled>분석 JSON 다운로드</button></div>
+<!-- 분석 자료·비교 자료·행 수 제한을 고른다. 큰 파일 전체를 메모리에 올리지 않는다. --><section><div class="eda-controls"><label>분석 데이터<select id="dataset"></select></label><label>비교 데이터<select id="compare"><option value="">비교 안 함</option></select></label><label>최대 분석 행 수<select id="limit"><option value="2000">2,000</option><option value="10000" selected>10,000</option><option value="50000">50,000</option></select></label><button id="analyze" class="primary">분석하기</button></div><p class="hint">표본은 파일 앞부분의 연속 행입니다. 전체 모집단의 분포나 통계적 유의성을 나타내지 않습니다. CSV 형식은 저장한 전처리 설정을 사용합니다.</p></section>
+<div id="message" role="status" aria-live="polite">분석 자료를 불러오는 중…</div>
+<!-- 통계를 받은 뒤 공개하는 영역. 실제 숫자와 차트는 JavaScript가 채운다. --><div id="results" hidden>
+<div id="scope" class="scope"></div><div id="cards" class="metric-grid"></div>
+<section id="comparison-section" hidden><h2>단계별 비교</h2><p class="hint">각 파일 앞부분을 따로 분석합니다. 원천의 발화 행과 결과의 문의·답변 쌍은 단위가 다릅니다. 행 감소를 곧바로 데이터 손실로 해석하지 마세요.</p><div id="comparison-table" class="table-wrap"></div></section>
+<!-- 결측치, 값의 분포, 길이·숫자 분포, 상관관계 차트를 배치한다. --><div class="eda-grid">
+<section><h2>결측치 · 빈 문자열</h2><p>비어 있는 비율이 높은 순서로 최대 20개 컬럼을 표시합니다.</p><div id="missing-chart" class="chart"></div></section>
+<section><h2>값의 분포</h2><p>카테고리·인텐트·감성 등을 골라 편중을 확인하세요.</p><div class="field-controls"><label>분석 컬럼<select id="category-column"></select></label><label class="compare-field" hidden>비교 컬럼<select id="compare-category"></select></label></div><div id="category-chart" class="chart"></div><div id="category-note" class="hint"></div></section>
+<section><h2>문장 길이 · 숫자 분포</h2><p>막대에 마우스를 올리면 구간과 건수를 볼 수 있습니다.</p><div class="field-controls"><label>분석 컬럼<select id="value-column"></select></label><label>측정값<select id="measure"><option value="length">문자열 글자 수</option><option value="numeric">숫자로 읽힌 값</option></select></label><label class="compare-field" hidden>비교 컬럼<select id="compare-value"></select></label></div><div id="value-chart" class="chart"></div><div id="value-stats" class="table-wrap"></div><p class="hint">공백 포함 글자 수이며 토큰 수와 다릅니다. 숫자 해석은 비어 있지 않은 값 중 90% 이상 변환 가능한 컬럼에 적용합니다. IQR 밖 값은 이상치 후보입니다.</p></section>
+<section><h2>숫자 컬럼 상관관계</h2><p>분석 표본의 Pearson 상관계수입니다. 셀에 마우스를 올리면 함께 관측된 행 수를 볼 수 있습니다.</p><div id="correlation" class="table-wrap"></div><p class="hint">최대 10개 컬럼. 숫자로 읽힌 ID·번호는 제외합니다. 최소 3개 관측이 필요하며 상수 컬럼은 —로 표시합니다. 상관관계는 인과관계를 뜻하지 않습니다.</p></section>
+</div>
+<!-- 각 컬럼의 결측·중복·평균을 표로 자세히 확인한다. --><section><h2>컬럼별 통계</h2><p>중복 값은 해당 컬럼에서 첫 등장 이후 반복된 값의 수입니다. 카드의 중복 행은 모든 컬럼이 같은 행을 셉니다.</p><div id="column-table" class="table-wrap"></div></section>
+<section><h2>실제 데이터 · 앞 10행</h2><div id="sample" class="table-wrap"></div></section>
+</div>
+<!-- 마지막 모델 평가를 별도로 표시한다. EDA 표본 분석이 모델 재학습을 뜻하지 않는다. --><section id="reports-section"><div class="section-title"><div><h2>저장된 모델 평가</h2><p>EDA 표본과 별도로, 마지막 학습·평가가 저장한 보고서입니다. 전처리 설정을 바꿔도 재학습 전까지 이 값은 그대로입니다.</p></div></div><div id="reports-message"></div><div id="reports" hidden><div id="model-cards" class="metric-grid"></div><div id="model-comparison" class="table-wrap"></div><label>검증 데이터의 임계값 곡선<select id="curve-metric"><option value="precision">정밀도</option><option value="hit_rate">캐시 적중률</option></select></label><div id="curve-chart" class="chart"></div><p class="hint">현재 정밀도는 문의 의도와 캐시의 대표 의도가 일치한 비율입니다. 사람이 답변의 정확성을 평가한 점수와는 다릅니다. AP·ROC AUC는 후보 데이터 기준입니다.</p></div></section>
+<!-- 전체 EDA와 비교 실험은 Kedro research 실행으로 만든 실제 보고서를 표시한다. -->
+<section id="research-section" hidden><h2>전체 EDA · 모델 비교 실험</h2><p>앞부분 표본이 아닌 전체 전처리 자료 통계입니다. 모델 비교는 같은 후보·33개 특징을 사용하고, val로 선택한 뒤 test에서 평가합니다.</p><div id="full-eda-cards" class="metric-grid"></div><h3>모델 비교</h3><div id="research-comparison" class="table-wrap"></div><h3>특징 묶음 제거</h3><div id="research-ablation" class="table-wrap"></div><p class="hint">기존 서비스 LightGBM은 유지합니다. 사람 답변 검토는 별도로 O/X를 채워야 합니다. 과거 보고서 숫자를 현재 결과로 복사하지 않습니다.</p><h3>그림 · 표 · 결과 문서</h3><div id="research-files" class="research-files"></div></section>
+</main><footer>EDA → 전처리 방법 수정 → 재실행 → 학습·평가 비교</footer></body></html>

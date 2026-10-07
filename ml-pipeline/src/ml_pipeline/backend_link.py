@@ -1,0 +1,117 @@
+"""아직 확정되지 않은 백엔드 규격을 설정으로 연결하는 교체 도구.
+
+기본은 계획만 보여준다. 실행할 때만 관리자 토큰을 읽고 POST를 한 번 보낸 뒤
+준비 상태와 버전을 확인한다. 이 모듈은 MLflow 별칭을 임의로 바꾸지 않는다.
+"""
+import json
+import os
+from pathlib import Path
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from ml_pipeline.handoff import validate_bundle, validate_samples
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """관리자 토큰이 다른 주소로 전달되지 않도록 자동 리다이렉트를 막는다."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        """다른 위치로 따라가라는 응답은 호출자에게 실패로 돌려준다."""
+        return None
+
+
+def json_request(url, method="GET", body=None, headers=None, timeout=10):
+    """JSON 요청 한 번. 오류에 요청 헤더·토큰·서버의 원문 응답을 노출하지 않는다."""
+    data = None if body is None else json.dumps(body).encode("utf-8")
+    request = urllib.request.Request(url, data=data, method=method,
+                                     headers={"Content-Type": "application/json", **(headers or {})})
+    try:
+        with urllib.request.build_opener(NoRedirect()).open(request, timeout=timeout) as response:
+            payload = response.read(1024 * 1024)
+            return json.loads(payload) if payload else {}
+    except urllib.error.HTTPError as error:
+        raise RuntimeError(f"백엔드 {method} 실패: HTTP {error.code}") from None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise RuntimeError(f"백엔드 {method} 연결 실패") from None
+    except (ValueError, UnicodeDecodeError):
+        raise RuntimeError("백엔드가 JSON 응답을 반환하지 않았습니다.") from None
+
+
+def response_field(payload, field):
+    """model.version처럼 설정한 JSON 경로를 읽는다. 공식 응답 형식이 오면 설정만 바꾼다."""
+    value = payload
+    for key in field.split("."):
+        if not isinstance(value, dict) or key not in value:
+            raise ValueError(f"백엔드 응답에 설정한 항목이 없습니다: {field}")
+        value = value[key]
+    return value
+
+
+def reload_backend(bundle, config, samples=None, expected=None, execute=False):
+    """검증 → 관리자 reload → readyz/버전 확인을 연결한다.
+    dry-run은 규격 대기 상태에서도 가능하다. execute는 규격 확정·토큰·실제 기대값이 필수다.
+    실패 시 자동으로 같은 POST를 반복하거나 버전을 바꾸지 않는다. 확인된 이전 폴더/URI로
+    이 명령을 다시 실행하는 것이 복구다. 기존 요청 유지 동작은 상대 백엔드도 구현해야 한다."""
+    meta = json.loads((Path(bundle) / "meta.json").read_text(encoding="utf-8"))
+    checked = validate_bundle(bundle)
+    sample_config = config["samples"]
+    backend = config["backend"]
+    base = backend.get("base_url", "").rstrip("/")
+    missing = []
+    if not backend.get("contract_confirmed"):
+        missing.append("백엔드 규격 확정")
+    parsed = urllib.parse.urlsplit(base)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc or parsed.username or parsed.password or parsed.query or parsed.fragment:
+        missing.append("인증정보가 들어 있지 않은 백엔드 HTTP(S) 주소")
+    body = backend.get("reload_body")
+    if not isinstance(body, dict) or not body:
+        missing.append("확정된 reload 요청 본문: 서비스가 읽을 MODEL_DIR 또는 모델 URI")
+    token_env = backend.get("token_env", "BACKEND_ADMIN_TOKEN")
+    if not os.getenv(token_env):
+        missing.append(f"관리자 토큰 환경변수 {token_env}")
+    if not samples or not expected:
+        missing.append("담당자 제공 sample_10.csv와 expected.json")
+    plan = {"dry_run": not execute, "model_version": meta["model_version"], "bundle": str(Path(bundle).resolve()),
+            "structure_passed": checked["structure_passed"], "deployable": checked["deployable"],
+            "blocked_by": checked["reasons"] + missing,
+            "steps": ["폴더/해시/학습환경 확인", "샘플 기대 결과 비교", "POST reload", "GET readyz", "GET model 버전 비교"],
+            "backend_url": base or None}
+    if not execute:
+        return plan
+    if missing:
+        raise ValueError("교체 연결 준비 미완료: " + "; ".join(missing))
+    validate_bundle(bundle, require_ready=True, check_environment=True)
+    sample_check = validate_samples(bundle, samples, expected, count=sample_config["count"], tolerance=sample_config["tolerance"])
+    if not sample_check["passed"]:
+        raise ValueError("샘플 기대 결과가 다릅니다. 서버를 교체하지 않았습니다.")
+    paths = {key: backend[key] for key in ("reload_path", "ready_path", "model_path")}
+    if any(not isinstance(path, str) or not path.startswith("/") or path.startswith("//") or "?" in path or "#" in path for path in paths.values()):
+        raise ValueError("API 경로는 /로 시작하는 같은 서버의 경로여야 합니다.")
+    timeout = float(backend["timeout_seconds"])
+    poll = float(backend["poll_seconds"])
+    if not 0 < timeout <= 600 or not .1 <= poll <= 10:
+        raise ValueError("교체 확인 제한은 1~600초, 점검 간격은 0.1~10초여야 합니다.")
+    # POST 전에 이전 버전과 기존 서비스가 응답하는지 확인한다.
+    prior = json_request(base + paths["model_path"], timeout=min(timeout, 10))
+    previous = response_field(prior, backend["version_field"])
+    headers = {backend["token_header"]: os.environ[token_env]}
+    json_request(base + paths["reload_path"], "POST", body=body, headers=headers, timeout=timeout)
+    deadline = time.monotonic() + timeout
+    last_reason = "준비 상태 대기"
+    while time.monotonic() < deadline:
+        try:
+            remaining = max(.1, min(10, deadline - time.monotonic()))
+            json_request(base + paths["ready_path"], timeout=remaining)
+            running = json_request(base + paths["model_path"], timeout=remaining)
+            actual = str(response_field(running, backend["version_field"]))
+            if actual == str(meta["model_version"]):
+                return {**plan, "blocked_by": [], "verified": True, "previous_version": previous,
+                        "active_version": actual, "sample_validation": sample_check}
+            last_reason = "응답은 정상이지만 목표 모델 버전과 다름"
+        except (RuntimeError, ValueError) as error:
+            last_reason = str(error)
+        time.sleep(min(poll, max(0, deadline - time.monotonic())))
+    raise RuntimeError("reload 후 목표 버전을 확인하지 못했습니다: " + last_reason +
+                       ". 자동 재호출하지 않습니다. 이전 폴더/모델 URI와 서비스 상태를 확인하세요.")

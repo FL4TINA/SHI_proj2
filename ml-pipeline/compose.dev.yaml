@@ -1,0 +1,53 @@
+# 기본 Compose와 함께 읽는 개발용 구성. 호스트 코드를 연결하여 수정이 바로 반영되게 한다.
+# Opt in when editing methods/nodes: mount the source and reload Viz on changes.
+services:
+  # 조회용 흐름도. 기본 구성은 실제 데이터 폴더를 연결하지 않는다.
+  viz:
+    volumes:
+      - type: bind
+        source: ${ML_PIPELINE_DIR:-.}
+        target: /app
+        bind:
+          create_host_path: false
+    command: ["python", "-m", "ml_pipeline.viz", "--host", "0.0.0.0", "--port", "4141", "--autoreload"]
+  # 실제 자료를 읽고 전처리 설정·실행을 제공한다. 기본 호스트 포트는 localhost:8081이다.
+  editor:
+    volumes:
+      - type: bind
+        source: ${ML_PIPELINE_DIR:-.}
+        target: /app
+        bind:
+          create_host_path: false
+    command: ["python", "-m", "ml_pipeline.viz", "--host", "0.0.0.0", "--port", "4141", "--autoreload"]
+  # CUDA PyTorch로 임베딩을 실행할 GPU 학습 서비스. NVIDIA GPU 장치를 요청한다.
+  ml-pipeline:
+    volumes:
+      - type: bind
+        source: ${ML_PIPELINE_DIR:-.}
+        target: /app
+        bind:
+          create_host_path: false
+  # GPU가 없는 환경에서 같은 파이프라인을 CPU로 실행하는 서비스.
+  ml-pipeline-cpu:
+    volumes:
+      - type: bind
+        source: ${ML_PIPELINE_DIR:-.}
+        target: /app
+        bind:
+          create_host_path: false
+
+  # 개발 중 작업실에서 실행하는 학습도 호스트 코드를 바로 읽는다.
+  worker:
+    volumes:
+      - type: bind
+        source: ${ML_PIPELINE_DIR:-.}
+        target: /app
+        bind:
+          create_host_path: false
+  worker-cpu:
+    volumes:
+      - type: bind
+        source: ${ML_PIPELINE_DIR:-.}
+        target: /app
+        bind:
+          create_host_path: false

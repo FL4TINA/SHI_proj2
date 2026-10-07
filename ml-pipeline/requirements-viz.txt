@@ -1,0 +1,2 @@
+# 웹 흐름도·편집기·EDA에 필요한 Kedro Viz 라이브러리.
+kedro-viz~=12.5.0

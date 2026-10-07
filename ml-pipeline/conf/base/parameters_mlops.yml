@@ -1,0 +1,35 @@
+# 실행 한 번을 실험 한 번으로 기록한다. 로컬 실행은 D: data 안 SQLite, Docker는 mlflow 서비스로 보낸다.
+mlops:
+  enabled: true
+  experiment: shi-shop-qa
+  tracking_uri: null  # MLFLOW_TRACKING_URI 환경변수가 우선한다.
+  registered_model: shi-semantic-cache
+  log_comparison_models: true
+  log_review_samples: false  # 기본 보고서는 집계·그림만. 고객 문장 검토표는 로컬에 보관한다.
+  hash_inputs: true  # 입력 파일 SHA-256. 파일 내용을 펼치지 않고 작은 묶음으로 읽는다.
+  fail_on_tracking_error: true  # 기록 실패를 성공한 학습처럼 표시하지 않는다.
+  serving:
+    candidate_similarity: 0.80
+    allowed_categories: []  # 비어 있으면 업종 제한 없음. 적용 업종을 정하면 목록을 넣는다.
+  promotion:
+    min_test_precision: 0.95
+    min_test_hit_rate: 0.01
+    min_test_hits: 100
+    require_human_review: false  # 의도 평가 기준의 기술 검증. 서비스는 항상 사장님 확인을 거친다.
+  # 백엔드 규격이 오면 conf/local에서 이 항목만 바꾼다. 지금은 준비/검사만 가능하다.
+  handoff:
+    samples:
+      count: 10
+      tolerance: 0.00001
+    backend:
+      contract_confirmed: false  # 상대 담당과 요청/응답/교체 방식 확인 후 true.
+      base_url: ""
+      reload_path: /admin/reload
+      ready_path: /readyz
+      model_path: /api/model
+      version_field: model_version  # 중첩 응답이면 model.version처럼 지정.
+      token_env: BACKEND_ADMIN_TOKEN  # 토큰 값은 설정 파일에 넣지 않는다.
+      token_header: X-Admin-Token
+      reload_body: {}  # 서버가 읽을 model_dir/model_uri 등. 실제 규격 수신 후 작성.
+      timeout_seconds: 180
+      poll_seconds: 1

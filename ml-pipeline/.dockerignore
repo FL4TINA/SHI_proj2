@@ -1,0 +1,28 @@
+# Docker 빌드에 실제 자료·캐시·개인 설정이 들어가지 않게 제외한다.
+data/
+.viz/
+.git/
+.github/
+.venv/
+venv/
+dist/
+logs/
+tests/
+docs/
+scripts/
+notebooks/
+**/__pycache__/
+*.py[cod]
+*.log
+.env
+.env.*
+conf/local/
+conf/**/*credentials*
+.pytest_cache/
+*.egg-info/
+
+# 실험 기록은 런타임 볼륨에만 연결한다.
+mlruns/
+mlartifacts/
+*.db
+*.sqlite
