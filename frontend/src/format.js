@@ -16,6 +16,13 @@ export function formatListTime(isoText) {
   return `${date.getMonth() + 1}/${date.getDate()}`
 }
 
+// 적중 확률(0~1)을 "82%"와 색 단계(0~9, 10% 단위)로. 색 단계는 화면에 보이는 % 기준이라 숫자와 색이 어긋나지 않는다.
+// 예: 0.8176 → { percent: 82, band: 8 }, 1.0 → { percent: 100, band: 9 }
+export function percentBand(value) {
+  const percent = Math.round(value * 100)
+  return { percent, band: Math.min(9, Math.floor(percent / 10)) }
+}
+
 export function formatScore(value) {
   return value === null || value === undefined ? '-' : value.toFixed(2)
 }

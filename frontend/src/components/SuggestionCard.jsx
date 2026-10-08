@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { formatScore } from '../format.js'
+import { formatScore, percentBand } from '../format.js'
 import { findSlots, matchesTemplate } from '../slots.js'
 import SlotText from './SlotText.jsx'
 
@@ -55,6 +55,14 @@ function SuggestionCard({ category, result, pending, error, notice, onUse, onReg
       )}
     </aside>
   )
+}
+
+// 캐시 답장 카드 위의 "적중 확률 n%" 박스. 10% 단위로 배경색이 바뀐다 (App.css의 .match-badge--0 ~ 9).
+// AI 생성 답장은 캐시에서 온 답장이 아니라서 붙이지 않는다.
+function MatchBadge({ result }) {
+  if (result.source !== 'cache' || result.hit_prob === null) return null
+  const { percent, band } = percentBand(result.hit_prob)
+  return <span className={`match-badge match-badge--${band}`}>적중 확률 {percent}%</span>
 }
 
 function SuggestionResult({ result, busy, error, onUse, onRegenerate, onReject }) {
@@ -161,11 +169,15 @@ function SuggestionResult({ result, busy, error, onUse, onRegenerate, onReject }
                   onClick={() => setSelected(index)}
                 >
                   <span className="suggestion-number">{index + 1}</span>
-                  <SlotText text={suggestion.text} />
+                  <span className="suggestion-body">
+                    <MatchBadge result={result} />
+                    <SlotText text={suggestion.text} />
+                  </span>
                 </button>
               </li>
             ) : (
-              <li key={index} className="suggestion">
+              <li key={index} className="suggestion suggestion-body">
+                <MatchBadge result={result} />
                 <SlotText text={suggestion.text} />
               </li>
             ),
