@@ -76,7 +76,7 @@ services:
   # CUDA PyTorch로 임베딩을 실행할 GPU 학습 서비스. NVIDIA GPU 장치를 요청한다.
   ml-pipeline:
     <<: *job
-    image: ${GPU_IMAGE:-shi-ml-pipeline:0.9.1-gpu}
+    image: ${GPU_IMAGE:-shi-ml-pipeline:0.9.2-gpu}
     profiles: [training]
     deploy:
       resources:
@@ -88,13 +88,13 @@ services:
   # GPU가 없는 환경에서 같은 파이프라인을 CPU로 실행하는 서비스.
   ml-pipeline-cpu:
     <<: *job
-    image: ${CPU_IMAGE:-shi-ml-pipeline:0.9.1-cpu}
+    image: ${CPU_IMAGE:-shi-ml-pipeline:0.9.2-cpu}
     profiles: [cpu]
     command: ["kedro", "run", "--params", "embedding.device=cpu"]
 
 # 공개된 MLflow 이미지와 승인 모델 API. 내부 주소·호스트 포트는 기본 Compose와 같다.
   mlflow:
-    image: ${MLFLOW_IMAGE:-shi-ml-pipeline:0.9.1-mlflow}
+    image: ${MLFLOW_IMAGE:-shi-ml-pipeline:0.9.2-mlflow}
     init: true
     restart: unless-stopped
     ports:
@@ -146,7 +146,7 @@ services:
     depends_on: &id001
       mlflow:
         condition: service_healthy
-    image: ${GPU_IMAGE:-shi-ml-pipeline:0.9.1-gpu}
+    image: ${GPU_IMAGE:-shi-ml-pipeline:0.9.2-gpu}
     profiles:
     - serving
     ports:
@@ -209,7 +209,7 @@ services:
       INFERENCE_DB: /app/data/09_tracking/inference.sqlite
       KEDRO_DISABLE_TELEMETRY: '1'
     depends_on: *id001
-    image: ${CPU_IMAGE:-shi-ml-pipeline:0.9.1-cpu}
+    image: ${CPU_IMAGE:-shi-ml-pipeline:0.9.2-cpu}
     profiles:
     - serving-cpu
     ports:
@@ -269,7 +269,7 @@ services:
     depends_on:
       mlflow:
         condition: service_healthy
-    image: ${GPU_IMAGE:-shi-ml-pipeline:0.9.1-gpu}
+    image: ${GPU_IMAGE:-shi-ml-pipeline:0.9.2-gpu}
     profiles:
     - workbench
     deploy:
@@ -331,7 +331,7 @@ services:
     depends_on:
       mlflow:
         condition: service_healthy
-    image: ${CPU_IMAGE:-shi-ml-pipeline:0.9.1-cpu}
+    image: ${CPU_IMAGE:-shi-ml-pipeline:0.9.2-cpu}
     profiles:
     - workbench-cpu
     command:

@@ -202,8 +202,8 @@
     $("edit-source").hidden=!full||source()?.kind!=="raw";
     $("edit-source").href="/editor?dataset="+encodeURIComponent($("source").value);
     const compatible=metadata?.workers.some(selectionWorkerReady);
-    $("start").disabled=!compatible || (!full&&!metadata.fast_available) || (full&&(!source()||!embeddingReady()));
-    const item=source();$("source-info").textContent=item?(item.demo?"가상 상담 자료 · 형식과 실행 연습용":"선택한 자료: "+item.name)+(item.ready===false?" · Train/Validation 업로드가 아직 필요합니다.":""):"사용할 자료를 올리거나 연습 자료를 만들어 주세요.";
+    $("start").disabled=!compatible || (!full&&(!metadata.fast_available||!$("fast-source").value)) || (full&&(!source()||!embeddingReady()));
+    const item=source();$("source-info").textContent=item?(item.demo?"가상 상담 자료 · 형식과 실행 연습용":"선택한 자료: "+item.name)+(item.kind==="processed"?" · 전처리 건너뛰고 임베딩·학습부터 실행":"")+(item.ready===false?" · Train/Validation 업로드가 아직 필요합니다.":""):"사용할 자료를 올리거나 연습 자료를 만들어 주세요.";
   }
   // 현재 화면을 서버의 허용된 설정 구조로 만든다. 숫자 변환 실패는 서버에서도 거절한다.
   function draft() {
@@ -228,19 +228,24 @@
     }
     return request;
   }
-  // 자료와 실행기 상태를 다시 읽지만 사용자가 입력한 학습 숫자는 초기화하지 않는다.
-  async function refreshStatus(preferred) {
+  // 첫 접속만 기본 모드/자료를 고른다. 주기 갱신은 사용자가 고른 조건을 바꾸지 않는다.
+  async function refreshStatus(preferred, firstLoad=false) {
     metadata=await api("status");const previous=preferred||$("source").value;
     $("source").replaceChildren(option("","자료 선택"),...metadata.datasets.map(item=>option(item.id,item.name+(item.rows?` · ${number(item.rows)}건`:""))));
     if(metadata.datasets.some(item=>item.id===previous))$("source").value=previous;
-    else if(metadata.datasets.length)$("source").value=metadata.datasets[0].id;
+    else if(firstLoad&&metadata.datasets.length){
+      // 이미 짝지어진 최신 QA가 있으면 원천 전처리를 반복하지 않는다.
+      const initial=metadata.datasets.find(item=>item.id==="latest_qa")||metadata.datasets.find(item=>item.kind==="processed")||metadata.datasets[0];
+      $("source").value=initial.id;
+    }
     const previousFast=$("fast-source").value;
-    $("fast-source").replaceChildren(...metadata.fast_sources.map(item=>option(item.id,item.name+(item.demo?" · 가상 연습 자료":""))));
+    $("fast-source").replaceChildren(option("","재사용할 후보 선택"),...metadata.fast_sources.map(item=>option(item.id,item.name+(item.demo?" · 가상 연습 자료":""))));
     if(metadata.fast_sources.some(item=>item.id===previousFast))$("fast-source").value=previousFast;
+    else if(firstLoad&&metadata.fast_sources.length)$("fast-source").value=metadata.fast_sources[0].id;
     const devices=[...new Set(metadata.workers.map(item=>item.device==="cuda"?"GPU":"CPU"))];
     $("worker-badge").textContent=devices.length?devices.join(" / ")+" 학습 실행기 연결됨":"학습 실행기 미연결";
     $("setup-help").hidden=metadata.workers.some(selectionWorkerReady);$("fast-hint").textContent=metadata.fast_available?"기존 후보 준비됨 · 첫 비교에 추천":"기존 후보 없음 · 전체 학습을 먼저 실행하세요";
-    if(!metadata.fast_available&&mode()!=="full")document.querySelector('input[value="full"]').checked=true;
+    if(firstLoad)document.querySelector(`input[name="mode"][value="${metadata.fast_available?"compare":"full"}"]`).checked=true;
     updateEmbedding();updateMode();return metadata;
   }
   // 실험 기록에서도 비교 모델을 선택한다. 미실행 모델을 LGB 숫자로 채우지 않는다.
@@ -366,7 +371,7 @@
   }
   async function initialize() {
     $("history-model").replaceChildren(...Object.keys(modelNames).map(name=>option(name,modelNames[name])));$("history-model").value="lightgbm_base";$("history-model").onchange=()=>history().catch(showError);
-    await refreshStatus();
+    await refreshStatus(undefined,true);
     $("comparison-profile").value=mode()==="compare"?"quick":"report";
     buildModelSelection();buildModelSettings();
     $("comparison-profile").onchange=()=>{fillModelSettings($("comparison-profile").value==="quick"?metadata.model_quick_defaults:metadata.model_defaults);notice("모델별 기본값을 불러왔습니다. 각 탭에서 개별 설정을 변경할 수 있습니다.");};

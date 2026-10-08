@@ -27,10 +27,10 @@ foreach ($name in @('VIZ_IMAGE','MLFLOW_IMAGE','GPU_IMAGE','CPU_IMAGE')) { $save
 Push-Location $projectRoot
 try {
     # 웹·GPU·CPU 이미지에 같은 저장소 접두어와 구분되는 버전 태그를 붙인다.
-    $env:VIZ_IMAGE = $ImagePrefix + ':0.9.1-viz'
-    $env:GPU_IMAGE = $ImagePrefix + ':0.9.1-gpu'
-    $env:CPU_IMAGE = $ImagePrefix + ':0.9.1-cpu'
-    $env:MLFLOW_IMAGE = $ImagePrefix + ':0.9.1-mlflow'
+    $env:VIZ_IMAGE = $ImagePrefix + ':0.9.2-viz'
+    $env:GPU_IMAGE = $ImagePrefix + ':0.9.2-gpu'
+    $env:CPU_IMAGE = $ImagePrefix + ':0.9.2-cpu'
+    $env:MLFLOW_IMAGE = $ImagePrefix + ':0.9.2-mlflow'
     $services = @('viz','mlflow')
     if ($IncludeGpu) { $services += 'ml-pipeline' }
     if ($IncludeCpu) { $services += 'ml-pipeline-cpu' }
