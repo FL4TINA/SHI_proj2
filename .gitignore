@@ -30,3 +30,22 @@ data/csv/
 reports/human_review/_key.csv
 reports/human_review/결과.csv
 reports/human_review/정밀도.csv
+
+# 실험 폴더: 임베딩 저장본·큰 중간 파일은 올리지 않음 (결과 md·표·그림만 공유)
+experiments/_cache/
+experiments/**/*.parquet
+experiments/**/*.npz
+experiments/**/*.npy
+experiments/**/*.log
+# 실험 판정용 표본: AI-Hub 원문 문장이 많아 공유하지 않음 (결과 문서·수치 표만 공유)
+experiments/E03_claude_judge/judge_input.txt
+experiments/E03_claude_judge/_key.csv
+experiments/E03_claude_judge/judged.csv
+experiments/E06_clustering/new_hits_sample.csv
+experiments/E08_fact_flags/templates.txt
+experiments/E09_reply_diversity/compare_top30.csv
+experiments/E10_fact_flag_rule/sample.csv
+experiments/E10_fact_flag_rule/sample_judged.csv
+experiments/E11_candidate_threshold/new_hits_sample.csv
+experiments/E13_joined_questions/examples.csv
+experiments/E15_pipeline/.stamps.json

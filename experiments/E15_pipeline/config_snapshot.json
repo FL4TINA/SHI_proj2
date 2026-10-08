@@ -1,0 +1,67 @@
+{
+ "데이터 분할": {
+  "val/test": "검증셋을 consult_id md5 % 2로 반분",
+  "캐시 표본 수 (N_BUILD)": 200000,
+  "판정 학습 표본 수 (N_TRAIN)": 200000,
+  "표본 방식": "qa_id md5 해시 순서 (salt build / verifier)"
+ },
+ "라벨 정리 (label_clean.py)": {
+  "혼동 비율 후보": [
+   0.1,
+   0.2,
+   0.3,
+   0.4,
+   0.5
+  ],
+  "선택된 기준값": 0.2,
+  "민감도 기준": 0.3,
+  "최소 반복": 3,
+  "최소 길이": 4,
+  "최소 쌍 수": 30
+ },
+ "캐시 (semantic_cache.py)": {
+  "임베딩 모델": "BAAI/bge-m3",
+  "PCA 차원": 50,
+  "eps 후보": [
+   0.1,
+   0.15,
+   0.2,
+   0.25
+  ],
+  "min_samples 후보": [
+   5,
+   10
+  ],
+  "DBSCAN 선택 조건 (최소 순도)": 0.85,
+  "탐색 표본": 50000,
+  "선택된 설정": "eps 0.25, min_samples 5"
+ },
+ "판정 (verifier.py)": {
+  "1단계 후보 하한 (S_MIN)": 0.8,
+  "목표 정밀도": 0.95,
+  "서비스 피처": [
+   "sim",
+   "sim_gap",
+   "purity",
+   "log_size",
+   "consistency",
+   "fact_rate",
+   "len_q",
+   "len_r",
+   "배송동작_jacc",
+   "처리_only_q",
+   "제품_jacc"
+  ],
+  "최소 글자 수 (서비스 규칙)": 3,
+  "LightGBM": {
+   "n_estimators": 2000,
+   "learning_rate": 0.05,
+   "num_leaves": 63,
+   "min_child_samples": 50,
+   "subsample": 0.8,
+   "subsample_freq": 1,
+   "colsample_bytree": 0.8
+  },
+  "조기 종료": "학습셋 안 consult md5 % 10 == 0"
+ }
+}
