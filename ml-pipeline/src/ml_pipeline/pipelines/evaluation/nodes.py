@@ -10,27 +10,7 @@ threshold(임계값)는 '점수가 이 값 이상이면 채택한다'는 통과�
 import numpy as np
 import pandas as pd
 from sklearn.metrics import average_precision_score, roc_auc_score
-
-
-def threshold_curve(scored, scores, grid):
-    """[보조 함수] 통과선을 바꿀 때 적중률과 의도 일치율이 어떻게 달라지는지 계산한다.
-    
-    입력: keep·y가 있는 문의 표(scored), 비교할 점수 배열(scores), 통과선 목록(grid).
-    처리: 각 통과선에서 keep=True이고 점수도 통과한 행을 채택(hit)한다.
-    출력: threshold, hit_rate, precision, hits가 있는 표.
-    
-    적중률의 분모는 후보만이 아니라 전체 문의 수다.
-    정밀도의 분모는 채택된 문의 수이며, 채택한 문의가 없으면 계산 불가(NaN)로 남긴다.
-    보통 기준을 높이면 적게 채택하는 대신 의도 일치율이 좋아질 수 있으나 항상 그런 것은 아니다."""
-    rows = []
-    keep, correct = scored["keep"].to_numpy(), scored["y"].to_numpy()
-    for threshold in grid:
-        # 유사도 후보 조건과 이번 통과선을 둘 다 만족한 문의만 채택한다.
-        hit = keep & (scores >= threshold)
-        rows.append({"threshold": float(threshold), "hit_rate": float(hit.mean()),
-                     "precision": float(correct[hit].mean()) if hit.any() else np.nan,
-                     "hits": int(hit.sum())})
-    return pd.DataFrame(rows)
+from ml_pipeline.threshold_selection import threshold_curve, exact_threshold, display_curve
 
 
 def _scores(scored, cache, method):
@@ -66,7 +46,8 @@ def select_cache_threshold(val_scored, cache, config):
     출력: 방법별 선택 기준(thresholds)과 모든 시험 기준의 성능표(val_curves).
     
     예: 목표가 95%라면 검증 의도 일치율 95% 이상인 기준 중 가장 넓게 채택하는 기준을 쓴다.
-    LightGBM은 0.01 간격, 나머지는 후보 유사도부터 0.005 간격으로 시험한다.
+    LightGBM은 실제 점수 경계에서 고른다. 0.01 눈금은 화면용 곡선에만 쓴다.
+    나머지 참고 방법은 후보 유사도부터 0.005 간격으로 시험한다.
     val에서 95%를 달성했어도 test나 새 서비스 문의에서 같은 성능이 보장되지는 않는다.
     최종 시험지인 test를 보고 이 기준을 바꾸지 않는다."""
     if val_scored.empty:
@@ -74,10 +55,14 @@ def select_cache_threshold(val_scored, cache, config):
     chosen, curves = {}, []
     for method in ("similarity", "purity", "lightgbm"):
         grid = np.round(np.arange(0, 1.0001, 0.01), 2) if method == "lightgbm" else np.round(np.arange(config["candidate_similarity"] if config["candidate_similarity"] is not None else 0., 1.0001, 0.005), 3)
-        curve = threshold_curve(val_scored, _scores(val_scored, cache, method), grid)
+        scores = _scores(val_scored, cache, method)
+        curve = threshold_curve(val_scored, scores, grid)
         # 목표 의도 일치율을 못 넘는 통과선은 후보에서 뺀다.
         eligible = curve.loc[curve["precision"].ge(config["target_precision"]) & curve["hits"].ge(config.get("min_val_hits", 1))]
         best = eligible.sort_values(["hit_rate", "threshold"], ascending=[False, True]).iloc[0] if not eligible.empty else None
+        if method == 'lightgbm':
+            best = exact_threshold(val_scored, scores, config['target_precision'], config.get('min_val_hits', 1))
+            curve = display_curve(val_scored, scores, grid, best)
         # 가능한 기준이 하나도 없으면 None을 저장한다. 최종 평가에서 채택을 막는다.
         chosen[method] = {
             "threshold": float(best["threshold"]) if best is not None else None,
@@ -96,6 +81,40 @@ def select_cache_threshold(val_scored, cache, config):
     metadata = {"target_precision": float(config["target_precision"]),
                 "candidate_similarity": config["candidate_similarity"], "selection_split": "val", "methods": chosen}
     return metadata, pd.concat(curves, ignore_index=True)
+
+
+def build_backend_simulation(val_scored, thresholds, verifier_metadata):
+    """[백엔드 전달 노드] 시뮬레이션 화면용 곡선을 실제 validation 점수로 만든다.
+    입력: 문의 점수·정답, 이미 선정한 기준, 실제 모델 학습 기록.
+    출력: 6열 CSV와 해석/모델 근거 JSON. 새로운 기준을 선정하거나 모델을 배포하지 않는다.
+    accuracy는 추천의 인텐트 정밀도다. LLM 비율은 미적중을 LLM에 보낸다는 가정이며 실측이 아니다.
+    고객 원문이나 답장 틀은 이 보고서에 넣지 않는다.
+    """
+    if thresholds.get('selection_split') != 'val':
+        raise ValueError('시뮬레이션은 validation에서 선정한 모델 기준을 사용합니다.')
+    selected = thresholds['methods']['lightgbm']
+    threshold = selected.get('threshold')
+    curve = display_curve(val_scored, val_scored['p'].to_numpy(),
+                          np.round(np.arange(.50, .9501, .01), 2),
+                          None if threshold is None else {'threshold': threshold})
+    # 정밀도 결측×0으로 NaN이 되지 않도록 추천 0건의 정답 수만 0으로 센다.
+    correct = np.rint(curve['precision'].fillna(0) * curve['hits'])
+    csv = pd.DataFrame({'threshold': curve['threshold'], 'hit_rate': curve['hit_rate'],
+                        'accuracy': curve['precision'], 'correct_per_100': correct / len(val_scored) * 100,
+                        'wrong_per_100': (curve['hits'] - correct) / len(val_scored) * 100,
+                        'llm_per_100': (1 - curve['hit_rate']) * 100})
+    metadata = {'evaluation_split': 'val', 'queries': len(val_scored),
+                'model': 'lightgbm', 'trained_at': verifier_metadata.get('trained_at'),
+                'core_version': verifier_metadata.get('core_version'),
+                'embedding_model': verifier_metadata.get('embedding_model'),
+                'embedding_revision': verifier_metadata.get('embedding_revision'),
+                'feature_count': verifier_metadata.get('feature_count'),
+                'selected_threshold': threshold, 'similarity_filter': thresholds['candidate_similarity'],
+                'evaluation_dataset_sha256': selected.get('evaluation_dataset_sha256'),
+                'precision_basis': 'intent agreement, not human-rated reply correctness',
+                'llm_calls_measured': False, 'context_filter_applied': False,
+                'threshold_source': 'data/06_models/thresholds.json; deployed model uses its own thresholds.json'}
+    return {'validation_threshold_curve_all.csv': csv, 'simulation_metadata.json': metadata}
 
 
 def evaluate_cache_verifier(test_scored, cache, thresholds, verifier_metadata):

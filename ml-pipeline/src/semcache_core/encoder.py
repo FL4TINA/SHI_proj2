@@ -6,6 +6,8 @@ import numpy as np
 
 def encoder_spec(config):
     """고정 가중치·토큰화·CLS·접두사·길이·정규화 규칙을 기록한다. 장치 종류는 별도다."""
+    from .model_assets import prepare_local_config
+    config = prepare_local_config(config)
     try:
         tokenizer_version = importlib.metadata.version("tokenizers")
     except importlib.metadata.PackageNotFoundError:
@@ -17,6 +19,8 @@ def encoder_spec(config):
             "normalize_after_float32": True, "stored_dtype": "float32"}
     if spec["pooling"] not in {"cls", "mean"} or not isinstance(spec["prefix"], str) or spec["max_seq_length"] < 1:
         raise ValueError("임베딩 pooling·접두사·최대 길이 설정이 잘못됐습니다.")
+    if config.get("weights_sha256"):
+        spec["weights_sha256"] = config["weights_sha256"]
     return spec
 
 

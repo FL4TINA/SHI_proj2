@@ -103,7 +103,7 @@ class TestReviewContract(unittest.TestCase):
 
     def test_same_embedding_settings_reuse_one_object(self):
         """같은 revision은 BGE를 재사용한다. 다른 revision도 옛 객체를 갑자기 비우지 않는다."""
-        settings={'model_name':'test-model','revision':'a'*40,'device':'cpu','max_seq_length':32}
+        settings={'source_mode':'download','model_name':'test-model','revision':'a'*40,'device':'cpu','max_seq_length':32}
         with patch.object(embedding,'_encoder',None), patch.object(embedding,'_encoder_settings',None), \
              patch('sentence_transformers.SentenceTransformer',side_effect=lambda *a,**kw:TestEncoder()) as factory:
             old=embedding._get_encoder(settings)

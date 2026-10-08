@@ -3,6 +3,8 @@
 사용자 확정: **전체 문의 정책 1개**, BGE + LightGBM. 짧은 문의/CatBoost 정책은 이번 운영 묶음에 넣지 않는다.
 학습과 서비스 모두 Python 3.13이며, 같은 `semcache_core` 버전·코드 지문을 사용한다.
 실제 채팅 백엔드는 별도 저장소다. 이 프로젝트의 API는 연결 계약을 시험하는 추천 API다.
+[2026-10-08 제품 아키텍처 검토](architecture-review.md)에 연결 위치·실제 곡선·역할 분담을 정리했다.
+제품 백엔드는 8000, 파이프라인 시험 API의 기본 호스트 포트는 8082다.
 
 ## 전달 폴더
 
@@ -21,7 +23,7 @@ shi-semantic-cache/
 - 캐시 열: `cluster_id,intent,category,rep_question,template_1,template_2,purity,size,consistency,fact_rate`.
 - 캐시와 벡터의 행 순서는 반드시 같다. **658개로 잘라 맞추지 않는다.** 실제 학습 캐시의 행 수·차원을 기록한다. 보고서 모델을 전달하면 그 모델의 658개 캐시가 필요하다.
 - 전달에는 pickle이 없다. 학습 원본 `.pkl`은 프로젝트 안에 유지하고, Export 때 `.txt`와 예측 일치 여부를 검사한다.
-- BGE 가중치는 전달하지 않는다. 서비스가 `embedding_revision`으로 받아 `HF_HOME`에 저장한다.
+- BGE 가중치는 전달 번들에 포함하지 않는다. 서비스에 동일한 `embedding_revision`의 완성된 캐시를 준비한다. 필요할 때만 `SERVING_EMBEDDING_SOURCE=download`로 다운로드를 명시적으로 허용한다.
 - `meta.json`: 실제 학습 환경 전체 버전 목록, `core_version/core_sha256`, 캐시 지문, 지표의 평가 집단, 파일 해시. 과거 기록이 없으면 미확인으로 둔다.
 - 모델 표시: MLflow API의 `model_version`은 Registry 번호(예: `"12"`). meta의 `model_version`은 묶음 식별자이며 API에서 `bundle_version`으로 구분한다. 등록 번호를 얻기 전의 파일에 번호를 임의로 쓰지 않는다.
 
@@ -35,6 +37,9 @@ policies.all.verifier: validation에서 확정한 모델 점수 기준
 ```
 
 신규 기본 학습은 보고서처럼 **코사인 공통 필터 없음(null)**이다.
+LightGBM/모델 비교의 기준은 실제 validation 점수 경계에서 고르고 소수점을 보존한다.
+0.01 간격 곡선은 화면용이며 실제 운영 기준을 반올림하는 데 쓰지 않는다.
+문서의 0.8175606002894978은 특정 모델의 값으로, 신규 모델에 강제 적용하지 않는다.
 이전 모델에 0.8 필터가 있었다면 Export가 그 값을 보존한다. 파일 포장으로 새 실험 조건을 만들지 않는다.
 `meta.json`과 환경변수에는 운영 기준값을 중복 저장하지 않는다.
 AP는 필터가 없으면 전체 문의, 필터가 있으면 후보 집단의 값으로 범위를 기록한다.
@@ -64,7 +69,7 @@ docker compose build ml-pipeline
 docker compose run --rm ml-pipeline python scripts/package_core.py --output data/10_delivery/packages
 ```
 
-위 Docker 명령의 독립 wheel은 `data/10_delivery/packages/semcache_core-0.2.0-py3-none-any.whl`에 남는다. 백엔드에 wheel과 전달 폴더를 함께 제공한다.
+위 Docker 명령의 독립 wheel은 `data/10_delivery/packages/semcache_core-0.3.1-py3-none-any.whl`에 남는다. 백엔드에 wheel과 전달 폴더를 함께 제공한다.
 [판정 패키지 사용법](core.md)에 환경 설치·판정 함수를 설명했다.
 
 공식 자료가 아직 없으면 준비용 포장만 만들 수 있다. 운영 교체와 승격은 막힌다.

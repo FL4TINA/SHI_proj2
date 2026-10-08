@@ -4,7 +4,7 @@
 from kedro.pipeline import Pipeline
 from ml_pipeline.visualization import role_node as Node
 
-from .nodes import clean_intent_batches, load_shop_csvs, stream_shop_qa
+from .nodes import clean_intent_batches, load_shop_csvs, stream_shop_qa_with_audit
 
 
 def create_pipeline(**kwargs) -> Pipeline:
@@ -25,14 +25,14 @@ def create_pipeline(**kwargs) -> Pipeline:
             outputs="raw_shop_csvs",
             name="load_shop_csvs",
         ),
-        # 02. 짝짓기: 같은 상담의 고객 문의와 바로 다음 가게 답변을 연결한다.
+        # 02. 짝짓기: 같은 QA번호의 연속 Q와 후속 A를 묶고 중복을 제거한다.
         # 받는 것: 위에서 확인한 파일 목록 + 전처리 설정.
-        # 내놓는 것: 문의·답변 표 shop_qa. 작은 묶음씩 만들어 데이터셋이 저장한다.
-        # name은 역할 설명에 쓰는 식별자다. 실제 실행 함수는 stream_shop_qa다.
+        # 내놓는 것: 문의·답변 표 shop_qa와 품질 집계 preprocessing_quality. 작은 묶음씩 저장한다.
+        # name은 역할 설명에 쓰는 식별자다. 실제 실행 함수는 stream_shop_qa_with_audit다.
         Node(
-            stream_shop_qa,
+            stream_shop_qa_with_audit,
             inputs=["raw_shop_csvs", "params:data_processing"],
-            outputs="shop_qa",
+            outputs=["shop_qa", "preprocessing_quality"],
             name="prepare_shop_qa",
         ),
         # 03. 이름표 정리: 의도 통합표를 적용하고, 설정한 컬럼 변경·추가를 반영한다.

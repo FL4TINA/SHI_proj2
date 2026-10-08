@@ -84,6 +84,24 @@ class TestHandoff(unittest.TestCase):
         write_json(expected, {str(i): {'hit': True, 'cluster_id': int(cache.iloc[index[i]]['cluster']), 'probability': float(scores[i])} for i in range(10)})
         return samples, expected
 
+    def test_local_model_bundle_uses_same_weights_and_rejects_changed_weights(self):
+        """로컬 폴더로 만든 번들을 백엔드가 같은 파일로 읽으며 변경된 가중치는 거절한다."""
+        from tests.test_embedding_sources import model_files
+        folder=model_files(self.root/'embedding-local')
+        config={'model_name':'local/embedding-local','revision':None,'max_seq_length':32,
+                'source_mode':'local','local_model_dir':str(folder)}
+        self.metadata.update(embedding_model=config['model_name'],embedding_revision=None,encoder=encoder_spec(config))
+        write_json(self.paths['metadata'],self.metadata)
+        result=self.export(prepare_only=True)
+        self.assertFalse(result['deployable'])
+        with patch.dict(os.environ,{'SERVING_EMBEDDING_PATH':str(folder)}), \
+             patch.object(embedding,'_get_encoder',return_value=TestEncoder()):
+            engine=load_bundle(self.bundle,require_ready=False)
+            request=pd.DataFrame({'text':['배송 문의'],'category':['식품']})
+            self.assertEqual(len(engine.predict(None,request)),1)
+            (folder/'model.safetensors').write_bytes(b'changed-unit-test-weights')
+            with self.assertRaisesRegex(ValueError,'지문과 다릅니다'):engine.predict(None,request)
+
     def test_bundle_has_v2_files_native_matches_and_does_not_overwrite(self):
         """고정 파일명·정확한 학습 버전·캐시 행 수를 확인하고 기존 전달 폴더를 보호한다."""
         result = self.export()

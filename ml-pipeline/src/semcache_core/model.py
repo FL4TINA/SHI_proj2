@@ -1,4 +1,4 @@
-"""전체 문의 정책 1개의 판정기: 문의 → 임베딩 → 캐시 → 특징 33개 → LightGBM → 추천.
+"""전체 문의 정책 1개의 판정기: 문의 → 임베딩 → 캐시 → 특징 11개 → LightGBM → 추천.
 캐시와 모델은 로컬 파일로 읽고, BGE 가중치는 고정 revision으로 HF_HOME에 받는다."""
 import os
 import re
@@ -11,6 +11,7 @@ from . import embedding
 from .contract import read_bundle, probability as check_probability
 from .encoder import encode
 from .features import features
+from .preprocessing import too_short
 
 
 def top_two(vectors, cache_vectors, batch_size=1024):
@@ -32,7 +33,7 @@ class DecisionEngine:
     """Kedro/MLflow 없이 백엔드에서 import해서 사용할 실제 판정 객체."""
 
     def __init__(self, folder, check_environment=True, device=None):
-        """파일·특징·코드 버전을 확인한다. 전송한 가중치가 아니라 HF revision을 사용한다."""
+        """파일·특징·코드 버전을 확인한다. 기본 모델은 HF 커밋, 로컬 모델은 파일 지문을 맞춘다."""
         meta, thresholds, self.cache, self.vectors, self.clf = read_bundle(folder, check_environment)
         self.metadata = {**meta, "candidate_similarity": thresholds["similarity_filter"]}
         self.threshold = thresholds["policies"]["all"]["verifier"]
@@ -41,6 +42,11 @@ class DecisionEngine:
                                "cpu_threads": 2, "model_cache_dir": os.getenv("HF_HOME"),
                                "pooling": (meta.get("encoder") or {}).get("pooling", "cls"),
                                "prefix": (meta.get("encoder") or {}).get("prefix", "")}
+        # 로컬 모델로 학습했다면 백엔드도 같은 파일을 써야 한다. 컨테이너 경로는 전달 규격에 넣지 않는다.
+        weights = (meta.get("encoder") or {}).get("weights_sha256")
+        self.encoder_config["source_mode"] = os.getenv("SERVING_EMBEDDING_SOURCE", "cache_only")
+        if weights:
+            self.encoder_config.update(source_mode="local", local_model_dir=os.getenv("SERVING_EMBEDDING_PATH", ""), weights_sha256=weights)
         if device is not None:
             if device not in {"cpu", "cuda", "auto"}:
                 raise ValueError("device는 cpu·cuda·auto 중 하나여야 합니다.")
@@ -76,9 +82,14 @@ class DecisionEngine:
                 x = features(queries.loc[keep].reset_index(drop=True), first[keep], second[keep], indices[keep], self.cache)
                 probability[keep] = self.clf.predict(x)
         hit = keep & (probability >= used_threshold) if used_threshold is not None else np.zeros(len(queries), bool)
+        short = queries["text"].map(too_short).to_numpy()
+        hit &= ~short
         allowed = self.policy.get("allowed_categories", [])
         if allowed:
             hit &= queries["category"].isin(allowed).to_numpy()
+        # <삭제>로 두 답장 모두 비워진 군집은 점수가 높아도 추천하지 않는다.
+        has_template = self.cache.iloc[indices][["reply1", "reply2"]].apply(lambda column: column.str.strip().ne("")).any(axis=1).to_numpy()
+        hit &= has_template
         rows = []
         for index, accepted in enumerate(hit):
             cached = self.cache.iloc[indices[index]]
@@ -95,7 +106,7 @@ class DecisionEngine:
                          "hit_prob": float(probability[index]), "policy": "all", "threshold": used_threshold,
                          "templates": candidates, "cluster": {"id": cluster_id, "model_version": self.metadata["model_version"],
                              "intent": str(cached["intent"]), "category": str(cached["category"]), "rep_question": str(cached["rep_text"])},
-                         "requires_human_review": True})
+                         "requires_human_review": True, "blocked_reason": "query_too_short" if short[index] else ("no_templates" if not has_template[index] else None)})
         return pd.DataFrame(rows)
 
     def recommend(self, text, category, threshold=None):

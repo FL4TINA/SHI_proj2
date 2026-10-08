@@ -1,11 +1,11 @@
 # MLData 기반 모델 파이프라인
 
-기존 전처리 결과 `data/03_primary/shop_qa_clean.parquet`를 사용합니다.
+최신 QA번호 전처리 결과를 사용합니다. 완성 Parquet도 작업실에서 바로 선택할 수 있습니다. [2026-10-08 변경 안내](preprocessing-20261008.md).
 
 ```text
 전처리 → 학습 표본 준비 → bge-m3 → PCA → DBSCAN → 답장 캐시
                                                    ↓
-                    후보 검색 → 특징 33개 → LightGBM → val 기준값 → test 평가
+                    후보 검색 → 특징 11개 → LightGBM → val 기준값 → test 평가
 ```
 
 ## 실행
@@ -25,7 +25,7 @@ GPU가 없으면 서비스 이름을 `ml-pipeline-cpu`로 바꾸고 `embedding.d
 ## 입력과 분할
 
 - 원천 학습 `T`, 검증 `V`를 유지합니다.
-- `T`에서 캐시 구성 200,000건을 표본 추출합니다.
+- `T`에서 `qa_id` MD5 오름차순으로 캐시 구성 200,000건을 표본 추출합니다.
 - 캐시 구성에 사용한 문장과 상담을 제외한 `T`에서 판정 학습 200,000건을 추출합니다.
 - `V`는 MLData와 같은 `md5(consult_id) % 2`로 val/test로 나눕니다.
 - 조기 종료는 판정 학습 내부에서 상담 해시 `% 10`으로 분리한 10%를 사용합니다. val은 추천 기준값 선택, test는 최종 보고에만 사용합니다.
@@ -36,7 +36,7 @@ GPU가 없으면 서비스 이름을 `ml-pipeline-cpu`로 바꾸고 `embedding.d
 | 파이프라인 | 내용 |
 |---|---|
 | `cache_building` | 표본 준비, bge-m3 문의·답장 임베딩, PCA 50차원, DBSCAN 탐색, 대표 문의와 답장 2개, 답장 교정 |
-| `verifier_training` | 공통 유사도 필터 없음(null), 공유 패키지의 특징 33개, LightGBM 학습·예측 |
+| `verifier_training` | 공통 유사도 필터 없음(null), 공유 패키지의 특징 11개, LightGBM 학습·예측 |
 | `evaluation` | val에서 precision 0.95 이상 중 적중률 최대 기준값 선택, test 및 업종별 평가 |
 | `model_training` | 위 3개를 순서대로 연결 |
 

@@ -13,6 +13,9 @@ fi
 mkdir -p data conf/local
 if [[ "$(id -u)" == 0 ]]; then chown "${PIPELINE_UID:-1001}:${PIPELINE_GID:-1001}" data conf/local; fi
 docker info >/dev/null
+runtime_options=(--ensure)
+if [[ "$job" == ml-pipeline-cpu ]]; then runtime_options+=(--cpu); fi
+python3 scripts/build-runtime.py "${runtime_options[@]}"
 docker compose build mlflow viz editor "$job"
 docker compose up -d --wait --wait-timeout 180 mlflow viz editor "$worker"
 published="$(docker compose port editor 4141)"

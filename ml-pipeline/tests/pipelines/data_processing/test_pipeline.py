@@ -28,6 +28,7 @@ def turn(seq, speaker, text, consult="1", **entities):
     """작은 테스트용 발화 한 행을 만든다.
     순번·발화자·문장·상담번호를 넣고 가격 같은 엔티티는 필요한 것만 덮어쓴다."""
     row = {
+        "QA번호": "1", "QA여부": "q" if speaker.strip() == "c" else "a",
         "상담내순번": str(seq), "발화자": speaker, "발화문": text,
         "카테고리": "식품", "상담번호": consult, "인텐트": "배송문의",
         "감성": "중립", "split": "T",
@@ -65,7 +66,7 @@ class TestPreprocessing(unittest.TestCase):
         configured = load_method({"method_options": {"lowercase": False, "remove_reactions": False}})
         self.assertEqual(configured.normalize("ㅋㅋ ABC??"), "ㅋㅋABC")
         custom = load_method({"method": "custom_example"})
-        qa = prepare_shop_qa(pd.DataFrame([turn(1, "c", "ＡＢＣ １２３")]))
+        qa = prepare_shop_qa(pd.DataFrame([turn(1, "c", "ＡＢＣ １２３"), turn(2,"s","답변")]))
         changed = custom.clean_intents(qa, {})
         self.assertEqual(changed.loc[0, "text"], "ABC 123")
         self.assertEqual(changed.loc[0, "norm"], "abc123")
@@ -82,16 +83,16 @@ class TestPreprocessing(unittest.TestCase):
             turn(1, "s", "다른 상담의 답장", consult="2"),
         ])
         qa = prepare_shop_qa(raw)
-        self.assertEqual(len(qa), 2)
+        self.assertEqual(len(qa), 1)
         self.assertEqual(qa.loc[0, "reply"], "배송비는 3000원입니다.")
         self.assertEqual(qa.loc[0, "reply_tmpl"], "배송비는 {가격}입니다.")
         self.assertEqual(qa.loc[0, "norm"], "배송비얼마예요")
         self.assertEqual(qa.loc[0, "text"], "ㅋㅋ 배송비 얼마예요??")
         self.assertTrue(qa.loc[0, "reply_has_fact"])
-        self.assertEqual(qa.loc[1, "reply"], "")
+        # 답이 없는 마지막 질문은 쌍에서 제외한다.
 
     def test_consecutive_customer_turns_and_malformed_rows(self):
-        """검사: 고객 발화가 연속되거나 잘못된 행이 있어도 바로 다음 가게 답변만 올바르게 연결하는가."""
+        """검사: 고객 발화가 연속되거나 잘못된 행이 있어도 같은 QA 질문 묶음을 합쳐 답변에 연결하는가."""
         qa = prepare_shop_qa(pd.DataFrame([
             turn(1, "c", "첫 질문"),
             turn(2, "c", "추가 질문"),
@@ -100,10 +101,10 @@ class TestPreprocessing(unittest.TestCase):
             turn(4, "unknown", "잘못된 화자"),
             turn(5, "c", None),
         ]))
-        self.assertEqual(len(qa), 2)
-        self.assertEqual(qa.loc[0, "reply"], "")
+        self.assertEqual(len(qa), 1)
+        self.assertEqual(qa.loc[0, "text"], "첫 질문 추가 질문")
         # MLData's existing number regex also consumes the Korean numeral 일.
-        self.assertEqual(qa.loc[1, "reply_tmpl"], "{숫자} 걸립니다.")
+        self.assertEqual(qa.loc[0, "reply_tmpl"], "{숫자} 걸립니다.")
 
     def test_clean_labels_keep_original_and_exclude_empty_inputs(self):
         """검사: 의도 정리에 원래 라벨이 남고 빈 문의·없는 의도는 제외되는가."""
@@ -154,7 +155,7 @@ class TestPreprocessing(unittest.TestCase):
 
     def test_parquet_batch_schema_handles_null_labels_and_failed_overwrite(self):
         """검사: 결측 라벨의 저장 타입이 유지되고 실패한 저장이 기존 결과를 손상하지 않는가."""
-        qa = prepare_shop_qa(pd.DataFrame([turn(1, "c", "질문")]))
+        qa = prepare_shop_qa(pd.DataFrame([turn(1, "c", "질문"), turn(2,"s","답변")]))
         null_labels = qa.copy()
         null_labels["intent"] = None
         with tempfile.TemporaryDirectory() as folder:
@@ -187,12 +188,12 @@ class TestPreprocessing(unittest.TestCase):
             raw_dir.mkdir(parents=True)
             for split in ("train", "validation"):
                 csv = pd.DataFrame([
-                    turn(1, "c", "배송비 얼마예요?"),
+                    turn(1, "c", "배송비 얼마예요?" if split == "train" else "배송비 얼마인가요?"),
                     turn(2, "s", "3000원입니다.", 가격="3000원"),
                 ]).drop(columns="split").to_csv(index=False).encode("utf-8-sig")
                 with zipfile.ZipFile(raw_dir / f"라벨링데이터_{split}.zip", "w") as archive:
                     archive.writestr("상담.csv", csv)
-            mapping_file = target / "data/01_raw/intent_merge.json"
+            mapping_file = target / "data/01_raw/intent_merge_20261008.json"
             mapping_file.write_text(json.dumps({"배송문의": "배송_질문"}), encoding="utf-8")
             run = subprocess.run(
                 [sys.executable, "-m", "kedro", "run", "--pipelines", "data_processing"],
@@ -203,6 +204,10 @@ class TestPreprocessing(unittest.TestCase):
             qa = pd.read_parquet(target / "data/02_intermediate/shop_qa.parquet")
             cleaned = pd.read_parquet(target / "data/03_primary/shop_qa_clean.parquet")
             self.assertEqual(set(qa["split"]), {"T", "V"})
+            audit = json.loads((target / "data/08_reporting/preprocessing_quality.json").read_text())
+            self.assertEqual(audit["raw_turns"], 4)
+            self.assertEqual(audit["rows"], 2)
+            self.assertEqual(audit["duplicates_removed"], 0)
             self.assertEqual(qa["reply_tmpl"].tolist(), ["{가격}입니다."] * 2)
             self.assertEqual(cleaned["intent_clean"].tolist(), ["배송_질문"] * 2)
             # Change only a parameter; exercise the same Kedro nodes and catalog.
@@ -216,7 +221,7 @@ class TestPreprocessing(unittest.TestCase):
             minimal = pd.read_parquet(target / "data/03_primary/shop_qa_clean.parquet")
             self.assertEqual(minimal["reply_tmpl"].tolist(), ["3000원입니다."] * 2)
             self.assertEqual(minimal["intent_clean"].tolist(), ["배송문의"] * 2)
-            self.assertEqual(minimal["norm"].tolist(), ["배송비 얼마예요?"] * 2)
+            self.assertEqual(minimal["norm"].tolist(), ["배송비 얼마예요?", "배송비 얼마인가요?"])
 
 
 if __name__ == "__main__":

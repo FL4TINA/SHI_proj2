@@ -5,6 +5,7 @@
 
 | 목적 | 문서 |
 | --- | --- |
+| 전체 구조·영역별 역할·데이터 위치·백엔드 전달 흐름 | [파이프라인 아키텍처](../ARCHITECTURE.md) |
 | 자료 선택 → 학습 → 결과 비교 | [작업실 사용법](workbench.md) |
 | 여러 모델·앙상블·캐스케이드 비교 | [모델 비교](model-comparison.md) |
 | 결측치·분포·통계 확인 | [EDA](eda.md) |
@@ -16,6 +17,7 @@
 | 전체 EDA·통계 분석·결과 보고서 | [연구 분석](research.md) |
 | Kedro 흐름도와 영역 표시 | [Viz](viz.md) |
 | MLflow·모델 승인·복구·모니터링 | [MLOps](mlops.md) |
+| 제품 구조와 파이프라인 역할/수정 내역 | [아키텍처 검토](architecture-review.md) |
 | 백엔드 전달 파일·규격 확정·교체 | [백엔드 연결](handoff.md) |
 | 백엔드용 판정 패키지 설치 | [semcache_core](core.md) |
 | 최신 ML 답변의 변경/대기 항목 | [ML 답변 반영](ml-reply-changes.md) |

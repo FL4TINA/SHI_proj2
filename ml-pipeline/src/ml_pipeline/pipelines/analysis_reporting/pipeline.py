@@ -17,7 +17,10 @@ def create_comparison_pipeline():
     """T/val로 비교 모델 선택 → test에서만 최종 평가. 두 작업의 입력을 나누어 시험 누수를 막는다."""
     return Pipeline([
         # test는 이 학습 노드의 입력에 없다. 연구 모델은 서비스 모델과 다른 경로에 저장한다.
-        Node(tune_comparison_models, ["train_candidates", "val_candidates", "verifier_model", "params:comparison", "params:verifier"],
+        # 모델마다 독립 설정을 꽂는다. 공통 목표/정답 자료는 그대로 유지한다.
+        Node(tune_comparison_models, ["train_candidates", "val_candidates", "verifier_model", "params:comparison", "params:verifier",
+             "params:comparison_logistic", "params:comparison_random_forest", "params:comparison_xgboost",
+             "params:comparison_catboost", "params:comparison_lightgbm_tuned"],
              ["comparison_models", "comparison_selection", "comparison_tuning", "comparison_val_curves"], name="tune_comparison_models"),
         # 이미 선택한 모델/통과선에 최종 시험지만 적용하여 비교표를 만든다.
         Node(evaluate_comparison_models, ["comparison_models", "comparison_selection", "test_candidates"],

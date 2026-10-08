@@ -17,7 +17,10 @@ import pandas as pd
 import yaml
 
 from ml_pipeline.web.editor import Editor, atomic_json, atomic_text, clock
+from ml_pipeline.web.embedding_models import model_status, choose_model
 from ml_pipeline.preprocessing.columns import RAW_COLUMNS, raw_sources
+from ml_pipeline.model_settings import model_defaults, field_descriptions, validate_model_settings
+from ml_pipeline.model_selection import MODEL_OPTIONS, resolve_models, composite_defaults, validate_composite_search, composite_specs
 
 # 화면에 노출할 학습 설정과 허용 범위. 임의 Python 코드나 경로는 입력으로 받지 않는다.
 FIELDS = {
@@ -81,6 +84,10 @@ class Workbench:
         entries = raw_sources(source)
         if entries:
             result.append({"id": "raw", "name": "기존 원천 자료", "kind": "raw", "files": len(entries)})
+        latest = self.project / "data/01_raw/prepared/shop_qa.parquet"
+        if latest.is_file():
+            import pyarrow.parquet as pq
+            result.append({"id": "latest_qa", "name": "최신 QA Parquet · QA번호 짝짓기", "kind": "processed", "rows": pq.read_metadata(latest).num_rows})
         primary = self.project / loader["catalog"]["shop_qa_clean"]["filepath"]
         if primary.is_file():
             import pyarrow.parquet as pq
@@ -103,6 +110,8 @@ class Workbench:
         settings = self.editor.config()
         if identifier == "raw":
             return "raw", self.project / settings["raw_shop_dir"], settings
+        if identifier == "latest_qa":
+            return "processed", self.project / "data/01_raw/prepared/shop_qa.parquet", {**settings, "output_columns": {"rename": {}, "add": []}, "input_format": "qa_parquet"}
         if identifier == "processed":
             path = self.editor.configuration()["catalog"]["shop_qa_clean"]["filepath"]
             return "processed", self.project / path, settings
@@ -133,8 +142,14 @@ class Workbench:
         """기존 후보 또는 완료된 전체 실험의 후보를 빠른 재학습 자료로 제공한다."""
         from ml_pipeline.mlops.tracking import dataset_path
         result = []
+        def compatible(catalog):
+            # 구형 33개 후보를 11개 모델의 새 후보로 착각하지 않도록 학습 당시 규격을 확인한다.
+            from semcache_core import __version__ as version, code_hash
+            from ml_pipeline.features import FEATURES
+            metadata = read_json(dataset_path(catalog, "verifier_metadata")) or {}
+            return metadata.get("feature_names") == FEATURES and metadata.get("core_version") == version and metadata.get("core_sha256") == code_hash()
         baseline = self.catalog()
-        if all((path := dataset_path(baseline, name)) and path.is_file() for name in FAST_REQUIRED_INPUTS):
+        if all((path := dataset_path(baseline, name)) and path.is_file() for name in FAST_REQUIRED_INPUTS) and compatible(baseline):
             result.append({"id": "existing_candidates", "name": "기존 전처리·후보", "demo": False})
         for path in sorted(self.jobs.glob("*/job.json"), key=lambda item: item.stat().st_mtime, reverse=True)[:30]:
             item = read_json(path)
@@ -144,7 +159,7 @@ class Workbench:
             if not catalog_file.is_file():
                 continue
             catalog = self.catalog(yaml.safe_load(catalog_file.read_text(encoding="utf-8")))
-            if all((file := dataset_path(catalog, name)) and file.is_file() for name in FAST_REQUIRED_INPUTS):
+            if all((file := dataset_path(catalog, name)) and file.is_file() for name in FAST_REQUIRED_INPUTS) and compatible(catalog):
                 result.append({"id": "experiment-" + item["id"], "name": item["name"] + "의 후보", "demo": item.get("demo", False)})
         return result
 
@@ -167,8 +182,12 @@ class Workbench:
     def status(self):
         """첫 화면에 준비 상태·선택 자료·기본 설정을 보낸다. 비밀 설정은 보내지 않는다."""
         parameters = self.editor.configuration()["parameters"]
-        return {"workers": self.workers(), "datasets": self.datasets(), "mlflow_port": int(os.getenv("MLFLOW_UI_PORT", "5000")), "fast_available": self.fast_available(),
+        return {"embedding": model_status(self.project, parameters["embedding"]), "workers": self.workers(), "datasets": self.datasets(), "mlflow_port": int(os.getenv("MLFLOW_UI_PORT", "5000")), "fast_available": self.fast_available(),
                 "fast_sources": self.fast_sources(), "defaults": {key: parameters[section][key] for key, (section, *_rest) in FIELDS.items()},
+                "model_fields": field_descriptions(), "model_defaults": model_defaults(parameters),
+                "model_quick_defaults": model_defaults(parameters, "quick"),
+                "model_options": MODEL_OPTIONS,
+                "composite_defaults": validate_composite_search(parameters["comparison"]["composite_search"]) if parameters["comparison"].get("composite_search") is not None else composite_defaults(),
                 "preprocessing": self.editor.config(), "raw_columns": RAW_COLUMNS,
                 "guide": "Train은 학습용, Validation은 기준 선택과 최종 평가용입니다. 상담 단위로 나눠 사용합니다."}
 
@@ -221,7 +240,7 @@ class Workbench:
                     intent = topics[(index + 1) % len(topics)][0]
                 for seq, speaker, text in ((1, "c", query), (2, "s", reply)):
                     row = {key: "" for key in RAW_COLUMNS}
-                    row.update({"발화자": speaker, "상담내순번": str(seq), "카테고리": "식품", "상담번호": f"{split}-{index:06d}",
+                    row.update({"QA번호": "1", "QA여부": "q" if speaker == "c" else "a", "발화자": speaker, "상담내순번": str(seq), "카테고리": "식품", "상담번호": f"{split}-{index:06d}",
                                 "발화문": text, "인텐트": intent, "감성": "중립"})
                     rows.append(row)
             target = folder / "shop" / (split + ".csv")
@@ -231,7 +250,7 @@ class Workbench:
 
     def validate(self, proposed):
         """숫자 범위·실행 단계·자료를 확인한다. 잘못된 설정은 학습 예약 전에 알려 준다."""
-        if not isinstance(proposed, dict) or set(proposed) - {"name", "mode", "source", "settings", "preprocessing", "device", "comparison_profile"}:
+        if not isinstance(proposed, dict) or set(proposed) - {"name", "mode", "source", "settings", "model_settings", "selected_models", "composite_search", "preprocessing", "device", "comparison_profile", "embedding_choice"}:
             raise ValueError("실험 이름·자료·허용된 설정만 입력하세요.")
         name = proposed.get("name", "새 실험")
         if not isinstance(name, str) or not 1 <= len(name.strip()) <= 100 or any(ord(char) < 32 for char in name):
@@ -240,6 +259,25 @@ class Workbench:
         if mode not in {"fast", "full", "compare"}:
             raise ValueError("여러 모델 비교, LightGBM 설정 비교 또는 전체 학습을 선택하세요.")
         settings = proposed.get("settings", {})
+        search = None
+        if "composite_search" in proposed:
+            search = validate_composite_search(proposed["composite_search"])
+            if mode == "fast":
+                raise ValueError("결합 후보군은 여러 모델 비교 또는 전체 학습에서 선택하세요.")
+            proposed = {**proposed, "composite_search": search}
+        if "selected_models" in proposed:
+            if not isinstance(proposed["selected_models"], list):
+                raise ValueError("체크한 모델을 목록으로 보내세요.")
+            chosen, _ = resolve_models(proposed["selected_models"], composite_search=search)
+            if mode == "fast" and chosen != ["lightgbm_base"]:
+                raise ValueError("LightGBM 설정 비교에서는 기본 LightGBM만 실행합니다.")
+            proposed = {**proposed, "selected_models": chosen}
+        models = validate_model_settings(proposed.get("model_settings", {}))
+        if mode == "fast" and set(models) - {"lightgbm_base"}:
+            raise ValueError("LightGBM 설정 비교에서는 LightGBM 기본 설정만 적용합니다.")
+        for key, value in models.get("lightgbm_base", {}).items():
+            if key in settings and settings[key] != value:
+                raise ValueError("기존 설정과 모델별 LightGBM 설정이 충돌합니다.")
         if not isinstance(settings, dict) or set(settings) - set(FIELDS):
             raise ValueError("학습 설정 항목을 확인하세요.")
         for key, value in settings.items():
@@ -263,6 +301,14 @@ class Workbench:
             if not path.exists():
                 raise ValueError("자료가 없습니다. 파일을 올리거나 연습용 자료를 만들어 주세요.")
             self.editor.validate(proposed.get("preprocessing", {}))
+            if kind == "processed":
+                # GPU 작업을 예약하기 전에 구형 qa_id 없는 표를 알려 준다.
+                import pyarrow.parquet as pq
+                from ml_pipeline.pipelines.cache_building.nodes import MODEL_COLUMNS
+                rename = _config.get("output_columns", {}).get("rename", {})
+                missing = {rename.get(name, name) for name in MODEL_COLUMNS} - set(pq.read_schema(path).names)
+                if missing:
+                    raise ValueError(f"최신 QA번호 전처리가 필요합니다. 최신 QA Parquet를 선택하거나 원천을 다시 전처리하세요: {sorted(missing)}")
             if kind == "processed" and proposed.get("preprocessing"):
                 raise ValueError("전처리 결과를 사용할 때는 그 결과의 설정을 유지합니다. 전처리를 바꾸려면 원천 자료를 선택하세요.")
             if kind == "raw":
@@ -275,18 +321,43 @@ class Workbench:
                 for split in ("T", "V"):
                     index = next(i for i, entry in enumerate(entries) if entry["split"] == split)
                     preview_editor.sample(config, index, canonical=True)
+        if mode == "full":
+            _, choice = choose_model(self.project, self.editor.configuration()["parameters"]["embedding"], proposed.get("embedding_choice"))
+            proposed = {**proposed, "embedding_choice": choice}
+        elif "embedding_choice" in proposed:
+            raise ValueError("빠른 비교는 저장된 벡터를 사용합니다. 임베딩 모델 변경은 전체 학습에서 선택하세요.")
         profile = proposed.get("comparison_profile", "quick")
         if profile not in {"quick", "report"}:
             raise ValueError("간단 탐색 또는 보고서 전체 탐색을 선택하세요.")
         device = proposed.get("device", "auto")
         if device not in {"auto", "cpu", "cuda"}:
             raise ValueError("GPU 또는 CPU를 선택하세요.")
-        return {**proposed, "name": name.strip(), "mode": mode, "settings": settings, "device": device}
+        return {**proposed, "name": name.strip(), "mode": mode, "settings": settings, "model_settings": models, "device": device}
 
     def enqueue(self, proposed):
         """검증한 설정 사본을 실행기 큐에 넣는다. 웹 컨테이너에는 PyTorch가 없어도 된다."""
         request = self.validate(proposed)
         workers = [worker for worker in self.workers() if request["device"] in ("auto", worker["device"])]
+        workers = [worker for worker in workers if "qa_20261008" in worker.get("capabilities", [])]
+        if not workers:
+            raise ValueError("QA번호·11개 특징 실행기를 업데이트하세요. Start-Workbench.cmd를 다시 실행하세요.")
+        if request["mode"] == "full":
+            workers = [worker for worker in workers if "embedding_sources" in worker.get("capabilities", [])]
+            if not workers:
+                raise ValueError("임베딩 선택 실행기를 업데이트하세요. Start-Workbench.cmd를 다시 실행하세요.")
+        if "composite_search" in request:
+            workers = [worker for worker in workers if "composite_candidates" in worker.get("capabilities", [])]
+            if not workers:
+                raise ValueError("결합 후보군 실행기를 업데이트하세요. Start-Workbench.cmd를 다시 실행하세요.")
+        # 옛 worker가 체크 목록을 무시하고 전체 모델을 학습하지 못하게 별도 기능/큐로 보호한다.
+        if "selected_models" in request:
+            workers = [worker for worker in workers if "model_selection" in worker.get("capabilities", [])]
+            if not workers:
+                raise ValueError("모델 체크 실행기를 업데이트하세요. Start-Workbench.cmd를 다시 실행하세요.")
+        if request["model_settings"]:
+            workers = [worker for worker in workers if "model_specific_settings" in worker.get("capabilities", [])]
+            if not workers:
+                raise ValueError("모델별 설정 실행기를 업데이트하세요. Start-Workbench.cmd를 다시 실행하세요.")
         if request["mode"] == "compare":
             workers = [worker for worker in workers if "seven_model_comparison" in worker.get("capabilities", [])]
             if not workers:
@@ -343,12 +414,28 @@ class Workbench:
             section, kind, *_ = FIELDS[key]
             parameters[section][key] = kind(value)
         if request["mode"] == "compare":
-            # 단일/결합 구조는 모두 함께 비교한다. 간단 탐색은 조합 수를 줄여 첫 비교 시간을 줄인다.
             parameters["comparison"]["composites"] = True
-            if request.get("comparison_profile", "quick") == "quick":
-                parameters["comparison"].update(logistic_c=[.1, 1.], forest_trees=100,
-                                                forest_min_leaf=[10, 30], forest_max_features=["sqrt"],
-                                                lightgbm_trials=4, xgboost_trials=2, catboost_trials=2, run_ablation=False)
+        if "selected_models" in request:
+            parameters["comparison"]["selected_models"] = request["selected_models"]
+            parameters["comparison"]["composites"] = any(MODEL_OPTIONS[name]["group"] != "single" for name in request["selected_models"])
+        if "composite_search" in request:
+            parameters["comparison"]["composite_search"] = request["composite_search"]
+            parameters["comparison"]["composites"] = bool(composite_specs(
+                parameters["comparison"].get("selected_models"), request["composite_search"]))
+        # 간단 탐색 기본값을 먼저 적용하고, 사용자가 지정한 모델 값은 마지막에 적용한다.
+        # LGB 반복 상한 변경이 XGB·CatBoost로 번지지 않는다.
+        profile = request.get("comparison_profile", "quick" if request["mode"] == "compare" else "report")
+        if request["mode"] != "fast" and profile == "quick":
+            parameters["comparison"]["run_ablation"] = False
+        defaults = model_defaults(parameters, profile)
+        for model, values in defaults.items():
+            if model != "lightgbm_base":
+                parameters["comparison_" + model] = values
+        for model, values in request["model_settings"].items():
+            section = "verifier" if model == "lightgbm_base" else "comparison_" + model
+            parameters[section].update(values)
+        if request["mode"] == "full":
+            parameters["embedding"], _ = choose_model(self.project, parameters["embedding"], request["embedding_choice"])
         parameters["embedding"]["device"] = worker["device"]
         parameters["data_processing"]["scratch_dir"] = self.editor.portable(job / ".tmp")
         # 새 임베딩도 내용 해시로 재사용하고 Hugging Face 모델 다운로드 폴더는 공유한다.
@@ -356,7 +443,13 @@ class Workbench:
         (job / "conf/local").mkdir()
         atomic_text(job / "conf/base/parameters.yml", yaml.safe_dump(parameters, allow_unicode=True))
         atomic_text(job / "conf/base/catalog.yml", yaml.safe_dump(catalog, allow_unicode=True))
-        state = {"id": identifier, "name": request["name"], "status": "queued_models" if request["mode"] == "compare" else "queued", "created": clock(), "mode": request["mode"],
+        # 구형 실행기는 이 대기 이름을 모르므로 새 QA/11개 특징 실험을 가져가지 않는다.
+        queue = "queued_embedding_source" if request["mode"] == "full" else "queued_qa20261008"
+        _, effective = (["lightgbm_base"], ["lightgbm_base"]) if request["mode"] == "fast" else resolve_models(
+            parameters["comparison"].get("selected_models"), composites=parameters["comparison"].get("composites", True),
+            composite_search=parameters["comparison"].get("composite_search"))
+        state = {"id": identifier, "name": request["name"], "status": queue, "created": clock(), "mode": request["mode"],
+                 "effective_models": ["lightgbm_base"] if request["mode"] == "fast" else effective,
                  "source": request.get("source", "existing_candidates"), "demo": is_demo, "device": worker["device"], "pipelines": pipelines, "request": request}
         atomic_json(job / "job.json", state)
         return self.job(identifier)
@@ -373,7 +466,7 @@ class Workbench:
         folder = self.job_path(identifier)
         state = read_json(folder / "job.json")
         # 이전 버전 실행기는 queued_models를 가져가지 않는다. 화면에는 공통 대기 상태로 표시한다.
-        if state["status"] in {"queued_compare", "queued_models"}:
+        if state["status"] in {"queued_compare", "queued_models", "queued_model_settings", "queued_model_selection", "queued_composite_candidates", "queued_qa20261008", "queued_embedding_source"}:
             state["status"] = "queued"
         state["tracking"] = read_json(folder / "tracking.json", {})
         state["metrics"] = read_json(folder / "08_reporting/test_metrics.json", {})
@@ -401,10 +494,10 @@ class Workbench:
         """중지 표시를 남긴다. 실제 종료는 해당 학습 프로세스를 소유한 실행기가 처리한다."""
         folder = self.job_path(identifier)
         state = read_json(folder / "job.json")
-        if state["status"] not in ("queued", "queued_compare", "queued_models", "running"):
+        if state["status"] not in ("queued", "queued_compare", "queued_models", "queued_model_settings", "queued_model_selection", "queued_composite_candidates", "queued_qa20261008", "queued_embedding_source", "running"):
             return self.job(identifier)
         (folder / "cancel.requested").touch()
-        if state["status"] in ("queued", "queued_compare", "queued_models"):
+        if state["status"] in ("queued", "queued_compare", "queued_models", "queued_model_settings", "queued_model_selection", "queued_composite_candidates", "queued_qa20261008", "queued_embedding_source"):
             state.update(status="cancelled", finished=clock())
             atomic_json(folder / "job.json", state)
         return self.job(identifier)

@@ -3,6 +3,7 @@ name: shi-ml-pipeline
 
 # 반복되는 빌드 인자를 하나로 정의하고 각 이미지에서 재사용한다.
 x-build-args: &build-args
+  WEB_RUNTIME_IMAGE: ${WEB_RUNTIME_IMAGE:-shi-ml-runtime:py313-web-v1}
   PIPELINE_UID: ${PIPELINE_UID:-1001}
   PIPELINE_GID: ${PIPELINE_GID:-1001}
 
@@ -43,7 +44,7 @@ x-training: &training
 services:
   # 기록·모델·그림은 호스트 data/09_tracking에 남는다. 호스트 공개는 localhost로 제한한다.
   mlflow:
-    image: ${MLFLOW_IMAGE:-shi-ml-pipeline:0.8.0-mlflow}
+    image: ${MLFLOW_IMAGE:-shi-ml-pipeline:0.9.1-mlflow}
     build:
       context: .
       target: tracking
@@ -67,7 +68,7 @@ services:
 
   # 조회용 흐름도. 기본 구성은 실제 데이터 폴더를 연결하지 않는다.
   viz:
-    image: ${VIZ_IMAGE:-shi-ml-pipeline:0.8.0-viz}
+    image: ${VIZ_IMAGE:-shi-ml-pipeline:0.9.1-viz}
     build:
       context: .
       target: viz
@@ -92,7 +93,7 @@ services:
 
   # 실제 자료를 읽고 전처리 설정·실행을 제공한다. 기본 호스트 포트는 localhost:8081이다.
   editor:
-    image: ${VIZ_IMAGE:-shi-ml-pipeline:0.8.0-viz}
+    image: ${VIZ_IMAGE:-shi-ml-pipeline:0.9.1-viz}
     profiles: [editor]
     build:
       context: .
@@ -138,13 +139,14 @@ services:
   # CUDA PyTorch로 임베딩을 실행할 GPU 학습 서비스. NVIDIA GPU 장치를 요청한다.
   ml-pipeline:
     <<: *training
-    image: ${GPU_IMAGE:-shi-ml-pipeline:0.8.0-gpu}
+    image: ${GPU_IMAGE:-shi-ml-pipeline:0.9.1-gpu}
     profiles: [training]
     build:
       context: .
       target: training
       args:
         <<: *build-args
+        TRAINING_RUNTIME_IMAGE: ${GPU_RUNTIME_IMAGE:-shi-ml-runtime:py313-cu126-torch211-v1}
         TORCH_VERSION: ${TORCH_VERSION:-2.11.0}
         TORCH_INDEX_URL: ${TORCH_INDEX_URL:-https://download.pytorch.org/whl/cu126}
         CUDA_REQUIRED: "1"
@@ -159,13 +161,14 @@ services:
   # GPU가 없는 환경에서 같은 파이프라인을 CPU로 실행하는 서비스.
   ml-pipeline-cpu:
     <<: *training
-    image: ${CPU_IMAGE:-shi-ml-pipeline:0.8.0-cpu}
+    image: ${CPU_IMAGE:-shi-ml-pipeline:0.9.1-cpu}
     profiles: [cpu]
     build:
       context: .
       target: training
       args:
         <<: *build-args
+        TRAINING_RUNTIME_IMAGE: ${CPU_RUNTIME_IMAGE:-shi-ml-runtime:py313-cpu-torch211-v1}
         TORCH_VERSION: ${TORCH_VERSION:-2.11.0}
         TORCH_INDEX_URL: https://download.pytorch.org/whl/cpu
         CUDA_REQUIRED: "0"
@@ -175,13 +178,14 @@ services:
   # 승인된 모델 버전으로 문의를 받는 API. 선택해야 실행되는 서비스이며 자동 발송 기능은 없다.
   api:
     <<: *training
-    image: ${GPU_IMAGE:-shi-ml-pipeline:0.8.0-gpu}
+    image: ${GPU_IMAGE:-shi-ml-pipeline:0.9.1-gpu}
     profiles: [serving]
     build:
       context: .
       target: training
       args:
         <<: *build-args
+        TRAINING_RUNTIME_IMAGE: ${GPU_RUNTIME_IMAGE:-shi-ml-runtime:py313-cu126-torch211-v1}
         TORCH_VERSION: ${TORCH_VERSION:-2.11.0}
         TORCH_INDEX_URL: ${TORCH_INDEX_URL:-https://download.pytorch.org/whl/cu126}
         CUDA_REQUIRED: "1"
@@ -199,7 +203,7 @@ services:
       INFERENCE_DB: /app/data/09_tracking/inference.sqlite
       KEDRO_DISABLE_TELEMETRY: "1"
     ports:
-      - "127.0.0.1:${API_PORT:-8000}:8000"
+      - "127.0.0.1:${API_PORT:-8082}:8000"
     command: ["python", "-m", "uvicorn", "ml_pipeline.serving:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
     restart: unless-stopped
     deploy:
@@ -210,7 +214,7 @@ services:
               count: all
               capabilities: [gpu]
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).read()"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=4).read()"]
       interval: 15s
       timeout: 5s
       start_period: 90s
@@ -219,13 +223,14 @@ services:
   # CPU 배포. GPU 없는 사람도 같은 모델 버전·API를 사용한다.
   api-cpu:
     <<: *training
-    image: ${CPU_IMAGE:-shi-ml-pipeline:0.8.0-cpu}
+    image: ${CPU_IMAGE:-shi-ml-pipeline:0.9.1-cpu}
     profiles: [serving-cpu]
     build:
       context: .
       target: training
       args:
         <<: *build-args
+        TRAINING_RUNTIME_IMAGE: ${CPU_RUNTIME_IMAGE:-shi-ml-runtime:py313-cpu-torch211-v1}
         TORCH_VERSION: ${TORCH_VERSION:-2.11.0}
         TORCH_INDEX_URL: https://download.pytorch.org/whl/cpu
         CUDA_REQUIRED: "0"
@@ -243,11 +248,11 @@ services:
       INFERENCE_DB: /app/data/09_tracking/inference.sqlite
       KEDRO_DISABLE_TELEMETRY: "1"
     ports:
-      - "127.0.0.1:${API_PORT:-8000}:8000"
+      - "127.0.0.1:${API_PORT:-8082}:8000"
     command: ["python", "-m", "uvicorn", "ml_pipeline.serving:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).read()"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=4).read()"]
       interval: 15s
       timeout: 5s
       start_period: 90s
@@ -285,7 +290,7 @@ services:
     depends_on:
       mlflow:
         condition: service_healthy
-    image: ${GPU_IMAGE:-shi-ml-pipeline:0.8.0-gpu}
+    image: ${GPU_IMAGE:-shi-ml-pipeline:0.9.1-gpu}
     profiles:
     - workbench
     build:
@@ -294,6 +299,7 @@ services:
       args:
         PIPELINE_UID: ${PIPELINE_UID:-1001}
         PIPELINE_GID: ${PIPELINE_GID:-1001}
+        TRAINING_RUNTIME_IMAGE: ${GPU_RUNTIME_IMAGE:-shi-ml-runtime:py313-cu126-torch211-v1}
         TORCH_VERSION: ${TORCH_VERSION:-2.11.0}
         TORCH_INDEX_URL: ${TORCH_INDEX_URL:-https://download.pytorch.org/whl/cu126}
         CUDA_REQUIRED: '1'
@@ -356,7 +362,7 @@ services:
     depends_on:
       mlflow:
         condition: service_healthy
-    image: ${CPU_IMAGE:-shi-ml-pipeline:0.8.0-cpu}
+    image: ${CPU_IMAGE:-shi-ml-pipeline:0.9.1-cpu}
     profiles:
     - workbench-cpu
     build:
@@ -365,6 +371,7 @@ services:
       args:
         PIPELINE_UID: ${PIPELINE_UID:-1001}
         PIPELINE_GID: ${PIPELINE_GID:-1001}
+        TRAINING_RUNTIME_IMAGE: ${CPU_RUNTIME_IMAGE:-shi-ml-runtime:py313-cpu-torch211-v1}
         TORCH_VERSION: ${TORCH_VERSION:-2.11.0}
         TORCH_INDEX_URL: https://download.pytorch.org/whl/cpu
         CUDA_REQUIRED: '0'

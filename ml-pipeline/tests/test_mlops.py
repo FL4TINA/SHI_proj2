@@ -115,11 +115,8 @@ class TestMLflowLifecycle(unittest.TestCase):
         parameters["cache"].update(pca_dim=2, n_tune=60, eps_grid=[.1], min_samples_grid=[3], min_purity=.5)
         parameters["verifier"].update(n_estimators=30, early_stopping_rounds=5, min_child_samples=2, num_leaves=7, target_precision=.5, min_val_hits=1)
         parameters_path.write_text(yaml.safe_dump(parameters))
-        analysis_path = cls.project / "conf/base/parameters_analysis.yml"
-        analysis = yaml.safe_load(analysis_path.read_text())
-        analysis["comparison"].update(logistic_c=[1.], forest_trees=8, forest_min_leaf=[2], forest_max_features=["sqrt"], lightgbm_trials=1, xgboost_trials=1, catboost_trials=1,
-                                      lightgbm_space={"num_leaves": [7], "min_child_samples": [2], "learning_rate": [.05], "colsample_bytree": [.8], "reg_lambda": [0.]})
-        analysis_path.write_text(yaml.safe_dump(analysis))
+        from tests.comparison_fixture import small_comparison_settings
+        small_comparison_settings(cls.project)
         ops_path = cls.project / 'conf/base/parameters_mlops.yml'
         ops = yaml.safe_load(ops_path.read_text())
         ops['mlops']['promotion'].update(quality_policy_confirmed=True, min_val_precision=0, min_val_hits=1,
@@ -211,7 +208,7 @@ class TestMLflowLifecycle(unittest.TestCase):
         from ml_pipeline.experiment_worker import run_job
         bench = Workbench(self.project)
         atomic_json(bench.jobs / "workers" / ("1" * 32 + ".json"),
-                    {"id": "1" * 32, "device": "cpu", "ready": True, "updated": clock(), "host": "test"})
+                    {"id": "1" * 32, "device": "cpu", "ready": True, "updated": clock(), "host": "test", "capabilities": ["qa_20261008"]})
         before = (self.project / "data/06_models/verifier_lgbm.pkl").read_bytes()
         # 새 모델의 공식 기대값은 담당자가 새로 확인한다. 웹 연구 실험은 준비용으로 등록한다.
         ops_path = self.project / "conf/base/parameters_mlops.yml"
@@ -243,7 +240,7 @@ class TestMLflowLifecycle(unittest.TestCase):
         from ml_pipeline.pipelines.analysis_reporting.model_nodes import predict_rows
         import joblib
         models = joblib.load(self.project / "data/06_models/research/comparison_models.pkl")
-        example = pd.DataFrame(np.zeros((2, 33)), columns=__import__("ml_pipeline.features", fromlist=["FEATURES"]).FEATURES)
+        example = pd.DataFrame(np.zeros((2, len(__import__("ml_pipeline.features", fromlist=["FEATURES"]).FEATURES))), columns=__import__("ml_pipeline.features", fromlist=["FEATURES"]).FEATURES)
         experiment = self.client.get_experiment_by_name("shi-shop-qa")
         runs = self.client.search_runs([experiment.experiment_id], filter_string="tags.pipeline = 'research'")
         logged = self.client.search_logged_models(experiment_ids=[experiment.experiment_id], filter_string=f"source_run_id = '{runs[0].info.run_id}'")

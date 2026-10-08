@@ -60,7 +60,7 @@ GPU 없는 PC에서는 `-Cpu`를 추가합니다. 시험용 추천 API도 열려
 | `http://localhost:5000` | 실험 설정·성능·보고서·모델 버전: MLflow |
 | `http://localhost:8080` | Kedro 흐름도 |
 | `http://localhost:8081/editor/eda` | 자료 탐색·통계·EDA |
-| `http://localhost:8000/docs` | `-Preview` 또는 승인 모델 API 실행 후 추천 요청 |
+| `http://localhost:8082/docs` | `-Preview` 또는 승인 모델 API 실행 후 추천 요청 |
 
 학습할 때 적용 설정·코드/자료 해시·성능·그림·성공/실패 상태가 자동 기록됩니다.
 학습/평가가 함께 끝나면 BGE 설정·캐시·LightGBM·임계값을 묶어서 candidate 버전으로 등록합니다.

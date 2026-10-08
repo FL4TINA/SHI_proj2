@@ -2,21 +2,21 @@
 import hashlib
 from pathlib import Path
 
-__version__ = "0.2.0"
+__version__ = "0.3.1"
 
 
 def code_hash():
     """규칙·특징·임베딩·판정 코드의 지문. 버전 이름만 같고 코드가 다른 경우도 잡는다."""
     digest = hashlib.sha256()
     root = Path(__file__).parent
-    for name in ("__init__.py", "features.py", "preprocessing.py", "embedding.py", "encoder.py", "contract.py", "model.py"):
+    for name in ("__init__.py", "features.py", "preprocessing.py", "embedding.py", "encoder.py", "model_assets.py", "contract.py", "model.py"):
         digest.update(name.encode())
         digest.update((root / name).read_bytes())
     return digest.hexdigest()
 
 
 def load_model(folder, check_environment=True, require_ready=True, device=None):
-    """검사한 전달 폴더로 판정기를 만든다. 임베딩 가중치는 첫 예측 때 받거나 캐시에서 읽는다."""
+    """검사한 전달 폴더로 판정기를 만든다. 임베딩 가중치는 캐시/선택한 로컬 폴더에서 읽는다. 다운로드는 명시적으로 허용해야 한다."""
     from .model import DecisionEngine
     from .contract import validate_samples
     model = DecisionEngine(folder, check_environment=check_environment, device=device)

@@ -1,4 +1,4 @@
-"""문의와 캐시의 대표 문의를 비교해 LightGBM의 판단 재료 33개를 만드는 곳.
+"""문의와 캐시의 대표 문의를 비교해 LightGBM의 판단 재료 11개를 만드는 곳.
 FEATURES는 재료 이름과 순서이며, 학습과 예측에서 이 순서가 같아야 한다.
 의도 일치 정답 y는 FEATURES에 포함하지 않는다."""
 import re
@@ -17,10 +17,9 @@ WORD_GROUPS = {
 }
 
 
-# 기본 재료 15개 + 단어 그룹 6개 × 재료 3개 = 총 33개. 이 이름 순서로 학습·예측한다.
-FEATURES = (["sim", "sim_gap", "purity", "log_size", "consistency", "fact_rate", "same_category",
-             "len_q", "len_r", "len_diff", "char2_jacc", "char3_jacc", "digit_q", "digit_r", "digit_mismatch"]
-            + [f"{g}_{k}" for g in WORD_GROUPS for k in ("jacc", "only_q", "only_r")])
+# 최신 ML 문서에서 val로 선정한 11개. 학습·서비스·모델 비교가 같은 순서를 쓴다.
+FEATURES = ["sim", "sim_gap", "purity", "log_size", "consistency", "fact_rate",
+            "len_q", "len_r", "배송동작_jacc", "처리_only_q", "제품_jacc"]
 
 
 def grams(s, n):
@@ -40,33 +39,20 @@ def words(s, group):
 
 
 def features(q, s1, s2, c, cache):
-    """입력: 새 문의 표 q, 1등·2등 유사도 s1/s2, 1등 캐시 행 번호 c, 캐시 표.
-    처리: 새 문의와 캐시의 대표 문의를 비교하고 아래 판단 재료를 만든다.
-    유사도·점수 차이, 군집 순도·크기·답변 일관성, 카테고리 일치,
-    문장 길이·글자 조각 겹침, 숫자 존재 여부, 단어 그룹별 표현 겹침 등을 계산한다.
-    출력: FEATURES 순서로 맞춘 숫자 표. 한 문의마다 33개 값이 생긴다.
-    len_r의 상대 문장은 대표 문의 rep_text다. 가게 답변 길이가 아니다.
-    Jaccard는 공통 표현 개수 / 양쪽 표현을 합친 개수다. 단어가 모두 없을 때의 규칙은 코드에 있다.
-    숫자 특징은 숫자가 있는지 비교하며 실제 숫자 값이 같은지를 검사하지는 않는다."""
+    """문의와 캐시 대표 문의의 비교 재료 11개를 만든다.
+    유사도 2개, 군집 품질 4개, 길이 2개, 단어 비교 3개다.
+    len_r은 대표 질문 길이이며 답변 길이가 아니다. 의도 정답은 입력에 넣지 않는다.
+    """
     rep = cache["rep_text"].to_numpy()[c]
     txt = q["text"].to_numpy()
     f = pd.DataFrame({"sim": s1, "sim_gap": s1 - s2})
     for col in ["purity", "consistency", "fact_rate"]:
         f[col] = cache[col].to_numpy()[c]
     f["log_size"] = np.log1p(cache["size"].to_numpy()[c])
-    # 업종 일치는 입력 특징이고, 문의 의도 정답 자체는 여기서 사용하지 않는다.
-    f["same_category"] = (q["category"].to_numpy() == cache["category"].to_numpy()[c]).astype(int)
-    lq, lr = np.array([len(t) for t in txt]), np.array([len(t) for t in rep])
-    f["len_q"], f["len_r"], f["len_diff"] = lq, lr, np.abs(lq - lr)
-    for n in (2, 3):
-        f[f"char{n}_jacc"] = [len(a & b) / max(len(a | b), 1) for a, b in zip(map(lambda t: grams(t, n), txt), map(lambda t: grams(t, n), rep))]
-    # 숫자의 값이 아니라 숫자가 있는지 여부를 비교한다.
-    dq = np.array([bool(re.search(r"\d", t)) for t in txt])
-    dr = np.array([bool(re.search(r"\d", t)) for t in rep])
-    f["digit_q"], f["digit_r"], f["digit_mismatch"] = dq.astype(int), dr.astype(int), (dq != dr).astype(int)
-    for g in WORD_GROUPS:
-        wq, wr = [words(t, g) for t in txt], [words(t, g) for t in rep]
-        f[f"{g}_jacc"] = [len(a & b) / len(a | b) if a | b else 1.0 for a, b in zip(wq, wr)]
-        f[f"{g}_only_q"] = [len(a - b) for a, b in zip(wq, wr)]
-        f[f"{g}_only_r"] = [len(b - a) for a, b in zip(wq, wr)]
+    f["len_q"] = [len(t) for t in txt]
+    f["len_r"] = [len(t) for t in rep]
+    for group in ("배송동작", "제품"):
+        wq, wr = [words(t, group) for t in txt], [words(t, group) for t in rep]
+        f[f"{group}_jacc"] = [len(a & b) / len(a | b) if a | b else 1.0 for a, b in zip(wq, wr)]
+    f["처리_only_q"] = [len(words(a, "처리") - words(b, "처리")) for a, b in zip(txt, rep)]
     return f[FEATURES]

@@ -21,7 +21,7 @@ class TestDeployment(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             data = Path(folder) / "data"
             created = initialize(data)
-            self.assertEqual(len(created), 2)
+            self.assertEqual(len(created), 3)
             self.assertTrue((data / "01_raw/shop").is_dir())
             mapping = json.loads((data / "01_raw/intent_merge.json").read_text())
             self.assertEqual(mapping["배송_지역_요청"], "배송_지역_질문")
@@ -43,6 +43,10 @@ class TestDeployment(unittest.TestCase):
             with zipfile.ZipFile(artifact) as archive:
                 members = [name.split("/", 1)[1] for name in archive.namelist()]
                 self.assertIn("compose.release.yaml", members)
+                self.assertIn("Build-CUDA.bat", members)
+                self.assertIn("Build-CPU.bat", members)
+                self.assertIn("docker/Dockerfile.runtime", members)
+                self.assertIn("scripts/Build-Runtime.ps1", members)
                 self.assertIn("src/ml_pipeline/resources/intent_merge.json", members)
                 self.assertIn(".env.example", members)
                 self.assertIn("release-manifest.json", members)

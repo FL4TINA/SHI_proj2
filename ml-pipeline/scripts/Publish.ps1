@@ -27,14 +27,16 @@ foreach ($name in @('VIZ_IMAGE','MLFLOW_IMAGE','GPU_IMAGE','CPU_IMAGE')) { $save
 Push-Location $projectRoot
 try {
     # 웹·GPU·CPU 이미지에 같은 저장소 접두어와 구분되는 버전 태그를 붙인다.
-    $env:VIZ_IMAGE = $ImagePrefix + ':0.8.0-viz'
-    $env:GPU_IMAGE = $ImagePrefix + ':0.8.0-gpu'
-    $env:CPU_IMAGE = $ImagePrefix + ':0.8.0-cpu'
-    $env:MLFLOW_IMAGE = $ImagePrefix + ':0.8.0-mlflow'
+    $env:VIZ_IMAGE = $ImagePrefix + ':0.9.1-viz'
+    $env:GPU_IMAGE = $ImagePrefix + ':0.9.1-gpu'
+    $env:CPU_IMAGE = $ImagePrefix + ':0.9.1-cpu'
+    $env:MLFLOW_IMAGE = $ImagePrefix + ':0.9.1-mlflow'
     $services = @('viz','mlflow')
     if ($IncludeGpu) { $services += 'ml-pipeline' }
     if ($IncludeCpu) { $services += 'ml-pipeline-cpu' }
     # 선택한 이미지를 먼저 빌드하고 -Push를 준 경우만 올린다.
+    & (Join-Path $PSScriptRoot 'Build-Runtime.ps1') -Ensure -WebOnly:(!$IncludeGpu -and !$IncludeCpu) -Cpu:(!$IncludeGpu -and $IncludeCpu)
+    if ($IncludeGpu -and $IncludeCpu) { & (Join-Path $PSScriptRoot 'Build-Runtime.ps1') -Ensure -Cpu }
     Invoke-Docker -Arguments (@('compose','build') + $services)
     if ($Push) { Invoke-Docker -Arguments (@('compose','push') + $services) }
     New-Item -ItemType Directory -Path 'dist' -Force | Out-Null

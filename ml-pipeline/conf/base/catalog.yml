@@ -2,7 +2,7 @@
 # 비슷한 의도 이름을 하나로 정리하는 원천 대응표.
 intent_merge:
   type: json.JSONDataset
-  filepath: data/01_raw/intent_merge.json
+  filepath: data/01_raw/intent_merge_20261008.json
 
 # 전체 발화를 연결한 문의·답변 중간 표. 작은 묶음으로 저장·읽는다.
 shop_qa:
@@ -98,7 +98,7 @@ template_changes:
   save_args:
     index: false
 
-# train/val/test 문의의 캐시 후보·33개 특징·의도 일치 정답 표.
+# train/val/test 문의의 캐시 후보·11개 특징·의도 일치 정답 표.
 "{split}_candidates":
   type: pandas.ParquetDataset
   filepath: data/05_model_input/{split}_candidates.parquet
@@ -134,6 +134,11 @@ val_curves:
   filepath: data/08_reporting/val_curves.csv
   save_args:
     index: false
+
+# 백엔드 시뮬레이션용 6열 validation 곡선과 모델/지표 해석. 고객 원문 없음.
+backend_simulation:
+  type: ml_pipeline.datasets.ReportBundleDataset
+  filepath: data/08_reporting/backend
 
 # 최종 테스트 평가 요약 JSON.
 test_metrics:
@@ -202,3 +207,8 @@ model_importance:
 experiment_report:
   type: ml_pipeline.datasets.ReportBundleDataset
   filepath: data/08_reporting/research/report
+
+# 짝짓기·복구·완전 중복 제거 개수. Parquet 저장이 끝난 뒤 같은 노드에서 저장한다.
+preprocessing_quality:
+  type: json.JSONDataset
+  filepath: data/08_reporting/preprocessing_quality.json

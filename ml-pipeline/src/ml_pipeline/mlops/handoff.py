@@ -75,7 +75,7 @@ def native_classifier(value, metadata):
         value = value[keys[0]]
     booster = value if isinstance(value, lgb.Booster) else getattr(value, "booster_", None)
     if not isinstance(booster, lgb.Booster) or booster.feature_name() != FEATURES:
-        raise ValueError("33개 특징 순서가 맞는 LightGBM 모델이 필요합니다.")
+        raise ValueError("11개 특징 순서가 맞는 LightGBM 모델이 필요합니다.")
     for supplied in (recorded,):
         if supplied is not None and (isinstance(supplied, bool) or not isinstance(supplied, (int, np.integer)) or supplied < 0):
             raise ValueError("기록된 최적 iteration은 0 이상 정수여야 합니다.")
@@ -160,6 +160,8 @@ def export_bundle(paths, thresholds, metrics, policy, output, model_version, ser
                               "ap": selected.get("val_ap"), "ap_scope": selected.get("ap_scope"), "recommendations": selected.get("val_hits")}},
                 "test_metrics": metrics, "validation_metrics": {key: value for key, value in selected.items() if key != "threshold"}, "quality_gate": gate,
                 "readiness": {"deployable": not reasons, "reasons": reasons}, "feature_names": FEATURES,
+                "preprocessing_rule": metadata.get("preprocessing_rule"), "sampling": metadata.get("sampling"),
+                "serving_rules": metadata.get("serving_rules", {}),
                 "serving_policy": {key: value for key, value in (serving_policy or metadata.get("serving_policy", {})).items() if key != "candidate_similarity"},
                 "monitoring_reference": metadata.get("monitoring_reference"), "cache_fingerprint": cache_fingerprint(cache, vectors),
                 "training_cache_fingerprint": metadata.get("cache_fingerprint"), "sample_validation": {"status": "pending", "passed": False},

@@ -54,9 +54,9 @@ def create_research_report(eda, comparison, ablation, importance, test, build, c
              "8_category_hit.csv": category_rates, "baselines.csv": baselines, "review_random_accepted.csv": review,
              "review_diagnostics.csv": diagnostic, "cost_scenario.json": cost,
              "model_compare_ablation.png": bar_picture(ablation, "model", "hit_rate_change_pp", "특징 묶음 제거: test 적중률 변화 (%p)"),
-             "logistic_coefficients.png": bar_picture(importance.iloc[importance["logistic_standardized_coefficient"].abs().to_numpy().argsort()[::-1]], "feature", "logistic_standardized_coefficient", "표준화 LR 계수 (인과 효과가 아님)", 33),
+             "logistic_coefficients.png": bar_picture(importance.dropna(subset=["logistic_standardized_coefficient"]).sort_values("logistic_standardized_coefficient", key=lambda values: values.abs(), ascending=False), "feature", "logistic_standardized_coefficient", "표준화 LR 계수 (미실행이면 빈 그림)", 33),
              "model_compare.png": bar_picture(comparison, "model", "hit_rate", "val에서 고른 기준의 test 적중률"),
-             "feature_importance.png": bar_picture(importance, "feature", "lightgbm_gain_share", "튜닝 LGB 특징 중요도 (gain)", 33),
+             "feature_importance.png": bar_picture(importance, "feature", "lightgbm_gain_share", "LightGBM 특징 중요도 (모델명은 CSV 참고)", 33),
              "8_category_hit.png": bar_picture(category_rates.sort_values("hit_rate", ascending=False), "category", "hit_rate", "서비스 LGB 업종별 test 적중률")}
     plt = plotting()
     fig, ax = plt.subplots(figsize=(9, 4))

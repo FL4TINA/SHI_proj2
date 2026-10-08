@@ -19,20 +19,20 @@
 | 순서 | 실행 함수 | 쉽게 말하면 | 소스 파일 |
 | --- | --- | --- | --- |
 | 01 | `load_shop_csvs` | 원천 파일과 필요한 컬럼이 있는지 확인 | [전처리 nodes.py](../src/ml_pipeline/pipelines/data_processing/nodes.py) |
-| 02 | `stream_shop_qa` | 큰 대화를 상담 순서로 정렬해 문의·답변을 짝지음 | 전처리 nodes.py |
+| 02 | `stream_shop_qa_with_audit` | QA번호별 연속 Q/A를 짝짓고 제외·복구·중복 건수를 기록 | 전처리 nodes.py |
 | 03 | `clean_intent_batches` | 문의 종류 이름표와 결과 컬럼을 정리 | 전처리 nodes.py |
 | 04 | `select_model_data` | 캐시·학습·검증·테스트 자료를 용도별로 고름 | [캐시 nodes.py](../src/ml_pipeline/pipelines/cache_building/nodes.py) |
 | 05 | `embed_cache_inputs` | 문의와 답변 틀을 의미 비교용 숫자로 바꿈 | 캐시 nodes.py |
 | 06 | `cluster_cache` | 비슷한 문의끼리 묶고 묶는 설정을 비교 | 캐시 nodes.py |
 | 07 | `build_semantic_cache` | 각 묶음의 대표 문의와 기존 답변을 고름 | 캐시 nodes.py |
 | 08 | `correct_cache_templates` | 대표 답변 문구를 다듬고 변경 내역을 남김 | 캐시 nodes.py |
-| 09 | `prepare_verifier_candidates` | 문의마다 가까운 캐시와 판단 재료 33개를 붙임 | [학습 nodes.py](../src/ml_pipeline/pipelines/verifier_training/nodes.py) |
+| 09 | `prepare_verifier_candidates` | 문의마다 가까운 캐시와 판단 재료 11개를 붙임 | [학습 nodes.py](../src/ml_pipeline/pipelines/verifier_training/nodes.py) |
 | 10 | `train_cache_verifier` | 의도가 맞는 후보를 구별하는 모델을 학습 | 학습 nodes.py |
 | 11 | `score_cache_candidates` | 검증·테스트 문의의 후보에 모델 점수를 붙임 | 학습 nodes.py |
 | 12 | `select_cache_threshold` | 검증 자료에서 채택 통과선을 선택 | [평가 nodes.py](../src/ml_pipeline/pipelines/evaluation/nodes.py) |
 | 13 | `evaluate_cache_verifier` | 테스트 자료에 통과선을 적용해 최종 성능을 보고 | 평가 nodes.py |
 
-전처리의 전체 실행 함수는 `stream_shop_qa`, `clean_intent_batches`입니다.
+전처리의 전체 실행 함수는 `stream_shop_qa_with_audit`(내부 `stream_shop_qa`와 같은 규칙), `clean_intent_batches`입니다.
 웹 미리보기에서 쓰는 `prepare_shop_qa`, `clean_intents`는 작은 표를 바로 처리합니다.
 Viz의 노드 식별자에는 `prepare_shop_qa`, `clean_intents`를 사용하므로 실제 호출 함수 이름과 구별하세요.
 

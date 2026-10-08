@@ -53,7 +53,7 @@ def canonical_cache(frame):
 
 
 def internal_cache(frame):
-    """같은 33개 특징 함수를 사용하도록 전달 열 이름만 내부 이름으로 되돌린다."""
+    """같은 11개 특징 함수를 사용하도록 전달 열 이름만 내부 이름으로 되돌린다."""
     return frame.rename(columns={new: old for old, new in CACHE_NAMES.items()})
 
 

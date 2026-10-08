@@ -5,13 +5,42 @@ param(
     [switch]$Cpu, [switch]$ImportExisting, [switch]$Preview,
     [switch]$Workbench, [switch]$OpenBrowser,
     # 시작 실패 후 로그를 확인할 때 재빌드 없이 서비스만 다시 시작한다.
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    # Docker Desktop 응답이 없을 때 계속 기다리는 대신 정해진 시간 뒤 안내한다.
+    [ValidateRange(1,120)][int]$DockerTimeoutSeconds = 30
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+Write-Host '[2/6] Checking Docker Desktop...'
 $script:DockerExe = (Get-Command docker -ErrorAction Stop).Source
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $script:LastDockerFailureOutput = ''
+
+function Get-DockerOsType {
+    # Docker 정보 조회는 출력이 숨겨지는 읽기 작업이다. 멈춘 Docker를 무한정 기다리지 않는다.
+    # stdout/stderr를 동시에 읽어 출력 버퍼가 차서 서로 기다리는 일도 막는다.
+    $process = New-Object System.Diagnostics.Process
+    $process.StartInfo.FileName = $script:DockerExe
+    $process.StartInfo.Arguments = 'info --format {{.OSType}}'
+    $process.StartInfo.UseShellExecute = $false
+    $process.StartInfo.CreateNoWindow = $true
+    $process.StartInfo.RedirectStandardOutput = $true
+    $process.StartInfo.RedirectStandardError = $true
+    try {
+        if (-not $process.Start()) { throw 'Cannot start the Docker CLI.' }
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
+        if (-not $process.WaitForExit($DockerTimeoutSeconds * 1000)) {
+            # 지금 띄운 읽기용 CLI만 종료한다. Docker Desktop/컨테이너는 종료하지 않는다.
+            $process.Kill()
+            throw "Docker Desktop did not respond within $DockerTimeoutSeconds seconds. Open Docker Desktop, wait until the engine is running, then retry Start-Workbench.cmd."
+        }
+        $output = $stdout.GetAwaiter().GetResult()
+        $errorText = $stderr.GetAwaiter().GetResult()
+        if ($process.ExitCode -ne 0) { throw "Docker Desktop is not ready: $($errorText.Trim()) $($output.Trim())" }
+        return $output.Trim()
+    } finally { $process.Dispose() }
+}
 
 function Invoke-Docker([string[]]$DockerArgs, [switch]$CaptureFailureOutput) {
     # 배열은 -DockerArgs 이름으로 전달하여 인자가 빠지지 않게 한다.
@@ -169,12 +198,19 @@ Push-Location $projectRoot
 $savedModelUri = [Environment]::GetEnvironmentVariable('MLFLOW_MODEL_URI','Process')
 try {
     New-Item -ItemType Directory -Path 'data','conf/local' -Force | Out-Null
-    $osType = Get-DockerText -DockerArgs @('info','--format','{{.OSType}}')
+    $osType = Get-DockerOsType
     if ($osType -ne 'linux') { throw 'Switch Docker Desktop to Linux containers.' }
     $job = if ($Cpu) { 'ml-pipeline-cpu' } else { 'ml-pipeline' }
+    Write-Host '[3/6] Checking Compose configuration and ports...'
     Invoke-Docker -DockerArgs @('compose','config','--quiet')
     Resolve-ServicePorts -Services @('mlflow','viz','editor')
-    if (-not $SkipBuild) { Invoke-Docker -DockerArgs @('compose','build','mlflow','viz','editor',$job) }
+    if (-not $SkipBuild) {
+        Write-Host '[4/6] Reusing dependencies; building application code...'
+        # 환경이 있으면 그대로 쓰고 코드만 빌드한다. 환경 변경은 전용 BAT로 적용한다.
+        & (Join-Path $PSScriptRoot 'Build-Runtime.ps1') -Ensure -Cpu:$Cpu
+        Invoke-Docker -DockerArgs @('compose','build','mlflow','viz','editor',$job)
+    } else { Write-Host '[4/6] Build skipped; using existing application images.' }
+    Write-Host '[5/6] Checking Python and training device...'
     # 이미지가 생성됐다는 메시지와 Python/GPU가 실제 동작한다는 사실을 구별한다.
     $probe = if ($Cpu) {
         "import sys,torch,mlflow; assert sys.version_info[:2]==(3,13); assert torch.version.cuda is None; print('Python',sys.version.split()[0],'MLflow',mlflow.__version__,'CPU',torch.__version__)"
@@ -182,10 +218,12 @@ try {
         "import sys,torch,mlflow; assert sys.version_info[:2]==(3,13); assert torch.cuda.is_available(), 'GPU unavailable'; x=torch.ones(2,device='cuda'); print('Python',sys.version.split()[0],'MLflow',mlflow.__version__,torch.cuda.get_device_name(0),(x+x).cpu().tolist())"
     }
     Invoke-Docker -DockerArgs @('compose','run','--rm','--no-deps',$job,'python','-c',$probe)
+    Write-Host '[6/6] Starting MLflow, Viz and editor...'
     Start-ComposeServices -Services @('mlflow','viz','editor') -WaitTimeout 180
     if ($Workbench) {
         # 웹은 예약만 쓰고 실제 학습은 GPU/CPU 실행기가 담당한다.
         $worker = if ($Cpu) { 'worker-cpu' } else { 'worker' }
+        Write-Host 'Starting training worker...'
         Start-ComposeServices -Services @($worker) -WaitTimeout 180
         Show-ServiceUrl -Service 'editor' -Port '4141' -Path '/editor/workbench'
         if ($OpenBrowser) {

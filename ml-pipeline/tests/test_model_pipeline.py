@@ -61,7 +61,7 @@ def fixture_qa():
             text = f"{topic} 문의 sample{split}{number}"
             label = topic if number % 4 else topics[(number + 1) % 3]
             rows.append({
-                "consult_id": f"{split}|식품|{number}", "split": split,
+                "qa_id": f"{split}|식품|{number}|1", "consult_id": f"{split}|식품|{number}", "split": split,
                 "category": "식품", "seq": 1.0, "intent": label,
                 "intent_clean": label, "sentiment": "중립", "text": text,
                 "reply": f"{topic} 답장", "reply_tmpl": f"{topic} 답장",
@@ -143,7 +143,7 @@ class TestModelPipeline(unittest.TestCase):
         vectors, cache_vectors = np.array([[1, 0]], np.float32), np.eye(2, dtype=np.float32)
         original = make_candidates(queries, vectors, cache, cache_vectors, config)
         changed = make_candidates(queries.assign(intent="반품"), vectors, cache, cache_vectors, config)
-        self.assertEqual(len(FEATURES), 33)
+        self.assertEqual(len(FEATURES), 11)
         pd.testing.assert_frame_equal(original[FEATURES], changed[FEATURES])
         self.assertEqual(original.loc[0, "y"], 1)
         self.assertEqual(changed.loc[0, "y"], 0)
@@ -156,7 +156,7 @@ class TestModelPipeline(unittest.TestCase):
         thresholds, _ = select_cache_threshold(val, cache, config)
         self.assertIsNone(thresholds["methods"]["lightgbm"]["threshold"])
         test = val.assign(category="식품")
-        metrics, _, _ = evaluate_cache_verifier(test, cache, thresholds, {"feature_count": 33})
+        metrics, _, _ = evaluate_cache_verifier(test, cache, thresholds, {"feature_count": 11})
         self.assertEqual(metrics["lightgbm"]["hits"], 0)
         json.dumps(metrics, allow_nan=False)
 
@@ -213,11 +213,18 @@ class TestModelPipeline(unittest.TestCase):
                 self.assertEqual(metrics["evaluation_split"], "test")
                 self.assertGreater(metrics["rows"], 0)
                 self.assertTrue((target / "data/08_reporting/test_comparison.csv").is_file())
+                # 백엔드 시뮬레이션도 같은 모델 점수에서 만든 실제 산출물이어야 한다.
+                backend = target / 'data/08_reporting/backend'
+                curve = pd.read_csv(backend / 'validation_threshold_curve_all.csv')
+                self.assertEqual(list(curve), ['threshold', 'hit_rate', 'accuracy', 'correct_per_100', 'wrong_per_100', 'llm_per_100'])
+                provenance = json.loads((backend / 'simulation_metadata.json').read_text())
+                self.assertEqual(provenance['evaluation_split'], 'val')
+                self.assertEqual(provenance['selected_threshold'], thresholds['methods']['lightgbm']['threshold'])
                 reports = target / "data/08_reporting/research"
                 models = pd.read_csv(reports / "model_compare.csv")
                 self.assertEqual(set(models["model"]), {"similarity", "logistic", "random_forest", "xgboost", "catboost", "lightgbm_base", "lightgbm_tuned", "voting_lr_lgb", "voting_lr_rf_lgb", "cascade_lr_lgb", "cascade_rf_lgb"})
                 self.assertEqual(len(pd.read_csv(reports / "model_compare_ablation.csv")), 5)
-                self.assertEqual(len(pd.read_csv(reports / "feature_importance.csv")), 33)
+                self.assertEqual(len(pd.read_csv(reports / "feature_importance.csv")), 11)
                 self.assertTrue((reports / "report/결과정리.md").is_file())
                 review = pd.read_csv(reports / "report/review_random_accepted.csv", keep_default_na=False)
                 self.assertTrue(review["judgment"].eq("").all())

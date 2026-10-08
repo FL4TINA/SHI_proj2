@@ -128,7 +128,7 @@ class ParquetBatchDataset(AbstractDataset):
         self._filepath = Path(filepath)
         self._batch_size = batch_size
         fields = [
-            ("consult_id", pa.string()), ("split", pa.string()),
+            ("consult_id", pa.string()), ("qa_id", pa.string()), ("split", pa.string()),
             ("category", pa.string()), ("seq", pa.float64()),
             ("intent", pa.string()), ("sentiment", pa.string()),
             ("text", pa.string()), ("reply", pa.string()),

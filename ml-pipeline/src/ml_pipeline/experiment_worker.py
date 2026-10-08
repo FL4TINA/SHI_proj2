@@ -14,7 +14,7 @@ import sys
 import time
 import uuid
 
-from ml_pipeline.web.editor import atomic_json, clock
+from ml_pipeline.web.editor import atomic_json, atomic_text, clock
 from ml_pipeline.web.workbench import Workbench, age_seconds, read_json, valid_id
 
 logger = logging.getLogger(__name__)
@@ -51,6 +51,13 @@ def run_job(project, identifier):
     previous_directory = Path.cwd()
     os.chdir(bench.project)
     try:
+        if state["mode"] == "full":
+            import yaml
+            from ml_pipeline.web.embedding_models import prepare_assets
+            config_path = folder / "conf/base/parameters.yml"
+            parameters = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+            parameters["embedding"] = prepare_assets(parameters["embedding"])
+            atomic_text(config_path, yaml.safe_dump(parameters, allow_unicode=True))
         bootstrap_project(bench.project)
         with environment({"ML_PIPELINE_WEB_JOB_ID": identifier, "ML_PIPELINE_RUN_NAME": state["name"], "KEDRO_DISABLE_TELEMETRY": "1"}):
             with KedroSession.create(project_path=bench.project, conf_source=str(folder / "conf")) as session:
@@ -86,14 +93,14 @@ class ExperimentWorker:
         """학습이 길어도 웹이 실행기 생존을 알 수 있게 짧은 JSON 신호를 갱신한다."""
         atomic_json(self.heartbeat_path, {"id": self.identifier, "device": self.device, "ready": self.ready,
                                          "updated": clock(), "job": self.active, "host": socket.gethostname(),
-                                         "capabilities": ["fast_training", "architecture_comparison", "seven_model_comparison", "full"]})
+                                         "capabilities": ["fast_training", "architecture_comparison", "seven_model_comparison", "model_specific_settings", "model_selection", "composite_candidates", "qa_20261008", "embedding_sources", "full"]})
 
     def claim(self):
         """같은 자료 드라이브를 보는 실행기가 겹쳐도 O_EXCL 잠금으로 실험 하나만 가져간다."""
         self.recover()
         for path in sorted(self.bench.jobs.glob("*/job.json"), key=lambda item: item.stat().st_mtime):
             state = read_json(path)
-            if state.get("status") not in ("queued", "queued_compare", "queued_models") or state.get("device") != self.device:
+            if state.get("status") not in ("queued", "queued_compare", "queued_models", "queued_model_settings", "queued_model_selection", "queued_composite_candidates", "queued_qa20261008", "queued_embedding_source") or state.get("device") != self.device:
                 continue
             folder = path.parent
             if (folder / "cancel.requested").exists():
@@ -118,7 +125,7 @@ class ExperimentWorker:
             # 다른 장치의 작업 복구는 그 장치 실행기가 담당한다. CPU 검증과 GPU 학습이 섞이지 않는다.
             if state and state.get("device") != self.device:
                 continue
-            if state and state["status"] in ("queued", "queued_compare", "queued_models", "running"):
+            if state and state["status"] in ("queued", "queued_compare", "queued_models", "queued_model_settings", "queued_model_selection", "queued_composite_candidates", "queued_qa20261008", "queued_embedding_source", "running"):
                 state.update(status="failed", finished=clock(), error="학습 실행기가 종료되었습니다. 저장된 설정을 확인하고 다시 실행하세요.")
                 atomic_json(path.parent / "job.json", state)
                 self.end_tracking(path.parent, "FAILED")
@@ -161,7 +168,7 @@ class ExperimentWorker:
             if self.stopping or (folder / "cancel.requested").exists():
                 state.update(status="cancelled", finished=clock())
                 self.end_tracking(folder, "KILLED")
-            elif code != 0 or state["status"] in ("queued", "queued_compare", "queued_models", "running"):
+            elif code != 0 or state["status"] in ("queued", "queued_compare", "queued_models", "queued_model_settings", "queued_model_selection", "queued_composite_candidates", "queued_qa20261008", "queued_embedding_source", "running"):
                 state.update(status="failed", finished=clock(), error=state.get("error", "학습 프로세스가 종료되었습니다. 실행 로그를 확인하세요."))
                 self.end_tracking(folder, "FAILED")
             atomic_json(folder / "job.json", state)

@@ -8,9 +8,9 @@ import zipfile
 
 ENTITIES = ["가격", "수량", "크기", "장소", "조직", "사람", "시간", "날짜", "상품명"]
 # 원천 CSV가 갖춰야 할 내부 필수 이름이다. 실제 CSV 이름이 다르면 column_map으로 연결한다.
-RAW_COLUMNS = ["발화자", "상담내순번", "카테고리", "상담번호", "발화문", "인텐트", "감성", *ENTITIES]
+RAW_COLUMNS = ["QA번호", "QA여부", "발화자", "상담내순번", "카테고리", "상담번호", "발화문", "인텐트", "감성", *ENTITIES]
 # 기본 전처리 결과 이름이다. rename으로 표시 이름을 바꿔도 모델은 다시 연결해 읽는다.
-OUTPUT_COLUMNS = ["consult_id", "split", "category", "seq", "intent", "sentiment", "text", "reply",
+OUTPUT_COLUMNS = ["consult_id", "qa_id", "split", "category", "seq", "intent", "sentiment", "text", "reply",
                   *[f"ent_{name}" for name in ENTITIES], "reply_tmpl", "reply_has_fact", "norm", "intent_clean"]
 # 새 컬럼 만들기의 허용 연산: 복사·글자 수·고정값·소문자·앞뒤 공백 제거.
 OPERATIONS = {"copy", "length", "constant", "lowercase", "strip"}

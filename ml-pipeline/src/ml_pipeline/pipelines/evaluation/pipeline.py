@@ -3,7 +3,7 @@
 from kedro.pipeline import Pipeline
 from ml_pipeline.visualization import role_node as Node
 
-from .nodes import evaluate_cache_verifier, select_cache_threshold
+from .nodes import evaluate_cache_verifier, select_cache_threshold, build_backend_simulation
 
 
 def create_pipeline(**kwargs):
@@ -26,4 +26,8 @@ def create_pipeline(**kwargs):
         # 테스트 결과를 보고 통과선을 다시 고르는 단계가 아니다.
         Node(evaluate_cache_verifier, ["test_scored", "cache_entries", "thresholds", "verifier_metadata"],
              ["test_metrics", "test_comparison", "test_category_rates"], name="evaluate_cache_verifier"),
+        # 백엔드 시뮬레이션에 전달할 실제 validation 곡선. 모델 기준은 바꾸지 않는다.
+        # 고객 원문 대신 숫자와 학습 근거만 data/08_reporting/backend/에 저장한다.
+        Node(build_backend_simulation, ['val_scored', 'thresholds', 'verifier_metadata'],
+             'backend_simulation', name='build_backend_simulation'),
     ])

@@ -49,5 +49,6 @@ jobs:
       - name: Build Python 3.13 web and CPU training images
         working-directory: ${{ env.ML_PROJECT_DIR }}
         run: |
+          python scripts/build-runtime.py --ensure --cpu
           docker compose build viz mlflow ml-pipeline-cpu
           docker compose run --rm --no-deps ml-pipeline-cpu python -c "import sys,torch,mlflow; assert sys.version_info[:2]==(3,13); assert torch.version.cuda is None; print(sys.version,torch.__version__,mlflow.__version__)"

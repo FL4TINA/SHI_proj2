@@ -17,9 +17,9 @@ from kedro.framework.hooks import hook_impl
 
 logger = logging.getLogger(__name__)
 # 고객 개별 문의 표/임베딩은 기본 실험 보고서에서 제외한다. 집계와 모델 구성품을 기록한다.
-REPORT_IDS = {"eda_summary", "eda_report", "experiment_report", "sample_manifest", "verifier_metadata", "thresholds", "test_metrics",
+REPORT_IDS = {"preprocessing_quality", "eda_summary", "eda_report", "experiment_report", "sample_manifest", "verifier_metadata", "thresholds", "test_metrics",
               "test_comparison", "test_category_rates", "val_curves", "dbscan_parameters", "dbscan_grid", "comparison_selection",
-              "comparison_tuning", "comparison_val_curves", "model_comparison", "model_ablation", "model_importance"}
+              "comparison_tuning", "comparison_val_curves", "model_comparison", "model_ablation", "model_importance", "backend_simulation"}
 MODEL_INPUT_IDS = ("verifier_model", "cache_entries", "cache_vectors", "verifier_metadata", "thresholds", "test_metrics")
 
 

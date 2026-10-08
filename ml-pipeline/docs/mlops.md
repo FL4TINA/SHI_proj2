@@ -66,7 +66,7 @@ Viz는 8080, 편집기/EDA는 `http://localhost:8081/editor/eda`입니다.
 powershell -NoProfile -ExecutionPolicy Bypass -File ".\scripts\Deploy-MLOps.ps1" -ImportExisting -Preview
 ```
 
-`http://localhost:8000/docs`에서 `/suggest`를 열고 아래 입력을 실행합니다.
+`http://localhost:8082/docs`에서 `/suggest`를 열고 아래 입력을 실행합니다.
 
 ```json
 {"queries": [{"text": "배송은 언제 되나요?", "category": "식품"}]}

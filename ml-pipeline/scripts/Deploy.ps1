@@ -41,6 +41,7 @@ try {
     $job = if ($Cpu) { 'ml-pipeline-cpu' } else { 'ml-pipeline' }
     # 선택한 학습 이미지에서 작은 PyTorch 연산으로 장치 사용 가능 여부를 확인한다.
     if ($WithTraining) { $services += @('mlflow',$job) }
+    & (Join-Path $PSScriptRoot 'Build-Runtime.ps1') -Ensure -Cpu:$Cpu -WebOnly:(!$WithTraining)
     Invoke-Docker -Arguments (@('compose','build') + $services)
     # 선택한 학습 이미지에서 작은 PyTorch 연산으로 장치 사용 가능 여부를 확인한다.
     if ($WithTraining) {

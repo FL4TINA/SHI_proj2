@@ -33,13 +33,15 @@ def record_cache_provenance(cache, vectors, embedding_config):
     from datetime import datetime, timezone
     from ml_pipeline.mlops.handoff import cache_fingerprint
     from semcache_core.encoder import encoder_spec, execution_device
+    from semcache_core.model_assets import prepare_local_config
+    embedding_config = prepare_local_config(embedding_config)
     device, dtype = execution_device(embedding_config)
     return {"created_at": datetime.now(timezone.utc).isoformat(),
             "embedding_model": embedding_config["model_name"], "embedding_revision": embedding_config.get("revision"),
             "encoder": encoder_spec(embedding_config), "embedding_execution": {"device": device, "dtype": dtype},
             "max_seq_length": int(embedding_config["max_seq_length"]), "cache_fingerprint": cache_fingerprint(cache, vectors)}
 MODEL_COLUMNS = [
-    "consult_id", "split", "category", "seq", "intent", "intent_clean",
+    "consult_id", "qa_id", "split", "category", "seq", "intent", "intent_clean",
     "text", "reply", "reply_tmpl", "reply_has_fact", "norm",
 ]
 
@@ -57,21 +59,16 @@ def consultation_bucket(value, modulus):
     return int(hashlib.md5(value.encode()).hexdigest(), 16) % modulus
 
 
-def _retain_sample(previous, frame, limit, rng):
-    """[보조 함수] 큰 자료를 읽으면서 정해진 수만큼 무작위 표본을 유지한다.
-    
-    입력: 지금까지 남긴 표본(previous), 새 묶음(frame), 최대 행 수(limit), 난수 도구(rng).
-    처리: 새 행마다 무작위 번호 _priority를 붙이고 기존 표본과 합친다.
-          너무 많아지면 번호가 작은 limit개만 남긴다.
-    출력: 갱신된 표본. 새 묶음이 비었으면 기존 표본을 그대로 돌려준다.
-    
-    예: 최대 3행이면 다음 묶음을 읽어도 저장해 두는 표본은 3행을 넘지 않는다.
-    번호는 중요도 점수가 아니라 무작위 선택용이다. 같은 seed면 선택을 재현할 수 있다."""
+def _retain_sample(previous, frame, limit, rng=None):
+    """qa_id의 MD5가 작은 limit개를 유지한다. 순서·배치 크기·seed가 바뀌어도 같은 행을 뽑는다.
+    새 행이 추가되어도 기존 행의 우선순위는 그대로다. 해시 동점은 qa_id로 정렬한다.
+    """
     if frame.empty:
         return previous
+    if "qa_id" not in frame or frame.qa_id.isna().any() or frame.qa_id.eq("").any():
+        raise ValueError("최신 QA번호 기반 qa_id가 필요합니다. 전처리를 다시 실행하세요.")
     frame = frame.copy()
-    # 모든 행에 공평한 무작위 선택 번호를 주어, 앞 파일의 행만 뽑히는 일을 피한다.
-    frame["_priority"] = rng.random(len(frame))
+    frame["_priority"] = frame.qa_id.map(lambda value: hashlib.md5(value.encode()).hexdigest())
     combined = frame if previous is None else pd.concat([previous, frame], ignore_index=True)
     if len(combined) > limit:
         indices = np.argpartition(combined["_priority"].to_numpy(), limit - 1)[:limit]
@@ -83,13 +80,13 @@ def _finish_sample(frame):
     """[보조 함수] 표본 추출용 임시 컬럼을 지우고 사용하기 좋은 표로 정리한다.
     
     입력: _priority 컬럼이 있는 표본.
-    처리: 표본이 비었는지 확인하고 무작위 번호 순서로 정렬한 뒤 _priority를 제거한다.
+    처리: 표본이 비었는지 확인하고 해시 번호 순서로 정렬한 뒤 _priority를 제거한다.
     출력: 행 번호가 0부터 다시 붙은 표본 표.
     
     표본이 없으면 조용히 진행하지 않고, 원천 자료나 표본 크기를 확인하라는 오류를 낸다."""
     if frame is None or frame.empty:
         raise ValueError("학습 표본이 없습니다. n_build를 줄이거나 학습 데이터 구성을 확인하세요.")
-    return frame.sort_values("_priority").drop(columns="_priority").reset_index(drop=True)
+    return frame.sort_values(["_priority", "qa_id"]).drop(columns="_priority").reset_index(drop=True)
 
 
 def select_model_data(source, config, preprocessing_config=None):
@@ -98,9 +95,9 @@ def select_model_data(source, config, preprocessing_config=None):
     입력: 전처리 결과(source), 표본 수·seed 등의 config, 컬럼 이름 변경 설정.
     처리:
         1. 이름을 바꾼 컬럼도 모델이 아는 기본 이름으로 읽는다.
-        2. 원천 학습 자료 T에서 캐시를 만들 n_build개의 행을 무작위로 고른다.
+        2. 원천 학습 자료 T에서 캐시를 만들 n_build개의 행을 qa_id MD5 순서로 고른다.
         3. T에서 캐시 구성에 쓴 문의 문장을 제외하고, 기본적으로 같은 상담도 제외한다.
-           그 안에서 판단 모델을 학습할 n_train개의 행을 무작위로 고른다.
+           그 안에서 판단 모델을 학습할 n_train개의 행을 qa_id MD5 순서로 고른다.
         4. 원천 검증 자료 V는 상담번호 해시로 val과 test에 나눈다.
         5. 모델이 쓸 intent에는 정리된 intent_clean을 연결하고 원래 값은 intent_raw에 남긴다.
     출력 순서:
@@ -143,8 +140,8 @@ def select_model_data(source, config, preprocessing_config=None):
     val, test = pd.concat(validations, ignore_index=True), pd.concat(tests, ignore_index=True)
     limit = config.get("max_eval_rows")
     if limit is not None:
-        val = val.sample(n=min(int(limit), len(val)), random_state=config["seed"]).reset_index(drop=True)
-        test = test.sample(n=min(int(limit), len(test)), random_state=config["seed"]).reset_index(drop=True)
+        val = _finish_sample(_retain_sample(None, val, min(int(limit), len(val))))
+        test = _finish_sample(_retain_sample(None, test, min(int(limit), len(test))))
     if val.empty or test.empty:
         raise ValueError("상담 해시 분할 후 val 또는 test가 비었습니다. V 상담 수를 늘리세요.")
     frames = [build, train, val, test]
@@ -156,7 +153,7 @@ def select_model_data(source, config, preprocessing_config=None):
     if config.get("exclude_build_consults", True):
         assert set(build["consult_id"]).isdisjoint(train["consult_id"])
     summary = {
-        "seed": int(config["seed"]), "label": "intent_clean",
+        "seed": int(config["seed"]), "label": "intent_clean", "sampling": "qa_id md5 ascending", "preprocessing_rule": "qa-2026-10-08",
         "exclude_build_consults": bool(config.get("exclude_build_consults", True)),
         "max_eval_rows": limit,
         **{name: {"rows": len(frame), "consultations": int(frame["consult_id"].nunique())}
@@ -318,28 +315,33 @@ def correct_cache_templates(cache, fixes):
     입력: 대표 답변 캐시(cache)와 군집·추천 번호·원문·수정을 적은 교정표(fixes).
     처리:
         1. reply1과 reply2의 기존 값을 각각 *_raw 컬럼에 남긴다.
-        2. 군집 번호·추천 번호가 맞고 원문도 현재 문구와 같을 때만 수동 수정을 적용한다.
+        2. 군집 번호가 바뀌어도 원문이 현재 문구와 같을 때만 수동 수정을 적용한다.
         3. 해당 수동 수정이 없으면 template_rules.clean의 맞춤법·띄어쓰기 규칙을 적용한다.
         4. 바뀐 문구의 원문과 수정문을 변경 기록에 넣는다.
     출력: 다듬은 캐시(cache_entries)와 변경 기록 표(template_changes).
     
     예: '되요'를 '돼요'로 바꾸거나, 교정표에 적은 정확한 문구를 적용한다.
-    같은 번호라도 원문이 달라졌으면 오래된 수동 수정을 다른 문구에 잘못 적용하지 않는다.
+    원문이 다르면 수동 교정을 적용하지 않는다. <삭제>는 해당 추천 문구를 비운다.
     문장을 다듬는 작업이며, 가격·배송일 같은 사실이 맞는지 판단하는 작업은 별도다."""
     cache = cache.copy()
-    manual = {
-        (int(cluster), int(number)): (original, corrected)
-        for cluster, number, original, corrected in zip(fixes["군집"], fixes["추천"], fixes["원문"], fixes["수정"])
-    }
+    # 군집 번호는 재군집화 때 바뀐다. 교정은 동일한 원문에 연결한다.
+    manual = {}
+    for original, corrected in zip(fixes["원문"], fixes["수정"]):
+        if not isinstance(original, str) or not isinstance(corrected, str) or not original.strip():
+            continue
+        key = original.strip()
+        if key in manual and manual[key] != corrected:
+            raise ValueError(f"같은 원문에 서로 다른 교정이 있습니다: {key[:60]}")
+        manual[key] = corrected
     changes = []
     for number in (1, 2):
         column = f"reply{number}"
         cache[f"{column}_raw"] = cache[column]
         corrected = []
         for cluster, text in zip(cache["cluster"], cache[column]):
-            override = manual.get((int(cluster), number))
-            # 군집·추천 번호와 원문까지 맞을 때만 사람이 적은 교정문을 적용한다.
-            value = override[1] if text and override and override[0] == text.strip() else clean(text)
+            override = manual.get(text.strip()) if text else None
+            # 정확히 같은 원문에만 교정하며 <삭제>는 추천에서 제외한다.
+            value = ("" if override.strip() == "<삭제>" else override) if override is not None else clean(text)
             corrected.append(value)
             if value != text:
                 changes.append({"cluster": int(cluster), "reply_number": number, "original": text, "corrected": value})

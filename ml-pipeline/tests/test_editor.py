@@ -35,7 +35,7 @@ def fixture_project(target):
     rows = []
     for index, speaker, text in [(1, "c", "배송비 얼마예요?"), (2, "s", "3000원입니다.")]:
         row = {name: "" for name in RAW_COLUMNS}
-        row.update({"발화자": speaker, "상담내순번": str(index), "카테고리": "배송", "상담번호": "001",
+        row.update({"QA번호": "1", "QA여부": "q" if speaker == "c" else "a", "발화자": speaker, "상담내순번": str(index), "카테고리": "배송", "상담번호": "001",
                     "발화문": text, "인텐트": "배송_지역_요청", "감성": "중립", "가격": "3000원" if speaker == "s" else ""})
         rows.append(row)
     pd.DataFrame(rows).rename(columns={"발화문": "문의내용"}).to_csv(target / "data/01_raw/shop/train.csv", index=False, sep=";", encoding="utf-8-sig")
@@ -68,7 +68,7 @@ class TestEditor(unittest.TestCase):
             self.assertNotIn("text", preview["after"]["columns"])
             config.update(raw_shop_dir=str(project / "data/01_raw/shop"), scratch_dir=str(project / "scratch"), batch_size=1)
             manifest = load_shop_csvs(config["raw_shop_dir"], config)
-            mapping = json.loads((project / "data/01_raw/intent_merge.json").read_text())
+            mapping = json.loads((project / "data/01_raw/intent_merge_20261008.json").read_text())
             clean = list(clean_intent_batches(stream_shop_qa(manifest, config), mapping, config))
             path = project / "edited.parquet"
             dataset = ParquetBatchDataset(str(path), batch_size=1, clean=True)

@@ -15,6 +15,9 @@ model_data:
 embedding:
   # 사용할 Hugging Face 임베딩 모델 이름.
   model_name: BAAI/bge-m3
+  # 없으면 자동 다운로드하지 않는다. 작업실에서 로컬 폴더 또는 다운로드를 선택한다.
+  source_mode: cache_only
+  local_model_dir: null
   # Hugging Face 모델의 커밋을 고정한다. main이 바뀌어도 다음 학습에서 같은 가중치를 받는다.
   # 기존 캐시에 있는 bge-m3 스냅샷이다. 설정 해시가 바뀌어 최초 재학습 시 벡터를 다시 계산할 수 있다.
   revision: 5617a9f61b028005a4858fdac845db406aefb181

@@ -37,6 +37,9 @@ def templatize(text: str, entities: dict, options=None) -> str:
     ]
     for name, value in sorted(values, key=lambda item: -len(item[1])):
         text = text.replace(value, "{" + name + "}")
+    # AI-Hub 비식별화 표식도 빈칸으로 만든다. food처럼 oo가 들어간 영어 단어는 유지한다.
+    text = re.sub(r"#(이름|주소|전화번호)#", r"{\1}", text)
+    text = re.sub(r"(?<![A-Za-z])o{2,}(?![A-Za-z])|\*{3,}", "{조직}", text, flags=re.IGNORECASE)
     return NUM_RE.sub("{숫자}", text)
 
 
@@ -47,3 +50,10 @@ def clean_intents(qa, intent_merge: dict, options=None):
     result = qa.loc[qa["intent"].notna() & qa["text"].ne("")].copy()
     result["intent_clean"] = result["intent"].replace(intent_merge)
     return result.reset_index(drop=True)
+
+
+def too_short(text):
+    """서비스 전용: 공백·문장부호를 제외한 글자가 2개 이하이면 추천을 막는다.
+    학습 행·val/test 점수는 삭제하거나 변경하지 않는다. 네, 뭐죠? 같은 입력의 오추천 방지다.
+    """
+    return len(re.sub(r"[\W_]+", "", text, flags=re.UNICODE)) <= 2

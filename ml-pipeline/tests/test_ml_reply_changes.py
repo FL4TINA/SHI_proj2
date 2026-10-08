@@ -112,7 +112,7 @@ class TestMLReplyCore(unittest.TestCase):
 
     def test_encoder_conditions_invalidate_sharing_and_failed_pooling_keeps_previous_object(self):
         """접두사가 바뀌면 다른 객체다. 실제 pooling이 다르면 실패하며 이전 객체는 유지된다."""
-        config = {"model_name": "fixture", "revision": "a"*40, "device": "cpu", "max_seq_length": 32}
+        config = {"source_mode": "download", "model_name": "fixture", "revision": "a"*40, "device": "cpu", "max_seq_length": 32}
         with patch.object(embedding, "_encoder", None), patch.object(embedding, "_encoder_settings", None), \
              patch("sentence_transformers.SentenceTransformer", side_effect=lambda *a, **kw: TestEncoder()) as factory:
             first = embedding._get_encoder(config)

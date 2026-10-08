@@ -12,6 +12,7 @@ import threading
 import numpy as np
 import pandas as pd
 from .encoder import encode, encoder_spec, execution_device, verify_pooling
+from .model_assets import prepare_local_config, resolve_source
 
 logger = logging.getLogger(__name__)
 _encoder = None
@@ -35,18 +36,20 @@ def _load_encoder(config):
     import torch
     from sentence_transformers import SentenceTransformer
 
+    config = prepare_local_config(config)
+    source, offline = resolve_source(config)
     device, dtype = execution_device(config)
     spec = encoder_spec(config)
     settings = (json.dumps(spec, sort_keys=True), device, dtype)
     if _encoder is None or _encoder_settings != settings:
         torch.set_num_threads(config.get("cpu_threads", 2))
-        kwargs = {"device": device}
-        if config.get("revision"):
+        kwargs = {"device": device, "local_files_only": offline, "trust_remote_code": False}
+        if config.get("revision") and not offline:
             kwargs["revision"] = config["revision"]
         if config.get("model_cache_dir"):
             kwargs["cache_folder"] = config["model_cache_dir"]
         logger.info("임베딩 모델 %s 로딩 (%s)", config["model_name"], device)
-        prepared = SentenceTransformer(config["model_name"], **kwargs)
+        prepared = SentenceTransformer(source, **kwargs)
         if device == "cuda":
             prepared.half()
         prepared.max_seq_length = config["max_seq_length"]
@@ -79,6 +82,7 @@ def encode_texts(texts, config):
     출력: .npy 파일에 연결된 읽기 전용 메모리 맵. 큰 배열을 전부 RAM에 복사하지 않는다.
     예: 배송·환불·배송의 입력은 두 문장만 계산하지만 출력은 원래대로 3행이다.
     임시 파일에 계산을 끝낸 뒤 최종 파일로 교체하여 중간 결과를 재사용하지 않게 한다."""
+    config = prepare_local_config(config)
     texts = pd.Series(texts, dtype=str).reset_index(drop=True)
     if texts.empty:
         raise ValueError("임베딩할 문장이 없습니다.")

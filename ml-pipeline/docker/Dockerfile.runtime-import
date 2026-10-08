@@ -1,0 +1,12 @@
+# 기존 이미지의 Python·패키지 목록·PyTorch 종류를 검사한 뒤 설치 환경으로 재사용한다.
+# 이 파일 자체는 패키지를 설치하거나 데이터를 복사하지 않는다.
+ARG EXISTING_IMAGE
+FROM ${EXISTING_IMAGE}
+ARG RUNTIME_KIND
+ARG RUNTIME_LOCK
+ARG RUNTIME_RECIPE
+ARG TORCH_VERSION=""
+ARG TORCH_INDEX_URL=""
+ARG CUDA_REQUIRED=""
+LABEL io.shi.runtime.kind=$RUNTIME_KIND io.shi.runtime.lock=$RUNTIME_LOCK io.shi.runtime.recipe=$RUNTIME_RECIPE \
+    io.shi.runtime.torch=$TORCH_VERSION io.shi.runtime.index=$TORCH_INDEX_URL io.shi.runtime.cuda=$CUDA_REQUIRED

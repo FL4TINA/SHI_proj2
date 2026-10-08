@@ -1,6 +1,6 @@
 """03 재사용 판단 학습: 비슷한 캐시를 찾아도 정말 의도가 맞는지 한 번 더 판단한다.
 
-흐름: 문의를 숫자로 바꾸기 → 가까운 캐시 후보 찾기 → 비교 특징 33개 만들기
+흐름: 문의를 숫자로 바꾸기 → 가까운 캐시 후보 찾기 → 비교 특징 11개 만들기
       → LightGBM 학습 → 검증·테스트 후보에 점수 붙이기.
 특징(feature)은 '얼마나 비슷한가', '문장 길이가 얼마나 다른가' 같은 판단 재료다.
 라벨(label)은 학습 때 알려 주는 정답이며, 여기서는 문의와 캐시의 의도가 같은지다.
@@ -36,12 +36,11 @@ def make_candidates(queries, vectors, cache, cache_vectors, config):
         1. 대표 문의 1등·2등 유사도를 계산하고 1등 캐시를 문의에 붙인다.
         2. candidate_similarity가 null이면 모든 문의를 후보로 둔다. 숫자면 그 유사도 이상만 후보로 둔다.
         3. 문의 의도와 캐시의 대표 의도가 같으면 y=1, 다르면 y=0으로 정답표를 만든다.
-        4. keep=True인 문의에 대해 features가 정한 비교 특징 33개를 계산한다.
+        4. keep=True인 문의에 대해 features가 정한 비교 특징 11개를 계산한다.
     출력: 원래 문의 행을 유지하면서 캐시 위치·답변·특징·keep·y가 붙은 표.
     
     특징에는 유사도, 1등·2등 점수 차이, 군집 순도, 문장 길이, 겹치는 표현 등이 있다.
     문장 길이 비교의 상대는 캐시의 대표 문의(rep_text)이며 가게 답변이 아니다.
-    숫자 관련 특징은 두 문의에 숫자가 있는지 비교하며, 숫자의 실제 값이 같은지는 확인하지 않는다.
     y는 학습·평가 정답으로 따로 쓰고 FEATURES에는 넣지 않는다. 정답을 입력으로 주면 안 된다.
     keep=False 행도 남겨야 나중에 전체 문의 중 얼마나 채택했는지 계산할 수 있다.
     이 정답은 의도 이름표의 일치 여부로, 답변 문구 자체가 정확하다는 사람의 평가는 아니다."""
@@ -60,7 +59,7 @@ def make_candidates(queries, vectors, cache, cache_vectors, config):
     for name in FEATURES:
         result[name] = np.nan
     result["sim"], result["sim_gap"] = first, first - second
-    # 3. 충분히 비슷한 후보에 대해서만 비용이 드는 33개 특징을 완성한다.
+    # 3. 충분히 비슷한 후보에 대해서만 비용이 드는 11개 특징을 완성한다.
     selected = np.flatnonzero(result["keep"].to_numpy())
     for start in range(0, len(selected), config["lookup_batch_size"]):
         rows = selected[start:start + config["lookup_batch_size"]]
@@ -73,7 +72,7 @@ def make_candidates(queries, vectors, cache, cache_vectors, config):
 
 
 def prepare_verifier_candidates(train, val, test, cache, cache_vectors, embedding_config, verifier_config):
-    """[노드 09] 학습·검증·테스트 문의에 캐시 후보와 33개 특징을 각각 붙인다.
+    """[노드 09] 학습·검증·테스트 문의에 캐시 후보와 11개 특징을 각각 붙인다.
     
     입력:
         train/val/test: 역할별 문의 표 3개.
@@ -103,7 +102,7 @@ def train_cache_verifier(candidates, config, embedding_config, cache=None, cache
     처리:
         1. keep=True인 후보만 모으고 y=0과 y=1이 둘 다 있는지 확인한다.
         2. T 상담을 해시로 약 90% 학습, 약 10% 학습 중 점검용으로 나눈다.
-        3. 33개 FEATURES를 입력, y를 정답으로 주어 LightGBM을 학습한다.
+        3. 11개 FEATURES를 입력, y를 정답으로 주어 LightGBM을 학습한다.
         4. 점검 성능이 설정한 횟수 동안 나아지지 않으면 조기 종료한다.
         5. 사용한 특징, 행 수, 실제 학습 반복 수와 BGE 설정을 기록한다.
     출력: 학습된 모델(verifier_model)과 학습 내역(verifier_metadata).
@@ -113,6 +112,8 @@ def train_cache_verifier(candidates, config, embedding_config, cache=None, cache
     이 점검용 10%는 T 안에서 고르며, 채택 기준을 고르는 V의 val과는 용도가 다르다.
     여기가 실제 판단 모델을 학습하는 단계다. CPU에서 학습하며 BGE 가중치는 바꾸지 않는다."""
     # 학습하기 전에 캐시 생성 근거를 확인한다. 다른 BGE 설정/행 순서면 먼저 멈춘다.
+    from semcache_core.model_assets import prepare_local_config
+    embedding_config = prepare_local_config(embedding_config)
     from ml_pipeline.mlops.handoff import environment_snapshot, cache_fingerprint
     fingerprint = cache_fingerprint(cache, cache_vectors) if cache is not None and cache_vectors is not None else None
     provenance = cache_provenance or {}
@@ -153,6 +154,8 @@ def train_cache_verifier(candidates, config, embedding_config, cache=None, cache
         "fit_seconds": clf._shi_fit_seconds,
         "model": "LightGBM", "label": "intent_clean", "feature_names": FEATURES,
         "feature_count": len(FEATURES), "training_candidates": len(training),
+        "preprocessing_rule": "qa-2026-10-08", "sampling": "qa_id md5 ascending",
+        "serving_rules": {"too_short_max_characters": 2, "ignore_whitespace_punctuation": True},
         "fit_rows": int((~inner).sum()), "early_stopping_rows": int(inner.sum()),
         "best_iteration": int(clf.best_iteration_), "early_stopping_split": "T consultations, md5 % 10 == 0",
         "candidate_similarity": config["candidate_similarity"],
@@ -182,7 +185,7 @@ def score_cache_candidates(clf, val, test):
     
     입력: 학습된 모델(clf), 검증 후보(val), 최종 평가 후보(test).
     처리:
-        1. 모델이 학습한 특징 이름·순서가 현재 33개 특징과 같은지 확인한다.
+        1. 모델이 학습한 특징 이름·순서가 현재 11개 특징과 같은지 확인한다.
         2. keep=True인 후보에 predict_proba를 적용해 y=1 쪽 점수를 얻는다.
         3. 점수를 p 컬럼에 넣고, 후보가 아닌 행의 p는 0으로 둔다.
     출력 순서: 점수가 붙은 검증 표(val_scored), 테스트 표(test_scored).
@@ -191,7 +194,7 @@ def score_cache_candidates(clf, val, test):
     점수를 붙이는 단계이며, 기준을 정하거나 모델을 다시 학습하는 일은 다음 단계와 구별된다.
     모델 점수 0.92만으로 실제 답변 정확도 92%가 보장되는 것은 아니다."""
     if list(clf.feature_name_) != FEATURES:
-        raise ValueError("저장된 모델의 특징 순서가 현재 33개 특징과 다릅니다.")
+        raise ValueError("저장된 모델의 특징 순서가 현재 11개 특징과 다릅니다.")
     outputs = []
     for candidates in (val, test):
         result = candidates.copy()

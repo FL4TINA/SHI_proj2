@@ -7,34 +7,14 @@ analysis:
   merge_suggestion_rate: 0.1  # T에서만 계산한 병합 제안. 자동 적용 안 함.
   merge_min_rows: 30
 
-# 보고서와 같은 탐색 공간. 연구 모델 저장 경로는 기존 서비스 모델과 다르다.
+# 모델별 학습 조건은 parameters_comparison_<모델>.yml에 있다. 여기서는 결합·분석 공통 조건만 정한다.
 comparison:
+  selected_models: null  # null은 전체 비교. 목록이면 선택한 모델과 필수 부품만 실행.
+  composite_search: null  # null은 옛 고정 구조 유지. 후보군 설정이면 해당 조합들을 생성.
   composites: true  # 두/세 모델 확률 결합과 1차→2차 조건부 계산도 함께 비교.
   run_ablation: true  # 특징 묶음을 빼 보는 실험. 웹 빠른 탐색에서는 생략 가능.
   voting_lgb_weights: [0.25, 0.5, 0.75]  # 결합 비율은 val만 보고 선택.
   cascade_boundaries: [[0.05, 0.8], [0.1, 0.9], [0.2, 0.95]]  # [확실한 거절 미만, 확실한 승인 초과]
-  logistic_c: [0.01, 0.1, 1.0, 10.0]
-  forest_trees: 300
-  forest_min_leaf: [5, 20, 50]
-  forest_max_features: [sqrt, 0.5]
-  # 서로 다른 학습 알고리즘이다. 하이퍼파라미터만 바꾼 LGB를 뜻하지 않는다.
-  xgboost_trials: 4
-  xgboost_space:
-    max_depth: [4, 6]
-    learning_rate: [0.05, 0.1]
-    reg_lambda: [1.0, 5.0]
-  catboost_trials: 4
-  catboost_space:
-    depth: [4, 6]
-    learning_rate: [0.05, 0.1]
-    l2_leaf_reg: [3.0, 5.0]
-  lightgbm_trials: 16  # 전체 조합 중 seed로 재현 가능한 무작위 선택.
-  lightgbm_space:
-    num_leaves: [15, 31, 63, 127]
-    min_child_samples: [20, 50, 100, 200]
-    learning_rate: [0.03, 0.05, 0.1]
-    colsample_bytree: [0.5, 0.8, 1.0]
-    reg_lambda: [0.0, 1.0, 5.0]
 
 # 사람 검토 표본과 비용 계산 가정. 단가를 모르므로 금액은 기본적으로 계산하지 않는다.
 reporting:

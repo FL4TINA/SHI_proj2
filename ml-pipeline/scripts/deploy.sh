@@ -28,6 +28,10 @@ docker compose --profile training --profile cpu config --quiet
 services=(viz)
 if $with_training; then services+=(mlflow "$job"); fi
 # 웹 이미지를 빌드하고, 요청했으면 학습 이미지도 함께 빌드한다.
+runtime_options=(--ensure)
+if [[ "$job" == ml-pipeline-cpu ]]; then runtime_options+=(--cpu); fi
+if ! $with_training; then runtime_options+=(--web-only); fi
+python3 scripts/build-runtime.py "${runtime_options[@]}"
 docker compose build "${services[@]}"
 # 학습 이미지는 실제 학습 대신 작은 PyTorch 연산으로 CPU·GPU 사용 가능 여부를 검사한다.
 if $with_training; then

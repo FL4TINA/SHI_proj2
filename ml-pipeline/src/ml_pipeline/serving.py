@@ -167,6 +167,11 @@ def create_app(service=None):
     app = FastAPI(title='SHI 답변 추천 API', lifespan=lifespan)
     app.state.service = service
 
+    @app.get('/healthz')
+    def alive():
+        """API 프로세스가 살아 있는지 확인한다. 모델·통계 DB 준비는 readyz에서 확인한다."""
+        return {'status': 'alive'}
+
     @app.get('/health')
     def health():
         if service.model is None:

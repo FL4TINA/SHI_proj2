@@ -14,11 +14,14 @@ def initialize(data_dir="data"):
     root = Path(data_dir)
     raw = root / "01_raw"
     (raw / "shop").mkdir(parents=True, exist_ok=True)
+    (raw / "prepared").mkdir(parents=True, exist_ok=True)
+    # 완성된 임베딩 모델 폴더를 넣는 자료함. 문장 벡터 결과 폴더와는 별도다.
+    (root / "06_models/embedding_models").mkdir(parents=True, exist_ok=True)
     created = []
     # intent_merge.json은 기존 의도 → 통합 의도의 대응표다.
     # template_fixes.csv는 군집·추천 번호·원문·수정 컬럼을 가진 수동 교정표다.
     # JSON과 CSV에는 주석을 직접 넣지 않고, 읽는 이 코드에서 파일 규격을 설명한다.
-    for name in ("intent_merge.json", "template_fixes.csv"):
+    for name in ("intent_merge.json", "intent_merge_20261008.json", "template_fixes.csv"):
         target = raw / name
         content = files("ml_pipeline.resources").joinpath(name).read_bytes()
         try:
