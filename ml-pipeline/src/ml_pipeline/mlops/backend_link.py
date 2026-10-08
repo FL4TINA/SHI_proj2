@@ -14,6 +14,14 @@ import urllib.request
 from ml_pipeline.mlops.handoff import validate_bundle, validate_samples
 
 
+class BackendRejected(RuntimeError):
+    """서버가 HTTP 실패를 확실히 응답했다. 성공 여부 미확인 상태와 구별한다."""
+
+
+class BackendOutcomeUnknown(RuntimeError):
+    """요청은 서버에 도착했을 수 있다. 중복 POST/자동 승격을 하지 않고 실제 상태를 확인한다."""
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     """관리자 토큰이 다른 주소로 전달되지 않도록 자동 리다이렉트를 막는다."""
 
@@ -32,11 +40,19 @@ def json_request(url, method="GET", body=None, headers=None, timeout=10):
             payload = response.read(1024 * 1024)
             return json.loads(payload) if payload else {}
     except urllib.error.HTTPError as error:
-        raise RuntimeError(f"백엔드 {method} 실패: HTTP {error.code}") from None
+        raise BackendRejected(f"백엔드 {method} 실패: HTTP {error.code}") from None
     except (urllib.error.URLError, TimeoutError, OSError):
-        raise RuntimeError(f"백엔드 {method} 연결 실패") from None
+        raise BackendOutcomeUnknown(f"백엔드 {method} 결과 미확인: 연결/시간 초과") from None
     except (ValueError, UnicodeDecodeError):
-        raise RuntimeError("백엔드가 JSON 응답을 반환하지 않았습니다.") from None
+        raise BackendOutcomeUnknown("백엔드가 JSON 응답을 반환하지 않았습니다.") from None
+
+
+def backend_state(config, timeout=10):
+    """현재 준비 상태와 실제 활성 버전을 읽는다. POST나 별칭 변경은 하지 않는다."""
+    backend = config["backend"]
+    base = backend["base_url"].rstrip("/")
+    return (json_request(base + backend["ready_path"], timeout=timeout),
+            json_request(base + backend["model_path"], timeout=timeout))
 
 
 def response_field(payload, field):
@@ -103,7 +119,23 @@ def reload_backend(bundle, config, samples=None, expected=None, execute=False, v
     previous = response_field(prior, backend["version_field"])
     headers = {backend["token_header"]: backend.get("token_prefix", "Bearer ") + os.environ[token_env]}
     deadline = time.monotonic() + timeout
-    reloaded = json_request(base + paths["reload_path"], "POST", body=body, headers=headers, timeout=timeout)
+    try:
+        reloaded = json_request(base + paths["reload_path"], "POST", body=body, headers=headers, timeout=timeout)
+    except BackendOutcomeUnknown:
+        # 서버가 나중에 교체를 완료할 수도 있다. POST는 반복하지 않고 GET으로만 확인한다.
+        recovery_deadline = time.monotonic() + min(10, timeout)
+        while time.monotonic() < recovery_deadline:
+            try:
+                ready, running = backend_state(config, timeout=min(2, max(.1, recovery_deadline - time.monotonic())))
+                if (ready.get("status") == "ready" and not running.get("reloading", False)
+                        and str(response_field(running, backend["version_field"])) == target_version
+                        and str(response_field(running, backend.get("bundle_version_field", "bundle_version"))) == str(meta["model_version"])):
+                    return {**plan, "blocked_by": [], "verified": True, "previous_version": previous,
+                            "active_version": target_version, "sample_validation": sample_check, "reconciled_after_timeout": True}
+            except (RuntimeError, ValueError):
+                pass
+            time.sleep(min(poll, max(0, recovery_deadline - time.monotonic())))
+        raise BackendOutcomeUnknown("reload 요청 결과 미확인. POST를 반복하거나 승격하지 말고 실제 활성 버전을 확인하세요.") from None
     if reloaded.get("status") != "reloaded" or str(reloaded.get("model_version")) != target_version:
         raise RuntimeError("reload 응답이 목표 버전의 교체 성공을 확인하지 않았습니다.")
     last_reason = "준비 상태 대기"

@@ -8,6 +8,8 @@ mlops:
   log_review_samples: false  # 기본 보고서는 집계·그림만. 고객 문장 검토표는 로컬에 보관한다.
   hash_inputs: true  # 입력 파일 SHA-256. 파일 내용을 펼치지 않고 작은 묶음으로 읽는다.
   fail_on_tracking_error: true  # 기록 실패를 성공한 학습처럼 표시하지 않는다.
+  deployment:
+    lock_dir: data/09_tracking/deployment  # 같은 모델 배포자는 이 폴더를 공유해야 한다.
   serving:
     candidate_similarity: null  # 신규 학습과 같게. 실제 전달값은 학습 메타에서 확인
     allowed_categories: []  # 비어 있으면 업종 제한 없음. 적용 업종을 정하면 목록을 넣는다.

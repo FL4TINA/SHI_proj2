@@ -11,6 +11,7 @@ import threading
 
 import numpy as np
 import pandas as pd
+from .encoder import encode, encoder_spec, execution_device, verify_pooling
 
 logger = logging.getLogger(__name__)
 _encoder = None
@@ -34,14 +35,10 @@ def _load_encoder(config):
     import torch
     from sentence_transformers import SentenceTransformer
 
-    device = config.get("device", "auto")
-    if device == "auto":
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-    if device == "cuda" and not torch.cuda.is_available():
-        raise ValueError("CUDA를 사용할 수 없습니다. embedding.device를 cpu 또는 auto로 설정하세요.")
-    settings = (config["model_name"], config.get("revision"), device, config["max_seq_length"])
+    device, dtype = execution_device(config)
+    spec = encoder_spec(config)
+    settings = (json.dumps(spec, sort_keys=True), device, dtype)
     if _encoder is None or _encoder_settings != settings:
-        release_encoder()
         torch.set_num_threads(config.get("cpu_threads", 2))
         kwargs = {"device": device}
         if config.get("revision"):
@@ -49,11 +46,12 @@ def _load_encoder(config):
         if config.get("model_cache_dir"):
             kwargs["cache_folder"] = config["model_cache_dir"]
         logger.info("임베딩 모델 %s 로딩 (%s)", config["model_name"], device)
-        _encoder = SentenceTransformer(config["model_name"], **kwargs)
+        prepared = SentenceTransformer(config["model_name"], **kwargs)
         if device == "cuda":
-            _encoder.half()
-        _encoder.max_seq_length = config["max_seq_length"]
-        _encoder_settings = settings
+            prepared.half()
+        prepared.max_seq_length = config["max_seq_length"]
+        verify_pooling(prepared, spec["pooling"])
+        _encoder, _encoder_settings = prepared, settings
     return _encoder
 
 
@@ -84,9 +82,8 @@ def encode_texts(texts, config):
     texts = pd.Series(texts, dtype=str).reset_index(drop=True)
     if texts.empty:
         raise ValueError("임베딩할 문장이 없습니다.")
-    digest = hashlib.sha256(json.dumps({
-        key: config.get(key) for key in ("model_name", "revision", "max_seq_length", "device")
-    }, sort_keys=True).encode())
+    device, dtype = execution_device(config)
+    digest = hashlib.sha256(json.dumps({"encoder": encoder_spec(config), "device": device, "dtype": dtype}, sort_keys=True).encode())
     for text in texts:
         encoded = text.encode("utf-8")
         digest.update(len(encoded).to_bytes(8, "big"))
@@ -115,10 +112,8 @@ def encode_texts(texts, config):
         )
         for start in range(0, len(unique), batch_size):
             stop = min(start + batch_size, len(unique))
-            unique_vectors[start:stop] = encoder.encode(
-                unique[start:stop].tolist(), batch_size=batch_size,
-                normalize_embeddings=True, convert_to_numpy=True, show_progress_bar=False,
-            ).astype(np.float32)
+            with _encoder_lock:
+                unique_vectors[start:stop] = encode(encoder, unique[start:stop].tolist(), config, batch_size)
             if start == 0 or stop // 1000 > start // 1000 or stop == len(unique):
                 logger.info("고유 문장 임베딩: %s / %s", f"{stop:,}", f"{len(unique):,}")
         result = np.lib.format.open_memmap(

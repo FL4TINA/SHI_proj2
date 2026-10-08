@@ -10,12 +10,13 @@ import shutil
 import tempfile
 
 import joblib
+import lightgbm as lgb
 import numpy as np
 import pandas as pd
 
 from semcache_core import __version__ as CORE_VERSION, code_hash
 from semcache_core.contract import (FILES, INFERENCE_PACKAGES, cache_fingerprint, canonical_cache,
-                                   file_hash, read_bundle, validate_samples as compare_samples)
+                                   file_hash, feature_schema_hash, read_bundle, validate_samples as compare_samples)
 from ml_pipeline.features import FEATURES
 
 PACKAGES = (*INFERENCE_PACKAGES, "scikit-learn", "joblib")
@@ -59,6 +60,37 @@ def finite_json(value):
     return None if isinstance(value, float) and not math.isfinite(value) else value
 
 
+def native_classifier(value, metadata):
+    """sklearn 모델 또는 model/clf/classifier 묶음을 읽고 최적 학습 횟수를 명시적으로 고른다.
+    496 같은 특정 실험 숫자를 새 모델의 기본값으로 복사하지 않는다."""
+    recorded = metadata.get("best_iteration")
+    if isinstance(value, dict):
+        keys = [key for key in ("model", "clf", "classifier") if key in value]
+        if len(keys) != 1:
+            raise ValueError("모델 묶음에는 model/clf/classifier 중 실제 모델 하나가 필요합니다.")
+        bundled = value.get("best_iteration")
+        if recorded and bundled and recorded != bundled:
+            raise ValueError("모델 묶음과 메타의 최적 iteration이 다릅니다.")
+        recorded = recorded or bundled
+        value = value[keys[0]]
+    booster = value if isinstance(value, lgb.Booster) else getattr(value, "booster_", None)
+    if not isinstance(booster, lgb.Booster) or booster.feature_name() != FEATURES:
+        raise ValueError("33개 특징 순서가 맞는 LightGBM 모델이 필요합니다.")
+    for supplied in (recorded,):
+        if supplied is not None and (isinstance(supplied, bool) or not isinstance(supplied, (int, np.integer)) or supplied < 0):
+            raise ValueError("기록된 최적 iteration은 0 이상 정수여야 합니다.")
+    learned = getattr(value, "best_iteration_", None) or booster.best_iteration
+    learned = learned if learned and learned > 0 else None
+    if recorded and learned and learned > 0 and recorded != learned:
+        raise ValueError("실제 모델과 기록된 최적 iteration이 다릅니다.")
+    iteration = recorded or learned or booster.current_iteration()
+    if isinstance(iteration, bool) or not isinstance(iteration, (int, np.integer)) or not 1 <= iteration <= booster.current_iteration():
+        raise ValueError("최적 iteration은 실제 저장된 모델 범위의 정수여야 합니다.")
+    if hasattr(value, "classes_") and list(value.classes_) != [0, 1]:
+        raise ValueError("재사용 판정은 0/1 이진 분류 모델이어야 합니다.")
+    return booster, int(iteration)
+
+
 def export_bundle(paths, thresholds, metrics, policy, output, model_version, serving_policy=None,
                   samples=None, expected=None, require_samples=False, tolerance=.01):
     """전체 정책 1개를 새 폴더로 만든다. 공식 샘플은 Export 완료 전에 학습 환경에서 검사한다.
@@ -98,6 +130,8 @@ def export_bundle(paths, thresholds, metrics, policy, output, model_version, ser
         reasons.append("학습 당시 캐시·벡터 지문 없음")
     if metadata.get("core_version") != CORE_VERSION or metadata.get("core_sha256") != code_hash():
         reasons.append("학습 당시 semcache_core 버전/코드 지문 미확인 또는 불일치")
+    if not metadata.get("encoder") or metadata.get("feature_schema_sha256") != feature_schema_hash():
+        reasons.append("학습 당시 임베딩 조건/특징 schema 지문 미확인")
     if not str(environment.get("python", "")).startswith("3.13.") or any(not environment.get("libraries", {}).get(name) for name in PACKAGES):
         reasons.append("Python 3.13/학습 라이브러리 버전 미확인")
     if selected.get("threshold") is None or not selected.get("achievable_on_val"):
@@ -110,12 +144,15 @@ def export_bundle(paths, thresholds, metrics, policy, output, model_version, ser
         cache.to_parquet(folder / FILES["cache"], index=False)
         shutil.copyfile(paths["vectors"], folder / FILES["vectors"])
         clf = joblib.load(paths["verifier"])
-        if list(clf.feature_name_) != FEATURES:
-            raise ValueError("판정 모델의 특징 이름과 순서가 다릅니다.")
-        clf.booster_.save_model(str(folder / FILES["native"]))
+        source_booster, best_iteration = native_classifier(clf, metadata)
+        source_booster.save_model(str(folder / FILES["native"]), num_iteration=best_iteration)
         write_json(folder / FILES["thresholds"], {"similarity_filter": similarity, "policies": {"all": {"verifier": selected.get("threshold")}}})
         meta = {"schema_version": 2, "model_version": model_version, "created_at": datetime.now(timezone.utc).isoformat(),
+                "template_audit": {"missing_second": int(cache["template_2"].str.strip().eq("").sum()),
+                                   "duplicate_second": int((cache["template_1"].eq(cache["template_2"]) & cache["template_2"].str.strip().ne("")).sum())},
                 "trained_at": metadata.get("trained_at"), "core_version": metadata.get("core_version"), "core_sha256": metadata.get("core_sha256"),
+                "best_iteration": best_iteration, "encoder": metadata.get("encoder"), "embedding_execution": metadata.get("embedding_execution"),
+                "feature_schema_sha256": metadata.get("feature_schema_sha256"),
                 "classifier": "lightgbm", "policies": ["all"], "embedding_model": metadata["embedding_model"], "embedding_revision": revision,
                 "embedding_revision_verified": known_revision, "max_seq_length": metadata["max_seq_length"], "cache_rows": len(cache), "embedding_dimension": vectors.shape[1],
                 "python": environment.get("python"), "libraries": environment.get("libraries", {}), "training_pip_freeze": environment.get("pip_freeze", []),
@@ -145,7 +182,7 @@ def export_bundle(paths, thresholds, metrics, policy, output, model_version, ser
         checked = validate_bundle(folder)
         booster = read_bundle(folder)[-1]
         example = pd.DataFrame(np.random.default_rng(42).uniform(size=(8, len(FEATURES))), columns=FEATURES)
-        if not np.allclose(clf.predict_proba(example)[:, 1], booster.predict(example), atol=1e-10):
+        if not np.allclose(source_booster.predict(example, num_iteration=best_iteration), booster.predict(example), atol=1e-10):
             raise ValueError("pkl과 LightGBM txt의 판정 결과가 다릅니다.")
         if output.exists():
             raise FileExistsError("출력 폴더가 이미 생겼습니다. 새 폴더를 지정하세요.")
@@ -164,6 +201,8 @@ def validate_bundle(folder, require_ready=False, check_environment=False):
         reasons.append("학습 시점의 캐시·벡터 지문 없음")
     if meta.get("core_version") != CORE_VERSION or meta.get("core_sha256") != code_hash():
         reasons.append("학습/판정 코드 버전 미확인")
+    if not meta.get("encoder") or meta.get("feature_schema_sha256") != feature_schema_hash():
+        reasons.append("학습 당시 임베딩 조건/특징 schema 지문 미확인")
     if not str(meta.get("python", "")).startswith("3.13.") or any(not meta.get("libraries", {}).get(name) for name in PACKAGES):
         reasons.append("학습 환경 버전 미확인")
     from ml_pipeline.mlops.registry import quality_gate

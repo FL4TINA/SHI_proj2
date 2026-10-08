@@ -24,6 +24,8 @@ embedding:
   batch_size: 32
   # BGE가 읽을 최대 토큰 수. 글자 수가 아니며 길면 뒤가 잘릴 수 있다.
   max_seq_length: 128
+  pooling: cls  # 학습 기록과 실제 pooling이 같은지 검사한다.
+  prefix: ""  # 원문 임베딩. 문의/캐시에 임의 접두사를 붙이지 않는다.
   # 임베딩에서 사용할 PyTorch CPU 스레드 수.
   cpu_threads: 2
   # 같은 문장·모델 설정의 계산을 재사용할 임베딩 배열 위치.

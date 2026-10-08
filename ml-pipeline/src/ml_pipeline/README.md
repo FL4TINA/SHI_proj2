@@ -32,6 +32,7 @@
 | `mlops/registry.py` | 모델 등록·승인 기준·운영 버전 선택·복구 |
 | `mlops/model_bundle.py` | 캐시·벡터·모델·통과선을 묶어 예측 |
 | `mlops/handoff.py` | 백엔드 전달 파일 생성·해시·규격·샘플 검사 |
+| `mlops/deployment.py` | 공유 잠금 아래 교체·승격·재확인·실패 복구 |
 | `mlops/backend_link.py` | 확인된 백엔드의 교체 API 호출·준비 상태 확인 |
 | `mlops/monitoring.py` | 추론 통계·운영 상태 기록 |
 

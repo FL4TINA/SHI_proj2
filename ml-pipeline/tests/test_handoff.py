@@ -21,6 +21,8 @@ from ml_pipeline import embedding
 from ml_pipeline.backend_link import reload_backend
 from ml_pipeline.features import FEATURES, features
 from semcache_core import __version__ as CORE_VERSION, code_hash
+from semcache_core.encoder import encoder_spec
+from semcache_core.contract import feature_schema_hash
 from ml_pipeline.handoff import (FILES, cache_fingerprint, environment_snapshot, export_bundle,
                                 load_bundle, threshold_override, validate_bundle, validate_samples, write_json)
 from ml_pipeline.serving import ModelService, Query, create_app
@@ -49,6 +51,8 @@ class TestHandoff(unittest.TestCase):
         np.save(self.paths['vectors'], vectors)
         joblib.dump(clf, self.paths['verifier'])
         self.metadata = {'embedding_model': 'test-fixture', 'embedding_revision': 'a' * 40, 'max_seq_length': 32,
+                         'encoder': encoder_spec({'model_name':'test-fixture','revision':'a'*40,'max_seq_length':32}),
+                         'feature_schema_sha256': feature_schema_hash(),
                          'candidate_similarity': .8, 'feature_names': FEATURES, 'cache_generation_verified': True,
                          'core_version': CORE_VERSION, 'core_sha256': code_hash(), 'training_environment': environment_snapshot(), 'cache_fingerprint': cache_fingerprint(cache, vectors)}
         write_json(self.paths['metadata'], self.metadata)
@@ -98,6 +102,7 @@ class TestHandoff(unittest.TestCase):
         self.metadata.pop('training_environment')
         self.metadata.pop('cache_fingerprint')
         self.metadata['embedding_revision'] = None
+        self.metadata.pop('encoder')
         write_json(self.paths['metadata'], self.metadata)
         self.assertFalse(self.export(prepare_only=True)['deployable'])
         meta = json.loads((self.bundle / 'meta.json').read_text())

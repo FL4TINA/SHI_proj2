@@ -116,11 +116,14 @@ def train_cache_verifier(candidates, config, embedding_config, cache=None, cache
     from ml_pipeline.mlops.handoff import environment_snapshot, cache_fingerprint
     fingerprint = cache_fingerprint(cache, cache_vectors) if cache is not None and cache_vectors is not None else None
     provenance = cache_provenance or {}
+    from semcache_core.encoder import encoder_spec
+    from semcache_core.contract import feature_schema_hash
     if provenance:
         matches = (provenance.get("cache_fingerprint") == fingerprint
                    and provenance.get("embedding_model") == embedding_config["model_name"]
                    and provenance.get("max_seq_length") == embedding_config["max_seq_length"]
-                   and provenance.get("embedding_revision") == embedding_config.get("revision"))
+                   and provenance.get("embedding_revision") == embedding_config.get("revision")
+                   and provenance.get("encoder") == encoder_spec(embedding_config))
         if not matches:
             raise ValueError("캐시 생성 기록과 학습 입력/BGE 설정이 다릅니다. 캐시와 후보를 같은 설정으로 다시 생성하세요.")
     training = candidates.loc[candidates["keep"]].reset_index(drop=True)
@@ -161,6 +164,9 @@ def train_cache_verifier(candidates, config, embedding_config, cache=None, cache
     from datetime import datetime, timezone
     from semcache_core import __version__ as core_version, code_hash
     metadata["core_version"], metadata["core_sha256"] = core_version, code_hash()
+    metadata["encoder"] = provenance.get("encoder")
+    metadata["embedding_execution"] = provenance.get("embedding_execution")
+    metadata["feature_schema_sha256"] = feature_schema_hash()
     metadata["trained_at"] = datetime.now(timezone.utc).isoformat()
     metadata["training_environment"] = environment_snapshot()
     metadata["cache_fingerprint"] = fingerprint

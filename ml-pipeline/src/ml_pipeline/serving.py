@@ -23,6 +23,7 @@ class Query(BaseModel):
 class SuggestRequest(BaseModel):
     """한 요청에 문의 1~64건."""
     queries: list[Query] = Field(min_length=1, max_length=64)
+    threshold: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False, strict=True)
 
 class ReloadRequest(BaseModel):
     """운영은 version 지정. 개발용 로컬 폴더 입력도 별도로 제공한다."""
@@ -133,7 +134,7 @@ class ModelService:
             metadata = getattr(self.model, 'metadata', {})
             return {'ready': self.model is not None, 'model_name': self.model_name, 'model_source': self.model_source, 'model_version': self.version, 'bundle_version': self.bundle_version, 'registry_version': self.version if self.model_source == 'mlflow' else None, 'embedding_revision': metadata.get('embedding_revision'), 'core_version': metadata.get('core_version'), 'loaded_at': self.loaded_at, 'verifier': self.model_source, 'default_threshold': getattr(self.model, 'threshold', None), 'similarity_threshold': metadata.get('candidate_similarity'), 'reloading': self.reload_lock.locked(), 'last_reload_error': self.error}
 
-    def predict(self, queries):
+    def predict(self, queries, threshold=None):
         """예측 중 교체돼도 모델과 표시 버전이 섞이지 않도록 함께 꺼낸다."""
         with self.state_lock:
             model, version, bundle_version, source, uri = (self.model, self.version, self.bundle_version, self.model_source, self.model_uri)
@@ -142,7 +143,7 @@ class ModelService:
         frame = pd.DataFrame([query.model_dump() for query in queries])
         started = perf_counter()
         with self.lock:
-            prediction = model.predict(None, frame)
+            prediction = model.predict(None, frame, params={"threshold": threshold}) if threshold is not None else model.predict(None, frame)
         elapsed = (perf_counter() - started) * 1000
         self.monitor.record(prediction, frame['category'], version, elapsed)
         return {'model_uri': uri if source == 'mlflow' else None, 'model_version': version, 'bundle_version': bundle_version, 'latency_ms': elapsed, 'suggestions': prediction.to_dict('records'), 'mode': 'suggestion_requires_human_review'}
@@ -213,7 +214,7 @@ def create_app(service=None):
         if service.model is None:
             raise HTTPException(503, '모델이 준비되지 않았습니다.')
         try:
-            return service.predict(request.queries)
+            return service.predict(request.queries, request.threshold)
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
 

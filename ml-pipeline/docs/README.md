@@ -18,6 +18,7 @@
 | MLflow·모델 승인·복구·모니터링 | [MLOps](mlops.md) |
 | 백엔드 전달 파일·규격 확정·교체 | [백엔드 연결](handoff.md) |
 | 백엔드용 판정 패키지 설치 | [semcache_core](core.md) |
+| 최신 ML 답변의 변경/대기 항목 | [ML 답변 반영](ml-reply-changes.md) |
 | 백엔드 검토의견별 반영 상태 | [반영표](contract-review.md) |
 | Docker 배포·이미지 공유 | [배포](deployment.md) |
 | PowerShell·Docker 명령 전체 | [실행 명령](commands.md) |

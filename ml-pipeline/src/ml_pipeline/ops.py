@@ -75,6 +75,12 @@ def main():
     reload.add_argument("--samples")
     reload.add_argument("--expected")
     reload.add_argument("--execute", action="store_true", help="규격·토큰·기대 결과가 준비됐을 때 실제 호출")
+    coordinated = sub.add_parser("deploy-backend", help="공유 잠금 아래 모델 교체·승격·재확인·실패 복구")
+    coordinated.add_argument("--bundle", required=True)
+    coordinated.add_argument("--version", required=True, type=int)
+    coordinated.add_argument("--execute", action="store_true", help="준비 완료 후 실제 교체와 승격 실행")
+    reconcile = sub.add_parser("reconcile-deployment", help="서버·별칭을 확인해 미완료 배포 기록 정리. POST/승격 없음")
+    reconcile.add_argument("--id", required=True)
     args = parser.parse_args()
     project = Path(args.project).resolve()
     os.chdir(project)
@@ -83,7 +89,7 @@ def main():
     uri = tracking_uri(project, config)
     mlflow.set_tracking_uri(uri)
     # 파일 포장/검사는 MLflow DB를 열거나 바꾸지 않아도 할 수 있다.
-    client = MlflowClient(tracking_uri=uri) if args.action in {"status", "promote", "rollback"} else None
+    client = MlflowClient(tracking_uri=uri) if args.action in {"status", "promote", "rollback", "reconcile-deployment"} or args.action == "deploy-backend" and args.execute else None
     name = config["registered_model"]
     try:
         if args.action == "import-current":
@@ -91,9 +97,13 @@ def main():
         elif args.action == "status":
             result = {"name": name, "aliases": client.get_registered_model(name).aliases}
         elif args.action == "promote":
-            result = promote(client, name, args.version, config["promotion"])
+            from ml_pipeline.mlops.deployment import deployment_lock
+            with deployment_lock(project / config["deployment"]["lock_dir"], uri, name):
+                result = promote(client, name, args.version, config["promotion"])
         elif args.action == "rollback":
-            result = rollback(client, name)
+            from ml_pipeline.mlops.deployment import deployment_lock
+            with deployment_lock(project / config["deployment"]["lock_dir"], uri, name):
+                result = rollback(client, name)
         elif args.action == "export-bundle":
             from ml_pipeline.mlops.handoff import export_bundle
             from ml_pipeline.mlops.tracking import dataset_path
@@ -124,6 +134,14 @@ def main():
         elif args.action == "reload-backend":
             from ml_pipeline.mlops.backend_link import reload_backend
             result = reload_backend(args.bundle, config["handoff"], args.samples, args.expected, args.execute, version=args.version)
+        elif args.action == "deploy-backend":
+            from ml_pipeline.mlops.deployment import deploy_backend
+            result = deploy_backend(args.bundle, config["handoff"], config["promotion"], client, name, args.version,
+                                    project / config["deployment"]["lock_dir"], uri, execute=args.execute)
+        elif args.action == "reconcile-deployment":
+            from ml_pipeline.mlops.deployment import reconcile_deployment
+            result = reconcile_deployment(args.id, config["handoff"], client, name,
+                                          project / config["deployment"]["lock_dir"], uri)
         else:
             from ml_pipeline.mlops.monitoring import InferenceMonitor
             result = InferenceMonitor(project / "data/09_tracking/inference.sqlite").summarize(args.version)

@@ -26,4 +26,4 @@ class SemanticCacheModel(mlflow.pyfunc.PythonModel):
         """MLflow 입력을 공유 판정기로 넘긴다. 서비스에서 준비한 BGE도 함께 사용한다."""
         if hasattr(self, "encoder"):
             self.engine.encoder = self.encoder
-        return self.engine.predict(model_input)
+        return self.engine.predict(model_input, threshold=(params or {}).get("threshold"))

@@ -67,7 +67,7 @@ def register_bundle(recorder):
     모델을 새로 학습하지 않는다. candidate만 갱신하고 champion은 명시적 승인 명령으로 바꾼다."""
     import mlflow
     from mlflow.models import ModelSignature
-    from mlflow.types import ColSpec, Schema
+    from mlflow.types import ColSpec, Schema, ParamSchema, ParamSpec
     from ml_pipeline.mlops.model_bundle import SemanticCacheModel
     paths = {key: dataset_path(recorder.catalog, name) for key, name in {
         "verifier": "verifier_model", "cache": "cache_entries", "vectors": "cache_vectors", "metadata": "verifier_metadata", "thresholds": "thresholds"}.items()}
@@ -125,9 +125,10 @@ def register_bundle(recorder):
         artifacts["handoff"] = str(Path(folder) / "handoff")
         input_schema = Schema([ColSpec("string", "text"), ColSpec("string", "category")])
         output_schema = Schema([ColSpec("boolean", "hit"), ColSpec("long", "cluster_id"), ColSpec("boolean", "accepted"), ColSpec("double", "similarity"), ColSpec("double", "probability"),
+                                ColSpec("double", "hit_prob"), ColSpec("string", "policy"), ColSpec("double", "threshold", required=False),
                                 ColSpec("string", "template"), ColSpec("string", "alternative_template"), ColSpec("string", "placeholders"), ColSpec("boolean", "requires_human_review")])
         info = mlflow.pyfunc.log_model(name="semantic_cache", python_model=SemanticCacheModel(), artifacts=artifacts,
-                                     code_paths=[str(recorder.project / "src/ml_pipeline"), str(recorder.project / "src/semcache_core")], signature=ModelSignature(input_schema, output_schema),
+                                     code_paths=[str(recorder.project / "src/ml_pipeline"), str(recorder.project / "src/semcache_core")], signature=ModelSignature(input_schema, output_schema, ParamSchema([ParamSpec("threshold", "double", None)])),
                                      pip_requirements=model_requirements(embedding_model=True), metadata={"requires_human_review": True})
         version = mlflow.register_model(info.model_uri, recorder.configuration["registered_model"])
         name = version.name
@@ -162,7 +163,27 @@ def log_comparison_models(recorder):
                                 code_paths=[str(recorder.project / "src/ml_pipeline"), str(recorder.project / "src/semcache_core")])
 
 
-def promote(client, name, version, policy):
+def change_aliases(client, name, target):
+    """별칭 변경 중 실패하면 기존 값을 복구한다. 배포 잠금은 호출자가 전체 작업 동안 잡는다."""
+    from ml_pipeline.mlops.deployment import aliases, restore_aliases
+    snapshot = aliases(client, name)
+    try:
+        for key in ("previous", "champion"):
+            if key not in target or target[key] == snapshot[key]:
+                continue
+            if target[key] is None:
+                client.delete_registered_model_alias(name, key)
+            else:
+                client.set_registered_model_alias(name, key, target[key])
+        actual = aliases(client, name)
+        if any(actual[key] != value for key, value in target.items()):
+            raise RuntimeError("별칭 변경 결과가 요청과 다릅니다.")
+    except Exception:
+        restore_aliases(client, name, snapshot)
+        raise
+
+
+def promote(client, name, version, policy, apply=True):
     """명시적으로 요청한 버전을 test 기준에 따라 champion으로 선택한다.
     이전 champion을 previous로 남기므로 문제가 생기면 되돌릴 수 있다."""
     import mlflow.artifacts
@@ -202,15 +223,18 @@ def promote(client, name, version, policy):
     gate = quality_gate(metrics, policy, validation=meta.get("validation_metrics"), champion_coverage=champion_coverage)
     if not gate["passed"]:
         raise ValueError("배포 기준 미달: " + "; ".join(gate["reasons"]))
+    if not apply:
+        return {"candidate": str(version), "quality_gate": gate}
     aliases = client.get_registered_model(name).aliases
     old = aliases.get("champion")
-    if old and str(old) != str(version):
-        client.set_registered_model_alias(name, "previous", old)
     client.set_model_version_tag(name, str(version), "quality.passed", "true")
     client.set_model_version_tag(name, str(version), "promotion.policy", json.dumps(policy, sort_keys=True))
-    client.set_registered_model_alias(name, "champion", str(version))
     client.set_model_version_tag(name, str(version), "promotion.approved", "true")
     client.set_model_version_tag(name, str(version), "promotion.at", datetime.now(timezone.utc).isoformat())
+    target = {"champion": str(version)}
+    if old and str(old) != str(version):
+        target["previous"] = str(old)
+    change_aliases(client, name, target)
     return {"champion": str(version), "previous": str(old) if old else None, "quality_gate": gate}
 
 
@@ -220,6 +244,5 @@ def rollback(client, name):
     if previous.tags.get("promotion.approved") != "true":
         raise ValueError("이전 버전의 승인 기록이 없습니다.")
     champion = client.get_model_version_by_alias(name, "champion")
-    client.set_registered_model_alias(name, "champion", previous.version)
-    client.set_registered_model_alias(name, "previous", champion.version)
+    change_aliases(client, name, {"champion": str(previous.version), "previous": str(champion.version)})
     return {"champion": str(previous.version), "previous": str(champion.version)}

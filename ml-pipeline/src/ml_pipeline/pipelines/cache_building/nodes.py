@@ -32,8 +32,11 @@ def record_cache_provenance(cache, vectors, embedding_config):
     문의·답변 원문을 복사하지 않고 지문만 저장한다. 캐시 생성 흐름의 마지막에 실행한다."""
     from datetime import datetime, timezone
     from ml_pipeline.mlops.handoff import cache_fingerprint
+    from semcache_core.encoder import encoder_spec, execution_device
+    device, dtype = execution_device(embedding_config)
     return {"created_at": datetime.now(timezone.utc).isoformat(),
             "embedding_model": embedding_config["model_name"], "embedding_revision": embedding_config.get("revision"),
+            "encoder": encoder_spec(embedding_config), "embedding_execution": {"device": device, "dtype": dtype},
             "max_seq_length": int(embedding_config["max_seq_length"]), "cache_fingerprint": cache_fingerprint(cache, vectors)}
 MODEL_COLUMNS = [
     "consult_id", "split", "category", "seq", "intent", "intent_clean",

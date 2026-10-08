@@ -13,10 +13,16 @@ import pandas as pd
 
 from . import __version__, code_hash
 from .features import FEATURES
+from .encoder import encoder_spec
 
 FILES = {"cache": "cache.parquet", "vectors": "cache_emb.npy", "native": "verifier_lgbm.txt", "thresholds": "thresholds.json"}
 INFERENCE_PACKAGES = ("lightgbm", "numpy", "pandas", "pyarrow", "sentence-transformers", "torch", "transformers", "tokenizers")
 CACHE_NAMES = {"cluster": "cluster_id", "rep_text": "rep_question", "reply1": "template_1", "reply2": "template_2"}
+
+
+def feature_schema_hash():
+    """특징 이름과 순서의 지문. 계산 코드 지문과 함께 순서가 뒤섞인 모델을 거절한다."""
+    return hashlib.sha256(json.dumps(FEATURES, ensure_ascii=False).encode()).hexdigest()
 
 
 def file_hash(path):
@@ -76,6 +82,15 @@ def read_bundle(folder, check_environment=False):
         raise ValueError("모델과 semcache_core 버전이 다릅니다.")
     if meta["core_sha256"] is not None and meta["core_sha256"] != code_hash():
         raise ValueError("모델과 semcache_core 코드 지문이 다릅니다.")
+    if meta.get("encoder") is not None:
+        config = {"model_name": meta["embedding_model"], "revision": meta["embedding_revision"],
+                  "max_seq_length": meta["max_seq_length"], **meta["encoder"]}
+        spec = encoder_spec(config)
+        if meta["encoder"] != spec or spec["model_name"] != meta["embedding_model"] or spec["revision"] != meta["embedding_revision"] or spec["max_seq_length"] != meta["max_seq_length"]:
+            raise ValueError("기록된 임베딩·토큰화 조건과 서비스 코드가 다릅니다.")
+    feature_hash = feature_schema_hash()
+    if meta.get("feature_schema_sha256") is not None and meta["feature_schema_sha256"] != feature_hash:
+        raise ValueError("특징 schema 지문이 다릅니다.")
     for name in FILES.values():
         if meta["sha256"].get(name) != file_hash(folder / name):
             raise ValueError(f"내보내기 당시와 파일 내용이 다릅니다: {name}")
@@ -132,20 +147,51 @@ def read_bundle(folder, check_environment=False):
 
 
 def sample_inputs(samples, expected, count=10, tolerance=.01):
-    """공식 CSV/기대값을 읽는다. hit·cluster_id는 정확 비교, probability만 절대 오차를 허용한다."""
+    """새 case_id/hit_prob와 기존 id/probability를 읽는다. 서로 충돌하는 이름/기대값은 거절한다."""
     if not samples or not expected or not Path(samples).is_file() or not Path(expected).is_file():
         raise ValueError("담당자가 확인한 sample_10.csv와 expected.json이 필요합니다.")
     frame = pd.read_csv(samples, dtype=str, keep_default_na=False, encoding="utf-8-sig")
     answers = json.loads(Path(expected).read_text(encoding="utf-8"))
+    if "case_id" in frame:
+        if "id" in frame and not frame["id"].equals(frame["case_id"]):
+            raise ValueError("id와 case_id가 서로 다릅니다.")
+        frame["id"] = frame["case_id"]
+    if isinstance(answers, list):
+        if any(not isinstance(row, dict) or not isinstance(row.get("case_id"), str) for row in answers):
+            raise ValueError("기대값 목록에는 문자열 case_id가 필요합니다.")
+        if len({row["case_id"] for row in answers}) != len(answers):
+            raise ValueError("기대값 case_id가 중복됐습니다.")
+        answers = {row["case_id"]: {key: value for key, value in row.items() if key != "case_id"} for row in answers}
     if not {"id", "text", "category"}.issubset(frame) or len(frame) != count or frame["id"].duplicated().any() or frame["id"].eq("").any() or not isinstance(answers, dict) or set(answers) != set(frame["id"]):
         raise ValueError(f"id,text,category {count}건과 같은 id의 기대값이 필요합니다. id는 중복/공백을 허용하지 않습니다.")
     if isinstance(tolerance, bool) or not isinstance(tolerance, (int, float)) or not math.isfinite(tolerance) or not 0 <= tolerance <= .01:
         raise ValueError("확률 비교 오차는 0~0.01의 유한수여야 합니다.")
-    allowed = {"hit", "cluster_id", "probability", "template", "alternative_template"}
-    for answer in answers.values():
+    allowed = {"hit", "cluster_id", "probability", "similarity", "policy", "threshold", "templates", "template", "alternative_template"}
+    for identifier, answer in answers.items():
+        if not isinstance(answer, dict):
+            raise ValueError("기대값은 id별 객체 또는 case_id별 객체 목록이어야 합니다.")
+        answer = dict(answer)
+        if "case_id" in answer and answer.pop("case_id") != identifier:
+            raise ValueError("기대값의 case_id가 키와 다릅니다.")
+        if "hit_prob" in answer:
+            score = answer.pop("hit_prob")
+            if "probability" in answer and answer["probability"] != score:
+                raise ValueError("probability와 hit_prob가 서로 다릅니다.")
+            answer["probability"] = score
+        answers[identifier] = answer
         if not isinstance(answer, dict) or not {"hit", "cluster_id", "probability"}.issubset(answer) or not set(answer).issubset(allowed) or type(answer["hit"]) is not bool or type(answer["cluster_id"]) not in (str, int):
             raise ValueError("기대값에는 hit(bool), cluster_id(문자/정수), probability가 필요합니다.")
         probability(answer["probability"], "expected probability")
+        if "similarity" in answer:
+            value = answer["similarity"]
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not -1 <= value <= 1:
+                raise ValueError("expected similarity는 -1~1 유한수여야 합니다.")
+        if "threshold" in answer:
+            probability(answer["threshold"], "expected threshold")
+        if "policy" in answer and answer["policy"] != "all":
+            raise ValueError("공식 검증 정책은 all이어야 합니다.")
+        if "templates" in answer and (not isinstance(answer["templates"], list) or any(not isinstance(value, str) for value in answer["templates"])):
+            raise ValueError("expected templates는 문자열 목록이어야 합니다.")
         if any(key in answer and not isinstance(answer[key], str) for key in ("template", "alternative_template")):
             raise ValueError("기대 답장 틀은 문자열이어야 합니다.")
     return frame, answers
@@ -159,7 +205,7 @@ def validate_samples(engine, samples, expected, count=10, tolerance=.01):
     for index, identifier in enumerate(frame["id"]):
         for key, value in answers[identifier].items():
             actual = prediction.iloc[index][key]
-            same = abs(float(actual) - value) <= tolerance if key == "probability" else actual == value
+            same = abs(float(actual) - value) <= tolerance if key in {"probability", "similarity"} else actual == value
             if not same:
                 mismatches.append({"id": identifier, "field": key})
     return {"passed": not mismatches, "count": count, "mismatches": mismatches, "tolerance": tolerance,

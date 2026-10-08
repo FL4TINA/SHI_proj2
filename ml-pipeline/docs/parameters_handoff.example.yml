@@ -17,6 +17,6 @@ mlops:
       token_env: MODEL_ADMIN_TOKEN
       token_header: Authorization
       token_prefix: "Bearer "
-      reload_body: {version: ""}  # 상대 서버가 읽을 경로/URI와 실제 본문 규격이 오면 채운다.
+      reload_body: {version: ""}  # 실제 MLflow 등록 버전 번호. --version으로도 전달 가능.
       timeout_seconds: 180
       poll_seconds: 1

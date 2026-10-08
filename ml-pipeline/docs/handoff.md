@@ -41,10 +41,13 @@ AP는 필터가 없으면 전체 문의, 필터가 있으면 후보 집단의 �
 
 ## 공식 검증 10건
 
-CSV: `id,text,category`, 중복 없는 id 10개.
-JSON: 같은 id별 `hit`(bool), `cluster_id`(문자/정수), `probability`(0~1)가 필수다.
+CSV: `case_id,text,category`, 중복 없는 문자열 case_id 10개. 기존 `id`도 호환한다.
+JSON: case_id를 키로 한 객체 또는 case_id 필드가 있는 객체 목록.
+`hit`(bool), `cluster_id`(문자/정수), `hit_prob`(0~1)가 필수다. 기존 `probability`도 호환한다.
+추가 `similarity`, `policy="all"`, `threshold`, `templates`를 비교할 수 있다. 이름을 두 개 쓸 때 값이 다르면 거절한다.
 답장 틀 비교를 원하면 `template`, `alternative_template`도 넣는다.
-확률은 절대 오차 **0.01**, hit와 군집 번호는 정확히 일치해야 한다.
+확률·유사도는 최대 절대 오차 **0.01**, hit·군집·policy·기준값·답장 틀은 정확 비교다.
+실제 수치 허용 오차는 공식 CPU/GPU 검증 후 담당자와 확정한다. 오차를 키워 적중 변경을 통과시키지 않는다.
 [CSV 양식](sample_10.template.csv), [기대값 양식](expected.template.json)은 비어 있다. 모델 담당이 확인한 실제 자료를 넣는다.
 
 파이프라인은 Export 완료 전에 학습 환경에서 검사한다.
@@ -61,7 +64,7 @@ docker compose build ml-pipeline
 docker compose run --rm ml-pipeline python scripts/package_core.py --output data/10_delivery/packages
 ```
 
-위 Docker 명령의 독립 wheel은 `data/10_delivery/packages/semcache_core-0.1.0-py3-none-any.whl`에 남는다. 백엔드에 wheel과 전달 폴더를 함께 제공한다.
+위 Docker 명령의 독립 wheel은 `data/10_delivery/packages/semcache_core-0.2.0-py3-none-any.whl`에 남는다. 백엔드에 wheel과 전달 폴더를 함께 제공한다.
 [판정 패키지 사용법](core.md)에 환경 설치·판정 함수를 설명했다.
 
 공식 자료가 아직 없으면 준비용 포장만 만들 수 있다. 운영 교체와 승격은 막힌다.
@@ -102,7 +105,7 @@ LLM 제공자와 업무 DB 상태는 실제 채팅 백엔드가 추가한다.
 `/admin/reload`는 프론트 프록시에 공개하지 않고 파이프라인이 확정한 NodePort 주소로 직접 호출한다.
 포트·서버 주소는 임의로 채우지 않는다.
 
-같은 BGE revision·장치·최대 길이는 기존 객체를 재사용한다. revision이 다르면 기존 모델을 유지하며 새 객체를 준비하므로 두 가중치의 메모리를 확보해야 한다.
+같은 모델명/revision·pooling·접두사·토큰화·정규화·장치/자료형·최대 길이는 기존 객체를 재사용한다. revision이 다르면 기존 모델을 유지하며 새 객체를 준비하므로 두 가중치의 메모리를 확보해야 한다.
 
 ## 배포 순서와 복구
 
@@ -110,7 +113,7 @@ LLM 제공자와 업무 DB 상태는 실제 채팅 백엔드가 추가한다.
 2. `conf/local/parameters_handoff.yml`에 실제 주소를 넣고 규격 확인 후 `contract_confirmed: true`.
 3. 관리자 토큰은 `.env`의 `MODEL_ADMIN_TOKEN`에만 넣는다.
 4. 아래 계획을 확인하고 `--execute`로 지정 버전을 교체한다.
-5. `/readyz`와 `/api/model`의 실제 Registry 번호와 묶음 식별자가 맞는지 확인한 직후 `promote`한다.
+5. 통합 `deploy-backend`가 품질 검사·교체·활성 확인·승격·재확인과 실패 복구를 묶어서 수행한다.
 
 아래 12는 예시다. `import-current` 결과의 실제 candidate 번호로 바꾼다.
 등록 모델의 폴더를 먼저 받아 검증한다. 별도로 Export한 release-001은 같은 학습 모델이어도
@@ -118,12 +121,27 @@ LLM 제공자와 업무 DB 상태는 실제 채팅 백엔드가 추가한다.
 
 ```powershell
 docker compose run --rm ml-pipeline python -m ml_pipeline.ops fetch-bundle --model-uri models:/shi-semantic-cache/12 --output data/10_delivery/registry-12
-docker compose run --rm ml-pipeline python -m ml_pipeline.ops reload-backend --bundle data/10_delivery/registry-12 --version 12
-docker compose run --rm ml-pipeline python -m ml_pipeline.ops reload-backend --bundle data/10_delivery/registry-12 --version 12 --execute
-docker compose run --rm ml-pipeline python -m ml_pipeline.ops promote --version 12
+docker compose run --rm ml-pipeline python -m ml_pipeline.ops deploy-backend --bundle data/10_delivery/registry-12 --version 12
+docker compose run --rm ml-pipeline python -m ml_pipeline.ops deploy-backend --bundle data/10_delivery/registry-12 --version 12 --execute
 ```
 
-reload는 동기 응답, 총 확인 제한 180초이며 POST를 자동 반복하지 않는다. reload 명령 자체는 별칭을 이동하지 않는다.
+reload의 기본 호출/확인 제한은 180초다. POST가 시간 초과/연결 단절로 끝나면 최대 10초 동안 GET으로 실제 결과만 추가 확인하고 POST를 반복하지 않는다.
+HTTP 실패 응답과 결과 미확인을 구분한다. `reload-backend` 단독 명령은 별칭을 이동하지 않는다.
+`deploy-backend`는 등록 artifact와 검증 파일이 동일한지 검사하고, 현재 정책으로 품질 검사 후 교체한다.
+기존 Champion을 복구할 수 있는 준비 상태도 확인한다. 승격 전/후 서버가 재시작했거나 다른 버전이면 성공 처리하지 않는다.
+실패 때 서버가 확실히 준비된 상태에서만 이전 모델·Champion/Previous를 복구한다.
+서버가 교체 중/통신 불가, 별칭이 다른 작업에 의해 바뀜, 최초 배포에 이전 모델 없음 등의 경우는 `recovery_required` 기록을 남기고 수동 확인이 필요하다.
+배포 기록은 `data/09_tracking/deployment/`에 토큰/원문 없이 저장한다.
+미완료 기록이 있으면 다음 배포를 막는다. 프로세스가 중간에 종료됐어도 먼저 실제 상태를 확인한다.
+서버와 별칭이 배포 완료 또는 이전 버전 복구 상태로 일치한 경우에만 아래 명령이 기록을 정리한다.
+`실제기록ID`는 해당 폴더의 JSON 파일명에서 확장자를 제외한 값이다. 이 명령은 POST나 승격을 수행하지 않는다.
+
+```powershell
+docker compose run --rm ml-pipeline python -m ml_pipeline.ops reconcile-deployment --id 실제기록ID
+```
+
+`mlops.deployment.lock_dir`은 **모든 배포자가 같은 공유 볼륨**으로 연결해야 한다. 서로 다른 로컬 폴더의 잠금은 다른 PC를 막지 못한다.
+개별 `promote`/`rollback` 명령도 같은 잠금 폴더를 사용한다. 외부 도구에서 별칭을 직접 바꾸면 이 잠금 범위에 들어오지 않는다.
 서비스 재시작 기본값은 `@champion`이므로 확인 후 승격을 지연하지 않는다.
 별칭은 `candidate/champion/previous`만 사용한다. stage 기능은 사용하지 않는다.
 복구는 검증된 previous 번호를 명시해 reload하고, 확인한 뒤 이전 승인 버전으로 별칭을 복구한다.
@@ -137,3 +155,11 @@ reload는 동기 응답, 총 확인 제한 180초이며 POST를 자동 반복하
 공식 샘플/기대값, 실학습 모델의 기록, 품질 승인, 백엔드 주소/메모리 한도, 실제 채팅 서버 통합 검증이 필요하다.
 
 파이프라인 교체 도구는 `/api/model`의 Registry `model_version`과 `bundle_version`을 모두 확인한다. 다른 파일을 검증한 뒤 다른 등록 모델을 교체했다고 성공 처리하지 않는다.
+
+## ML 답변서의 실제 실험 모델
+
+답변서의 `BGE_LightGBM_trial2`는 최적 **496 iteration**, 기본 기준값 **0.8175606002894978**이다.
+이 숫자를 신규 학습의 기본값으로 고정하지 않는다. Export는 모델/메타에 기록된 최적 iteration을 명시하고 그 범위의 원본 예측과 native 파일을 비교한다.
+저장 모델이 `model`/`clf`/`classifier` 중 하나와 `best_iteration`을 담은 묶음이어도 읽을 수 있다. 충돌하거나 실제 나무 수 범위를 벗어나면 거절한다.
+`meta.json`에 best_iteration·encoder 조건·특징 schema 지문·답장 누락/중복 집계를 기록한다.
+현재 실험의 .pkl을 받았다는 이유로 과거 학습 환경/새 코어 검증 결과를 만들어 적지 않는다.
