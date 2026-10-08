@@ -24,7 +24,7 @@ from pydantic import BaseModel
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from semantic_cache import DATA, EMB_MODEL  # noqa: E402
-from verifier import S_MIN, features, top2  # noqa: E402
+from verifier import S_MIN, features, too_short, top2  # noqa: E402
 
 LABEL = "intent_clean"
 REP = ROOT / "reports" / LABEL
@@ -135,13 +135,14 @@ def suggest(body: SuggestIn):
     if sim >= S_MIN:  # LightGBM은 1단계 후보(유사도 0.8 이상)에만 적용
         q = pd.DataFrame({"text": [body.text], "category": [body.category]})
         prob = float(S["clf"].predict_proba(features(q, s1, s2, c, cache))[:, 1][0])
+    short = body.mode == "ai" and too_short(body.text)  # "네"처럼 너무 짧은 문의는 추천하지 않음
     if body.mode == "similarity":
         hit = sim >= THRESHOLD["similarity"]
     else:
-        hit = prob is not None and prob >= THRESHOLD["ai"]
+        hit = prob is not None and prob >= THRESHOLD["ai"] and not short
     e = cache.iloc[idx]
     return {"hit": bool(hit), "mode": body.mode, "similarity": round(sim, 3),
-            "probability": None if prob is None else round(prob, 3),
+            "probability": None if prob is None else round(prob, 3), "too_short": short,
             "threshold": THRESHOLD[body.mode], "matched": e["rep_text"], "cluster_size": int(e["size"]),
             "replies": [r for r in [e["reply1"], e["reply2"]] if r],
             "ms": round((time.perf_counter() - t0) * 1000), "device": S["device"]}

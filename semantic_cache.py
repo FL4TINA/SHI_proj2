@@ -1,7 +1,7 @@
 """[실행 순서 3/5] 캐시 만들기: 당근 시맨틱 캐싱 재현(비지도 학습) + 유사도만 쓸 때의 정밀도 측정.
 
 입력: data/shop_qa.parquet (intent_clean 열까지 있는 상태)
-출력: data/cache_intent_clean.parquet (캐시 647개), data/cache_emb_intent_clean.npy (대표 문의 임베딩),
+출력: data/cache_intent_clean.parquet (캐시 = 군집 대표 문의·답장 틀), data/cache_emb_intent_clean.npy (대표 문의 임베딩),
       data/emb_*.npz (임베딩 저장본, 다시 실행하면 재사용), reports/intent_clean/ (결과 표·그림)
 끝에서 fix_templates.py를 자동으로 불러 답장 틀 맞춤법을 고친다.
 다음 단계: verifier.py
@@ -165,6 +165,12 @@ def exact_cache(b, q):
     return hit.mean(), (m[hit] == q["intent"][hit]).mean()
 
 
+def stable_order(ids, salt):
+    """ID를 해시해 정렬 키로 쓴다. 무작위 표본과 달리 데이터에 행이 추가·삭제돼도 기존 행끼리의 순서가 그대로라,
+    다시 실행해도 표본(→ 캐시·답장 틀)이 거의 바뀌지 않는다."""
+    return ids.map(lambda x: int(hashlib.md5(f"{salt}|{x}".encode()).hexdigest()[:12], 16))
+
+
 def label_paths(label):
     """정답 라벨별로 캐시 파일과 보고서 폴더를 나눈다 (원래 라벨 결과는 reports/raw_label/)."""
     out = REPORTS / label
@@ -190,7 +196,7 @@ def main():
     rng = np.random.default_rng(SEED)
     df = load_shop(label)
     train = df[df["split"] == "T"]
-    b = train.iloc[rng.choice(len(train), size=min(N_BUILD, len(train)), replace=False)].reset_index(drop=True)
+    b = train.loc[stable_order(train["qa_id"], "build").nsmallest(min(N_BUILD, len(train))).index].reset_index(drop=True)
     v = df[df["split"] == "V"].reset_index(drop=True)
     half = v["consult_id"].map(lambda x: int(hashlib.md5(x.encode()).hexdigest(), 16) % 2)
     val, test = v[half == 0].reset_index(drop=True), v[half == 1].reset_index(drop=True)

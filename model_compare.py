@@ -1,6 +1,6 @@
 """[실행 순서 5/5] 판정 모델 비교 · 하이퍼파라미터 튜닝 · 피처 묶음 제거 실험 (보고용, 서비스 모델은 바꾸지 않음).
 
-같은 1단계 후보(유사도 ≥ 0.8)와 같은 33개 특징으로 세 모델을 비교한다.
+같은 1단계 후보(유사도 ≥ 0.8)와 같은 특징(verifier.FEATURES)으로 세 모델을 비교한다.
   - 로지스틱 회귀 (선형 기준 모델), 랜덤 포레스트, LightGBM
   - 모델마다 작은 탐색 공간을 두고 val에서 고른다 → test는 최종 보고에만 쓴다
   - 선택 기준(목표 지표): val에서 정밀도 95% 이상을 지키는 기준값 중 적중률 최대 (서비스 목표와 같음)
@@ -25,7 +25,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from semantic_cache import DATA, SEED, TARGET_PRECISION, label_paths, load_shop, pick
-from verifier import FEATURES, N_TRAIN, WORD_GROUPS, candidates, curve_from_scores, features
+from verifier import FEATURES, WORD_GROUPS, candidates, curve_from_scores, features, sample_train
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
@@ -37,11 +37,12 @@ COLORS = {"유사도만 (모델 없음)": "#9aa0a6", "로지스틱 회귀": "#ed
 GRID_P = np.round(np.arange(0.0, 1.0001, 0.01), 2)
 GRID_S = np.round(np.arange(0.80, 1.001, 0.005), 3)
 
+# 피처 묶음 (제거 실험용). 서비스 피처(FEATURES)에 들어 있는 것만 실제로 뺀다
 GROUPS = {
     "유사도 (sim, sim_gap)": ["sim", "sim_gap"],
-    "군집 품질 (순도·크기·일관성·사실 비율·업종)": ["purity", "log_size", "consistency", "fact_rate", "same_category"],
-    "문장 표면 (길이·글자 n-gram·숫자)": ["len_q", "len_r", "len_diff", "char2_jacc", "char3_jacc", "digit_q", "digit_r", "digit_mismatch"],
-    "단어군 (시점·의문·배송동작·처리·제품·부정)": [f"{g}_{k}" for g in WORD_GROUPS for k in ("jacc", "only_q", "only_r")],
+    "군집 품질 (순도·크기·일관성·사실 비율)": ["purity", "log_size", "consistency", "fact_rate", "same_category"],
+    "문장 길이 (len_q, len_r)": ["len_q", "len_r", "len_diff", "char2_jacc", "char3_jacc", "digit_q", "digit_r", "digit_mismatch"],
+    "핵심 단어 (배송동작·처리·제품)": [f"{g}_{k}" for g in WORD_GROUPS for k in ("jacc", "only_q", "only_r")],
 }
 LGBM_BASE = dict(n_estimators=2000, learning_rate=0.05, num_leaves=63, min_child_samples=50, subsample=0.8,
                  subsample_freq=1, colsample_bytree=0.8)  # verifier.py 설정
@@ -114,8 +115,7 @@ def main():
     build_texts = set(pd.read_parquet(DATA / "build_texts.parquet")["text"])
 
     # verifier.py와 같은 학습/val/test 구성
-    train = df[(df["split"] == "T") & ~df["text"].isin(build_texts)]
-    train = train.iloc[rng.choice(len(train), size=min(N_TRAIN, len(train)), replace=False)].reset_index(drop=True)
+    train = sample_train(df, build_texts)  # verifier.py와 같은 표본
     v = df[df["split"] == "V"].reset_index(drop=True)
     half = v["consult_id"].map(lambda x: int(hashlib.md5(x.encode()).hexdigest(), 16) % 2)
     val, test = v[half == 0].reset_index(drop=True), v[half == 1].reset_index(drop=True)
@@ -224,9 +224,11 @@ def main():
     print(show.to_string(index=False))
 
     # 5) 특징 묶음 하나씩 빼기 (튜닝된 LightGBM 설정)
-    abl = [{"제외한 특징 묶음": "없음 (33개 전부)", "특징 수": len(FEATURES), "적중률(val)": row["적중률(val)"],
+    abl = [{"제외한 특징 묶음": f"없음 ({len(FEATURES)}개 전부)", "특징 수": len(FEATURES), "적중률(val)": row["적중률(val)"],
             "적중률(test)": row["적중률(test)"], "정밀도(test)": row["정밀도(test)"], "AP(test)": row["AP(test)"]}]
     for gname, gcols in GROUPS.items():
+        if not set(gcols) & set(FEATURES):  # 서비스 피처에 없는 묶음은 건너뜀
+            continue
         cols = [f for f in FEATURES if f not in gcols]
         mm = fit_lgbm(tuned_params, tr, cols, inner)
         score_val_test(lambda X: mm.predict_proba(X[cols])[:, 1], va, te)

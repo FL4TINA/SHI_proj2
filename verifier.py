@@ -1,7 +1,7 @@
 """[실행 순서 4/5] 판정 모델 학습(지도 학습): 1단계(임베딩 유사도)가 넓게 받은 후보를 LightGBM이 "맞는 적중인지" 다시 판정한다.
 
 입력: semantic_cache.py가 만든 캐시와 임베딩
-출력: reports/intent_clean/verifier_lgbm.pkl (서비스에 쓰는 모델), verifier_results.csv (기준값 0.74),
+출력: reports/intent_clean/verifier_lgbm.pkl (서비스에 쓰는 모델), verifier_results.csv (판정 기준값),
       test_scored.parquet (test 문의별 유사도·확률 — 웹·EDA·사람 판정이 읽음)
 다음 단계: model_compare.py (보고용 비교 실험) 또는 run_web.bat (웹 실행)
 
@@ -20,9 +20,13 @@ import lightgbm as lgb
 import numpy as np
 import pandas as pd
 
-from semantic_cache import DATA, SEED, TARGET_PRECISION, embed, label_paths, load_shop, pick
+from semantic_cache import DATA, SEED, TARGET_PRECISION, embed, label_paths, load_shop, pick, stable_order
 
 S_MIN = 0.80               # 1단계 후보 하한 (이 밑으로는 2단계 없이 캐시 미스)
+# 서비스 규칙 (2026-10-08): 글자·숫자가 2개 이하인 문의("네", "뭐죠?")는 앞 대화 없이는 뜻을 알 수 없어 추천하지 않는다.
+# test에서 빠지는 추천은 6건(그중 3건만 맞음): 적중 18.975% → 18.970%, 정밀도 94.838% → 94.848%.
+# 판정 모델의 학습·평가 수치에는 넣지 않고 서비스(server.py, app.py)에서만 적용한다.
+MIN_CHARS = 3
 N_TRAIN = 200_000
 PURITY_BASELINE = 0.9      # 비교 기준: 군집 순도 거르기 + 유사도 기준값 (semantic_cache.py)
 
@@ -36,9 +40,27 @@ WORD_GROUPS = {
     "제품": ["재고", "품절", "입고", "가격", "할인", "사이즈", "색상", "유통기한", "제조", "보관", "사용", "세탁", "맛"],
     "부정": ["안 ", "못", "없", "아직", "않"],
 }
-FEATURES = (["sim", "sim_gap", "purity", "log_size", "consistency", "fact_rate", "same_category",
-             "len_q", "len_r", "len_diff", "char2_jacc", "char3_jacc", "digit_q", "digit_r", "digit_mismatch"]
-            + [f"{g}_{k}" for g in WORD_GROUPS for k in ("jacc", "only_q", "only_r")])
+# 계산할 수 있는 피처 전부 (33개). 서비스 모델은 이 중 FEATURES만 쓴다 (feature_select.py로 고름)
+ALL_FEATURES = (["sim", "sim_gap", "purity", "log_size", "consistency", "fact_rate", "same_category",
+                 "len_q", "len_r", "len_diff", "char2_jacc", "char3_jacc", "digit_q", "digit_r", "digit_mismatch"]
+                + [f"{g}_{k}" for g in WORD_GROUPS for k in ("jacc", "only_q", "only_r")])
+# feature_select.py (2026-10-07): 중요도 낮은 것부터 하나씩 빼며 val 적중률이 시드 잡음(±0.04%p)의 2배 넘게 떨어지기 직전까지 줄인 11개.
+# 33개 → 11개: val 19.80% → 19.77%, test 19.66% → 19.59% (사실상 같음). 근거: reports/feature_select/
+# 10/8 재확인(응답 화자 오류 쌍 복구 후, 시드 5개 평균): 33개 val 19.23% / 11개 19.17% (허용 하한 19.13%), test 19.07% / 19.00%.
+#   이 데이터로 다시 고르면 13개가 나오고 10개가 겹친다. 11개도 허용 범위 안이라 그대로 쓴다.
+FEATURES = ["sim", "sim_gap", "purity", "log_size", "consistency", "fact_rate", "len_q", "len_r",
+            "배송동작_jacc", "처리_only_q", "제품_jacc"]
+
+
+def sample_train(df, build_texts):
+    """판정 모델 학습용 문의: 캐시 구성에 쓰지 않은 학습셋 문의에서 ID 해시 순서로 N_TRAIN개 (다시 실행해도 같은 표본)."""
+    train = df[(df["split"] == "T") & ~df["text"].isin(build_texts)]
+    return train.loc[stable_order(train["qa_id"], "verifier").nsmallest(min(N_TRAIN, len(train))).index].reset_index(drop=True)
+
+
+def too_short(text):
+    """공백·문장부호를 뺀 글자 수가 MIN_CHARS 미만이면 True (추천하지 않음)."""
+    return len(re.sub(r"[^0-9A-Za-z가-힣]", "", text)) < MIN_CHARS
 
 
 def top2(Q, C):
@@ -65,7 +87,7 @@ def words(s, group):
     return {w for w in WORD_GROUPS[group] if w in s}
 
 
-def features(q, s1, s2, c, cache):
+def features(q, s1, s2, c, cache, cols=None):
     rep = cache["rep_text"].to_numpy()[c]
     txt = q["text"].to_numpy()
     f = pd.DataFrame({"sim": s1, "sim_gap": s1 - s2})
@@ -85,7 +107,7 @@ def features(q, s1, s2, c, cache):
         f[f"{g}_jacc"] = [len(a & b) / len(a | b) if a | b else 1.0 for a, b in zip(wq, wr)]
         f[f"{g}_only_q"] = [len(a - b) for a, b in zip(wq, wr)]
         f[f"{g}_only_r"] = [len(b - a) for a, b in zip(wq, wr)]
-    return f[FEATURES]
+    return f[cols if cols is not None else FEATURES]
 
 
 def candidates(q, path, C, cache):
@@ -109,14 +131,12 @@ def main():
     ap.add_argument("--label", default="intent_clean", choices=["intent", "intent_clean", "intent_clean30"])
     label = ap.parse_args().label
     reports, cache_path, cache_emb_path = label_paths(label)  # semantic_cache.py --label 같은 값으로 먼저 실행
-    rng = np.random.default_rng(SEED)
     df = load_shop(label)
     cache = pd.read_parquet(cache_path)
     C = np.load(cache_emb_path)
     build_texts = set(pd.read_parquet(DATA / "build_texts.parquet")["text"])
 
-    train = df[(df["split"] == "T") & ~df["text"].isin(build_texts)]
-    train = train.iloc[rng.choice(len(train), size=min(N_TRAIN, len(train)), replace=False)].reset_index(drop=True)
+    train = sample_train(df, build_texts)
     v = df[df["split"] == "V"].reset_index(drop=True)
     half = v["consult_id"].map(lambda x: int(hashlib.md5(x.encode()).hexdigest(), 16) % 2)
     val, test = v[half == 0].reset_index(drop=True), v[half == 1].reset_index(drop=True)
@@ -133,7 +153,10 @@ def main():
     clf = lgb.LGBMClassifier(n_estimators=2000, learning_rate=0.05, num_leaves=63, min_child_samples=50,
                              subsample=0.8, subsample_freq=1, colsample_bytree=0.8, metric="average_precision",
                              random_state=SEED, verbose=-1)
-    clf.fit(tr["X"], tr["y"][tr["keep"]], eval_set=[(va["X"], va["y"][va["keep"]])],
+    # 조기 종료는 학습셋 안에서 상담 단위로 떼어 둔 10%로 판단한다 (val은 기준값 고르기에만 쓴다)
+    g = tr["q"]["consult_id"].map(lambda x: int(hashlib.md5(x.encode()).hexdigest(), 16) % 10).to_numpy()[tr["keep"]]
+    yk = tr["y"][tr["keep"]]
+    clf.fit(tr["X"][g != 0], yk[g != 0], eval_set=[(tr["X"][g == 0], yk[g == 0])],
             callbacks=[lgb.early_stopping(100, verbose=False)])
     joblib.dump(clf, reports / "verifier_lgbm.pkl")  # 프로토타입(app.py)에서 사용
     for d in (va, te):

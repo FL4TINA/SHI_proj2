@@ -1,0 +1,13 @@
+sim
+sim_gap
+purity
+log_size
+consistency
+len_q
+len_r
+char2_jacc
+digit_q
+배송동작_jacc
+배송동작_only_q
+처리_only_q
+제품_jacc

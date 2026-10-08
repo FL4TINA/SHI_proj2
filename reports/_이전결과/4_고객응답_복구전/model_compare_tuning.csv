@@ -1,0 +1,28 @@
+﻿모델,설정,적중률(val),AP(val)
+로지스틱 회귀,C=0.01,0.1870597558112233,0.9741507803127936
+로지스틱 회귀,C=0.1,0.18721384127729515,0.9741078959965715
+로지스틱 회귀,C=1.0,0.1872578656961728,0.9741025465639022
+로지스틱 회귀,C=10.0,0.1872578656961728,0.9741017738143254
+랜덤 포레스트,"min_samples_leaf=5, max_features=sqrt",0.19781638882366753,0.9799813690590055
+랜덤 포레스트,"min_samples_leaf=5, max_features=0.5",0.1977943766142287,0.9799763799458987
+랜덤 포레스트,"min_samples_leaf=20, max_features=sqrt",0.1958132777647335,0.9803566036307578
+랜덤 포레스트,"min_samples_leaf=20, max_features=0.5",0.19544640760741958,0.980076662698373
+랜덤 포레스트,"min_samples_leaf=50, max_features=sqrt",0.1945512444235736,0.9797414275753695
+랜덤 포레스트,"min_samples_leaf=50, max_features=0.5",0.19430177271660015,0.9797259289883704
+LightGBM,기존 설정,0.19786775064569148,0.9807146279471899
+LightGBM,"num_leaves=31, min_child_samples=20, learning_rate=0.1, colsample_bytree=0.8, reg_lambda=5.0",0.19652500586992253,0.9804359038311532
+LightGBM,"num_leaves=15, min_child_samples=50, learning_rate=0.1, colsample_bytree=0.5, reg_lambda=1.0",0.19665707912655553,0.9804585817036444
+LightGBM,"num_leaves=15, min_child_samples=50, learning_rate=0.1, colsample_bytree=0.8, reg_lambda=1.0",0.19631955858182673,0.9802342748783766
+LightGBM,"num_leaves=63, min_child_samples=100, learning_rate=0.1, colsample_bytree=0.8, reg_lambda=5.0",0.19607742427799954,0.9802800386429493
+LightGBM,"num_leaves=63, min_child_samples=200, learning_rate=0.03, colsample_bytree=0.5, reg_lambda=0.0",0.19623884714721765,0.9805414059460904
+LightGBM,"num_leaves=31, min_child_samples=20, learning_rate=0.05, colsample_bytree=0.5, reg_lambda=0.0",0.19678181498004227,0.9805416071636925
+LightGBM,"num_leaves=63, min_child_samples=100, learning_rate=0.05, colsample_bytree=0.5, reg_lambda=1.0",0.19662772951397042,0.9804505617177364
+LightGBM,"num_leaves=63, min_child_samples=20, learning_rate=0.1, colsample_bytree=0.5, reg_lambda=1.0",0.19692122563982156,0.980633221643045
+LightGBM,"num_leaves=31, min_child_samples=50, learning_rate=0.1, colsample_bytree=1.0, reg_lambda=0.0",0.19650299366048368,0.9802504803220897
+LightGBM,"num_leaves=31, min_child_samples=200, learning_rate=0.1, colsample_bytree=1.0, reg_lambda=5.0",0.19713401033106362,0.980480995296821
+LightGBM,"num_leaves=15, min_child_samples=20, learning_rate=0.03, colsample_bytree=0.5, reg_lambda=5.0",0.19667175393284808,0.9806789196778678
+LightGBM,"num_leaves=127, min_child_samples=200, learning_rate=0.1, colsample_bytree=0.8, reg_lambda=0.0",0.19582795257102606,0.9804901813791702
+LightGBM,"num_leaves=127, min_child_samples=20, learning_rate=0.1, colsample_bytree=0.8, reg_lambda=1.0",0.1968698638177976,0.980037635916741
+LightGBM,"num_leaves=15, min_child_samples=100, learning_rate=0.05, colsample_bytree=1.0, reg_lambda=5.0",0.1960260624559756,0.9802806018418275
+LightGBM,"num_leaves=15, min_child_samples=50, learning_rate=0.1, colsample_bytree=0.5, reg_lambda=5.0",0.19540238318854192,0.9804057617883778
+LightGBM,"num_leaves=31, min_child_samples=50, learning_rate=0.1, colsample_bytree=1.0, reg_lambda=5.0",0.19631955858182673,0.9802909349320936

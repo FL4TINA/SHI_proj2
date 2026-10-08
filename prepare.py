@@ -16,6 +16,7 @@ import re
 import zipfile
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parent
@@ -99,12 +100,34 @@ def report(df):
 SHOP_ENTITIES = ["가격", "수량", "크기", "장소", "조직", "사람", "시간", "날짜", "상품명"]
 
 
-def load_shop():
+def _merge_role(d, cols):
+    """한 쌍(pid)의 질문 묶음 또는 응답 묶음을 한 행으로: 발화문은 순서대로 이어 붙이고 개체는 '|'로 모은다.
+    대부분은 한 문장이라 그대로 쓰고, 여러 문장인 쌍만 묶는다 (속도)."""
+    first = d.drop_duplicates("pid").set_index("pid")
+    res = first[["발화문"] + cols].copy()
+    for c in cols:
+        res[c] = res[c].fillna("").str.strip()
+    multi = d[d["pid"].duplicated(keep=False)]
+    if len(multi):
+        j = multi.groupby("pid", sort=False).agg(
+            {"발화문": " ".join, **{c: (lambda s: "|".join(v for v in s.fillna("").str.strip() if v)) for c in cols}})
+        res.loc[j.index, j.columns] = j
+    return first, res
+
+
+def load_shop(debug=False):
     """소상공인 고객 주문 질의-응답: 데이터 명세의 '질의응답셋'(상담번호 + QA번호)으로 고객 질문(q)과 점원 응답(a)을 짝짓는다.
 
-    쓰는 셋: 질문 1개 + 응답 1개이고, 질문자가 고객(c)·응답자가 점원(s)인 셋.
-    빼는 셋(이상치): 질문·응답 누락이나 중복, 점원이 묻고 고객이 답한 셋(고객 문의가 아님), 질문자·응답자가 같은 셋(발화자 라벨 오류).
-    빠진 개수는 reports/data_quality_shop.csv에 남긴다.
+    명세(구축 가이드라인 v1.6, 2.4.2): QA세트는 Q-A, Q-Q-A, Q-Q-Q-A-A 등 다양하게 구성될 수 있다.
+    그래서 한 셋을 상담내순번 순서로 읽어 '이어진 질문 묶음 + 뒤따르는 응답 묶음'을 한 쌍으로 만든다.
+      - 묶음 안의 여러 문장은 이어 붙인다 (Q-Q-A → 질문 두 문장을 하나로).
+      - 한 셋에 질문 묶음이 여러 번 나오면(Q-A-Q-A: 두 질의응답에 번호가 하나로 붙음) 쌍을 나눈다.
+      - 셋 맨 앞에 질문보다 먼저 나온 응답은 다른 셋의 것(번호 오류)으로 보고 뺀다.
+    쓰는 쌍: 질문이 모두 고객(c)·응답이 모두 점원(s)이고, 응답이 질문보다 뒤에 나온 쌍.
+             + 질문·응답이 모두 고객으로 표시됐지만 상담에 질의응답셋이 하나뿐인 쌍 (응답의 발화자 표시 오류, 대부분 디지털가전).
+    빼는 것(이상치): 응답 없는 질문·질문 없는 응답, 점원이 묻고 고객이 답한 쌍(고객 문의가 아님), 화자가 섞인 쌍(발화자 라벨 오류),
+                    응답 순번이 질문과 같은 쌍(순서를 알 수 없음). 빠진 개수는 reports/data_quality_shop.csv에 남긴다.
+    debug=True면 검증용 중간 결과(원천 행, 쌍별 판정, 중복 제거 전 데이터)도 돌려준다 (validate_prep.py).
     """
     parts = []
     for path in sorted(RAW_SHOP.glob("*.zip")):
@@ -118,37 +141,76 @@ def load_shop():
     for col in ["발화자", "QA여부", "발화문"]:
         raw[col] = raw[col].str.strip()
     raw["seq"] = pd.to_numeric(raw["상담내순번"], errors="coerce")
+    raw["idx"] = pd.to_numeric(raw["IDX"], errors="coerce")
     ok = raw["seq"].notna() & raw["발화자"].isin(["c", "s"]) & raw["QA여부"].isin(["q", "a"]) & raw["발화문"].fillna("").ne("")
     quality = [("원천 행", n_raw), ("형식 이상 행 (열 밀림, 허용값 밖, 빈 발화) 제외", int((~ok).sum()))]
-    raw = raw[ok].sort_values(["split", "카테고리", "상담번호", "seq"]).reset_index(drop=True)
+    raw = raw[ok].copy()
     raw["consult_id"] = raw["split"] + "|" + raw["카테고리"] + "|" + raw["상담번호"]
     raw["qa_id"] = raw["consult_id"] + "|" + raw["QA번호"]
+    # 한 셋의 발화를 붙여 놓고 상담내순번(같으면 파일 순서) 순으로 읽는다
+    raw = raw.sort_values(["qa_id", "seq", "idx"]).reset_index(drop=True)
 
-    # 질의응답셋 구성 점검: 질문·응답 개수와 질문자·응답자
-    sets = raw.groupby("qa_id").agg(n_q=("QA여부", lambda s: (s == "q").sum()), n_a=("QA여부", lambda s: (s == "a").sum()))
-    q = raw[raw["QA여부"] == "q"].drop_duplicates("qa_id").set_index("qa_id")
-    a = raw[raw["QA여부"] == "a"].drop_duplicates("qa_id").set_index("qa_id")
-    one = sets.index[(sets["n_q"] == 1) & (sets["n_a"] == 1)]
-    who = q.loc[one, "발화자"] + "→" + a.loc[one, "발화자"]
-    quality += [("질의응답셋 전체", len(sets)),
+    isq = raw["QA여부"].eq("q")
+    sets = pd.DataFrame({"n_q": isq.groupby(raw["qa_id"]).sum(), "n_a": (~isq).groupby(raw["qa_id"]).sum()})
+    quality += [("질의응답셋 전체 (상담번호+QA번호)", len(sets)),
                 ("셋 이상: 질문만 있음 (응답 누락)", int(((sets.n_q >= 1) & (sets.n_a == 0)).sum())),
-                ("셋 이상: 응답만 있음 (질문 누락)", int(((sets.n_q == 0) & (sets.n_a >= 1)).sum())),
-                ("셋 이상: 질문 또는 응답이 2개 이상", int(((sets.n_q >= 1) & (sets.n_a >= 1) & ((sets.n_q > 1) | (sets.n_a > 1))).sum())),
-                ("정상 셋 (질문 1 + 응답 1)", len(one))]
-    quality += [(f"정상 셋 중 질문자→응답자 {k}" + {"c→s": " (사용)", "s→c": " (점원 질문, 제외)"}.get(k, " (발화자 라벨 오류, 제외)"), int(v))
-                for k, v in who.value_counts().items()]
-    use = who.index[who == "c→s"]
-    qq, aa = q.loc[use], a.loc[use]
+                ("셋 이상: 응답만 있음 (질문 누락)", int(((sets.n_q == 0) & (sets.n_a >= 1)).sum()))]
+
+    # 질문 묶음이 시작될 때마다 쌍 번호를 올린다. 0번 = 셋 맨 앞에 질문보다 먼저 나온 응답
+    first = raw["qa_id"].ne(raw["qa_id"].shift())
+    start = isq & (first | raw["QA여부"].shift().eq("a"))
+    raw["blk"] = start.astype(int).groupby(raw["qa_id"]).cumsum()
+    lead = (raw["blk"] == 0) & raw["qa_id"].map(sets["n_q"] >= 1)
+    quality.append(("셋 앞에 질문보다 먼저 나온 응답 행 (다른 셋의 번호 오류) 제외", int(lead.sum())))
+    r = raw[raw["blk"] > 0].copy()
+    r["pid"] = r["qa_id"] + "#" + r["blk"].astype(str)
+    rq, spk = r["QA여부"].eq("q"), r["발화자"]
+    by = r["pid"]
+    st = pd.DataFrame({
+        "n_q": rq.groupby(by, sort=False).sum(), "n_a": (~rq).groupby(by, sort=False).sum(),
+        "q_c": (rq & spk.eq("c")).groupby(by, sort=False).sum(), "q_s": (rq & spk.eq("s")).groupby(by, sort=False).sum(),
+        "a_s": (~rq & spk.eq("s")).groupby(by, sort=False).sum(), "a_c": (~rq & spk.eq("c")).groupby(by, sort=False).sum(),
+        "q_last": r["seq"].where(rq).groupby(by, sort=False).max(), "a_first": r["seq"].where(~rq).groupby(by, sort=False).min(),
+    })
+    st["qa_id"] = r.drop_duplicates("pid").set_index("pid").loc[st.index, "qa_id"]
+    noans = st["n_a"] == 0
+    pairs = st[~noans]
+    quality.append(("응답이 뒤따르지 않는 질문 묶음 제외 (응답 누락, 응답이 앞에만 있던 경우 포함)", int((noans & st["qa_id"].map(sets["n_a"] >= 1)).sum())))
+    quality.append(("질문 묶음 + 응답 묶음 쌍 (명세: Q-A, Q-Q-A, Q-A-A 등)", len(pairs)))
+    quality.append(("  └ 한 셋에서 나온 두 번째 이후 쌍 (Q-A-Q-A: 질의응답 둘에 번호가 하나)", int((pairs.index.str.rsplit("#", n=1).str[1] != "1").sum())))
+    quality.append(("  └ 여러 문장을 이어 붙인 쌍 (질문 또는 응답이 2문장 이상)", int(((pairs.n_q > 1) | (pairs.n_a > 1)).sum())))
+    # 질문·응답이 모두 고객(c)으로 표시된 쌍 중 질의응답셋이 하나뿐인 상담: 98%가 디지털가전이고 답이 "네, 교환 가능합니다"처럼
+    # 점원의 말이다 → 응답의 발화자 표시만 잘못된 정상 질의응답으로 보고 쓴다 (validate_prep.py V2, 2026-10-08)
+    sets_in_consult = raw.groupby("consult_id")["qa_id"].nunique()
+    one_set = pairs["qa_id"].str.rsplit("|", n=1).str[0].map(sets_in_consult).eq(1).to_numpy()
+    who = np.select([(pairs.q_c == pairs.n_q) & (pairs.a_s == pairs.n_a), (pairs.q_s == pairs.n_q) & (pairs.a_c == pairs.n_a),
+                     (pairs.q_c == pairs.n_q) & (pairs.a_c == pairs.n_a) & one_set],
+                    ["c→s", "s→c", "c→c 셋 1개"], "섞임")
+    for k, label in [("c→s", "질문자→응답자 c→s"), ("s→c", "질문자→응답자 s→c (점원 질문, 제외)"),
+                     ("c→c 셋 1개", "질문·응답 모두 고객으로 표시, 상담에 질의응답셋 1개 (응답의 발화자 표시 오류로 보고 사용)"),
+                     ("섞임", "질문자·응답자가 같거나 섞임 (발화자 라벨 오류, 제외)")]:
+        quality.append((label, int((who == k).sum())))
+    cs = pairs[np.isin(who, ["c→s", "c→c 셋 1개"])]
+    tie = cs["a_first"] <= cs["q_last"]
+    quality.append(("  └ 사용할 쌍 중 응답 순번이 질문과 같음 (순서를 알 수 없음, 제외)", int(tie.sum())))
+    use = cs.index[~tie]
     quality.append(("사용한 고객 문의 → 점원 응답 쌍", len(use)))
+
+    u = r[r["pid"].isin(use)]
+    q0, q = _merge_role(u[u["QA여부"] == "q"], SHOP_ENTITIES)
+    _, a = _merge_role(u[u["QA여부"] == "a"], SHOP_ENTITIES)
+    q0, q, a = q0.loc[use], q.loc[use], a.loc[use]
+    blk = use.str.rsplit("#", n=1).str[1]
     out = pd.DataFrame({
-        "consult_id": qq["consult_id"].to_numpy(), "qa_id": qq.index.to_numpy(), "split": qq["split"].to_numpy(),
-        "category": qq["카테고리"].to_numpy(), "seq": qq["seq"].to_numpy(),
-        "intent": qq["인텐트"].to_numpy(), "sentiment": qq["감성"].to_numpy(), "text": qq["발화문"].to_numpy(),
-        "reply": aa["발화문"].to_numpy(),
+        "consult_id": q0["consult_id"].to_numpy(),
+        "qa_id": np.where(blk == "1", q0["qa_id"].to_numpy(), q0["qa_id"].to_numpy() + "-" + blk.to_numpy()),
+        "split": q0["split"].to_numpy(), "category": q0["카테고리"].to_numpy(), "seq": q0["seq"].to_numpy(),
+        "intent": q0["인텐트"].to_numpy(), "sentiment": q0["감성"].to_numpy(), "text": q["발화문"].to_numpy(),
+        "reply": a["발화문"].to_numpy(),
     })
     for e in SHOP_ENTITIES:
-        out[f"ent_{e}"] = qq[e].fillna("").str.strip().to_numpy()
-    reply_ents = aa[SHOP_ENTITIES].to_numpy()
+        out[f"ent_{e}"] = q[e].to_numpy()
+    reply_ents = a[SHOP_ENTITIES].to_numpy()
     out["reply_tmpl"] = [templatize(t, dict(zip(SHOP_ENTITIES, ev))) for t, ev in zip(out["reply"], reply_ents)]
     out["reply_has_fact"] = out["reply"] != out["reply_tmpl"]
     out["norm"] = out["text"].map(normalize)
@@ -162,6 +224,7 @@ def load_shop():
     train_keys = set(key[out["split"] == "T"])
     quality.append(("완전 중복 (업종·문의·답장 동일) 제거", int(dup.sum())))
     quality.append(("  └ 그중 검증셋 행이 학습셋과 똑같던 것 (누수)", int((dup & (out["split"] == "V") & key.isin(train_keys)).sum())))
+    predup = out
     out = out[~dup].reset_index(drop=True)
     quality.append(("최종 고객 문의 → 점원 응답 쌍", len(out)))
     seq_dup = raw.groupby("consult_id")["seq"].apply(lambda s: s.duplicated().any())
@@ -169,6 +232,8 @@ def load_shop():
     pd.DataFrame(quality, columns=["항목", "개수"]).to_csv(ROOT / "reports" / "data_quality_shop.csv", index=False, encoding="utf-8-sig")
     for k, v in quality:
         print(f"  {k}: {v:,}")
+    if debug:
+        return out, n_raw, dict(raw=raw, r=r, pairs=pairs.assign(who=who), tie=tie, predup=predup, dup=dup, key=key)
     return out, n_raw
 
 

@@ -84,13 +84,23 @@ def make():
     print(f"검토자 1인당 {len(key) // 2}건, 각 건은 2명이 판정")
 
 
+def read_sheet(f):
+    """엑셀에서 저장하면 'CSV UTF-8'이 아니라 ANSI(cp949)로 바뀌는 경우가 있어 둘 다 읽는다."""
+    for enc in ("utf-8-sig", "cp949"):
+        try:
+            return pd.read_csv(f, encoding=enc, dtype=str).fillna("")
+        except UnicodeDecodeError:
+            continue
+    raise ValueError(f"{f.name}: 인코딩을 알 수 없음 (CSV UTF-8로 다시 저장해 주세요)")
+
+
 def analyze():
     key = pd.read_csv(OUT / "_key.csv", encoding="utf-8-sig")
     marks = {}
     for r in RATERS:
         f = OUT / f"검토_{r}.csv"
         if f.exists():
-            d = pd.read_csv(f, encoding="utf-8-sig", dtype=str).fillna("")
+            d = read_sheet(f)
             marks[r] = d.set_index(d["번호"].astype(int))["판정"].str.strip().str.upper()
     for r, m in marks.items():
         print(f"검토자 {r}: 판정 {m.isin(VALID).sum()}/{len(m)}건")
@@ -135,6 +145,9 @@ def analyze():
             both = marks[a].index.intersection(marks[b].index)
             x, y = marks[a][both], marks[b][both]
             ok = x.isin(VALID) & y.isin(VALID)
+            if not ok.any():
+                print(f"  {a}–{b}: 두 사람 모두 판정한 건이 아직 없음")
+                continue
             print(f"  {a}–{b}: {ok.sum()}건, 단순 일치 {(x[ok] == y[ok]).mean():.1%}, kappa {kappa(x[ok], y[ok]):.2f}")
     print(f"\n저장: {OUT / '결과.csv'}, {OUT / '정밀도.csv'} — '불일치' 건은 두 사람이 함께 보고 정해 주세요")
 

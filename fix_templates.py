@@ -52,6 +52,32 @@ RULES = [
     ("처리도와 → 처리 도와", re.compile(r"(처리|접수|출고|발송|교환|반품)도와"), r"\1 도와"),
     ("니 다 → 니다", re.compile(r"니 다(?=[ .!?,]|$)"), "니다"),
     ("문장 끝 마침표 뒤 띄어쓰기", re.compile(r"([다요죠까])\.(?=[가-힣{])"), r"\1. "),
+    # 10/7 재검토에서 추가 (음성 전사의 띄어쓰기 오류가 여러 틀에 반복됨)
+    ("내 일 → 내일", re.compile(r"(?<![가-힣])내 일(?=[ 받출발중오까도은이에로정쯤]|$)"), "내일"),
+    ("금 일 → 금일", re.compile(r"(?<![가-힣])금 일(?=[ 출발중오까도은이에로정])"), "금일"),
+    ("점안 내드 → 점 안내드", re.compile(r"점안 내드"), "점 안내드"),
+    ("안 내드리 → 안내드리", re.compile(r"(?<=[ 을를])안 내드(?=[리려렸립])"), "안내드"),
+    ("꺼 같 → 것 같", re.compile(r"꺼 같"), "것 같"),
+    ("되여 → 되어", re.compile(r"되여"), "되어"),
+    ("현제 → 현재", re.compile(r"현제"), "현재"),
+    ("문의주 신제품 → 문의 주신 제품", re.compile(r"문의 ?주 신 ?(제품|상품|부분)"), r"문의 주신 \1"),
+    ("문의하 신상품 → 문의하신 상품", re.compile(r"문의하 ?신 ?(제품|상품)"), r"문의하신 \1"),
+    ("단독울 → 단독 울", re.compile(r"단독울"), "단독 울"),
+    ("{칸} +{칸} → {칸} + {칸}", re.compile(r"\} ?\+ ?\{"), "} + {"),
+    ("점죄송 → 점 죄송", re.compile(r"점(죄송|고개|대단히|미리)"), r"점 \1"),
+    # 10/8 재검토에서 추가
+    ("꺼에요 → 거예요", re.compile(r"꺼에요"), "거예요"),
+    ("이였 → 이었", re.compile(r"이였"), "이었"),
+    ("다음주·이번주·담주 → 다음 주·이번 주", re.compile(r"(다음|이번)주|담주"), lambda m: (m.group(1) or "다음") + " 주"),
+    ("전자렌지 → 전자레인지", re.compile(r"전자렌지"), "전자레인지"),
+    ("택배 사측 → 택배사 측", re.compile(r"택배 사(측|물류|지연|분류|전산)"), r"택배사 \1"),
+    ("입고 가 지연 → 입고가 지연", re.compile(r"입고 가 (?=지연|늦)"), "입고가 "),
+    ("네오늘 → 네 오늘", re.compile(r"^(네|넵|예)(?=오늘|금일|당일|내일|지금|주문|상품|해당|확인|정사이즈|신생아|완제품)"), r"\1 "),
+    ("네.죄송 → 네. 죄송", re.compile(r"^(네|넵|예)\.(?=[가-힣])"), r"\1. "),
+    ("되 실 → 되실", re.compile(r"되 실(?= )"), "되실"),
+    ("점이 해 부탁 → 점 이해 부탁", re.compile(r"점이 해 부탁"), "점 이해 부탁"),
+    ("인하 여 → 인하여", re.compile(r"인하 여"), "인하여"),
+    ("있사 오니 → 있사오니", re.compile(r"있사 오니"), "있사오니"),
     ("겹친 공백", re.compile(r" {2,}"), " "),
 ]
 
@@ -97,6 +123,9 @@ def run(label="intent_clean"):
     ch = pd.concat(changes)
     out = ROOT / "reports" / label / "template_changes.csv"
     ch.to_csv(out, index=False, encoding="utf-8-sig")
+    # 엑셀로 보는 캐시 목록도 교정된 답장으로 다시 쓴다 (semantic_cache.py가 처음 쓴 파일을 덮어씀)
+    cache.drop(columns="rep_idx", errors="ignore").sort_values("size", ascending=False).to_csv(
+        ROOT / "reports" / label / "cache_entries.csv", index=False, encoding="utf-8-sig")
     print(f"답장 틀 {int((cache['reply1_raw'] != '').sum() + (cache['reply2_raw'] != '').sum()):,}개 중 {len(ch):,}개 수정 "
           f"(수정표 {len(manual):,}개 중 {used:,}개 반영) → {out}")
 

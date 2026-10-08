@@ -21,7 +21,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from semantic_cache import DATA, EMB_MODEL  # noqa: E402
-from verifier import S_MIN, features, top2  # noqa: E402
+from verifier import S_MIN, features, too_short, top2  # noqa: E402
 
 LABEL = "intent_clean"
 REP = ROOT / "reports" / LABEL
@@ -91,8 +91,11 @@ def judge(text, category):
     return float(s[0]), int(c[0]), float(p[0])
 
 
-def is_hit(s, p, cfg, thr):
-    return (s >= thr) if cfg["col"] == "sim" else (s >= S_MIN) & (p >= thr)
+def is_hit(s, p, cfg, thr, texts):
+    if cfg["col"] == "sim":
+        return s >= thr
+    short = np.array([too_short(t) for t in texts])  # 너무 짧은 문의는 AI 판정에서 추천하지 않음
+    return (s >= S_MIN) & (p >= thr) & ~short
 
 
 def decision_card(s, p, entry, hit, label_ok):
@@ -164,7 +167,7 @@ with tab_replay:
     rows = conv[conv["consult_id"].isin(ss.replay_ids)]
     rows = rows.set_index("consult_id").loc[ss.replay_ids].reset_index()  # 고른 순서대로
     s_all, c_all, p_all = judge_many(rows["text"], rows["category"])
-    hit_all = is_hit(s_all, p_all, cfg, thr)
+    hit_all = is_hit(s_all, p_all, cfg, thr, rows["text"])
     ok_all = rows[LABEL].to_numpy() == cache["intent"].to_numpy()[c_all]
 
     k1, k2, k3, k4 = st.columns(4)
@@ -205,7 +208,7 @@ with tab_chat:
         ss.text, ss.category = text, category
         s, c, p = judge(text, category)
         score = s if cfg["col"] == "sim" else p
-        hit = score >= thr and (cfg["col"] == "sim" or s >= S_MIN)
+        hit = score >= thr and (cfg["col"] == "sim" or (s >= S_MIN and not too_short(text)))
         ss.current = {"text": text, "s": s, "c": c, "p": p, "hit": hit, "mode": mode, "thr": thr, "more": False}
         ss.n_query += 1
         ss.n_hit += int(hit)
@@ -233,6 +236,8 @@ with tab_chat:
                 st.rerun()
         else:
             st.error(f"캐시 미스 — LLM을 호출합니다 ({cur['mode']}, 기준값 {cur['thr']:.2f})")
+            if cfg["col"] != "sim" and too_short(cur["text"]):
+                st.caption("문의가 너무 짧아(글자 2개 이하) 앞 대화 없이는 뜻을 알 수 없어 추천하지 않습니다.")
             st.markdown(info)
         if cur["more"] or not cur["hit"]:
             st.markdown("**LLM 응답** (프로토타입에는 LLM이 연결되어 있지 않아, 예시 문의면 데이터의 실제 가게 답장을 대신 표시)")

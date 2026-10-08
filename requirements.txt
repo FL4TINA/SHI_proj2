@@ -13,3 +13,4 @@ uvicorn==0.54.0
 streamlit==1.64.0
 ipykernel<7  # 7.x는 VS Code Jupyter 확장과 연결이 안 될 수 있음
 notebook>=7  # run_eda.bat (브라우저로 EDA.ipynb 열기)
+tabulate
