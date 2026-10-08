@@ -4,7 +4,6 @@ OPENAI_API_KEY가 비어 있으면 get_llm()이 MockLLM을 돌려준다.
 """
 
 import json
-import re
 import time
 from dataclasses import dataclass
 from typing import Protocol
@@ -12,10 +11,8 @@ from typing import Protocol
 import openai
 from openai import OpenAI
 
-from .prompts import SLOT_NAMES, build_messages
+from .prompts import build_messages, find_slots
 from .settings import Settings
-
-SLOT_PATTERN = re.compile(r"\{(" + "|".join(SLOT_NAMES) + r")\}")
 
 
 class LLMError(Exception):
@@ -47,10 +44,6 @@ def calc_cost_krw(input_tokens: int, output_tokens: int, settings: Settings) -> 
         input_tokens * settings.llm_price_in_usd_per_1m + output_tokens * settings.llm_price_out_usd_per_1m
     ) / 1_000_000
     return round(usd * settings.usd_krw, 4)
-
-
-def find_slots(text: str) -> list[str]:
-    return list(dict.fromkeys(SLOT_PATTERN.findall(text)))
 
 
 class OpenAILLM:

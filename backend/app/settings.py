@@ -19,13 +19,12 @@ class Settings(BaseSettings):
     usd_krw: float = 1400
     llm_timeout_seconds: float = 15
 
-    model_source: str = "none"
-    # 캐시 판정 2단계 (ML 팀원 모델 기준):
-    # 1단계: 가장 가까운 캐시와의 유사도가 similarity_threshold 이상이면 후보
-    # 2단계: LightGBM "같은 질문일 확률"(hit_prob)이 default_threshold 이상이면 적중
-    # TODO(ML팀 연결): similarity_threshold는 Verifier(local/mlflow) 구현에서 사용
-    default_threshold: float = 0.76
-    similarity_threshold: float = 0.8
+    model_source: str = "none"  # none | mock | local | mlflow
+    # 캐시 판정: 가장 가까운 캐시를 찾고, LightGBM "같은 질문일 확률"(hit_prob)이 이 값 이상이면 적중.
+    # ML 쪽 validation 선정값 (ML 답변 L-03). 반올림하면 경계 근처 판정이 달라지므로 그대로 쓴다.
+    # 유사도 필터(옛 SIMILARITY_THRESHOLD 0.8)는 쓰지 않는다 (ML 답변 L-02).
+    # TODO(ML팀 연결): 실제 모델(local/mlflow)에서는 전달 폴더의 thresholds.json 값을 기본값으로 쓴다
+    default_threshold: float = 0.8175606002894978
 
     # PostgreSQL (루트 docker-compose.yml의 postgres 서비스).
     # 백엔드는 dev container 안에서 돌기 때문에 Windows에 열린 5432 포트를 host.docker.internal로 찾아간다.

@@ -152,7 +152,7 @@ function SuggestionResult({ result, busy, error, onUse, onRegenerate, onReject }
           {/* 응답마다 목록 전체가 새로 바뀌고 순서가 바뀌지 않아서, 여기서는 순서 번호를 key로 써도 된다 */}
           {result.suggestions.map((suggestion, index) =>
             result.suggestions.length > 1 ? (
-              // 답장이 2개면(캐시 적중) 눌러서 고른다
+              // 답장이 2개 이상이면 눌러서 고른다 (캐시 적중이어도 같은 답장은 백엔드가 합쳐서 1개만 올 수 있다)
               <li key={index}>
                 <button
                   type="button"

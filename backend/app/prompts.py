@@ -4,11 +4,20 @@
 string.Template의 $이름 치환을 쓰면 중괄호는 손대지 않는다.
 """
 
+import re
 from string import Template
 
-# 빈칸(개체명) 9종. ML 팀원 데이터의 ent_* 컬럼과 같은 이름이어야 캐시 답장 틀과 LLM 답장의 빈칸이 일치한다.
-# 프롬프트 문구와 빈칸 찾기 정규식(llm.py)이 모두 이 목록에서 만들어진다.
-SLOT_NAMES = ["가격", "수량", "크기", "장소", "조직", "사람", "시간", "날짜", "상품명"]
+# 빈칸 10종: 개체명 9종(ML 데이터의 ent_* 컬럼과 같은 이름) + {숫자}.
+# {숫자}는 실제 캐시 답장 틀에 391번 나와서 추가했다 (ML 답변 L-08, 2026-10-07).
+# 프롬프트 문구와 빈칸 찾기 정규식이 모두 이 목록에서 만들어진다. 프론트엔드 slots.js와 같은 목록이어야 한다.
+SLOT_NAMES = ["가격", "수량", "크기", "장소", "조직", "사람", "시간", "날짜", "상품명", "숫자"]
+
+SLOT_PATTERN = re.compile(r"\{(" + "|".join(SLOT_NAMES) + r")\}")
+
+
+def find_slots(text: str) -> list[str]:
+    """문장 속 {빈칸} 이름 목록 (나온 순서, 중복 없이). 10종이 아닌 {모름} 같은 것은 빈칸이 아니다."""
+    return list(dict.fromkeys(SLOT_PATTERN.findall(text)))
 
 _SYSTEM_TEMPLATE = """너는 소상공인 사장님을 돕는 고객 문의 답장 초안 작성 도우미다.
 업종: $category

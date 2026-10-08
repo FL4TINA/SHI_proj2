@@ -1,8 +1,8 @@
 # semcache backend
 
-소상공인 문의 답장 초안 API (FastAPI). 현재 단계: **캐시 없는 챗봇(B1)**, 저장소는 PostgreSQL.
+소상공인 문의 답장 초안 API (FastAPI). 현재 단계: **B2 가짜 판정기**, 저장소는 PostgreSQL.
 
-> 임시 구현: 캐시 판정은 아직 없다(항상 미적중). ML 모델이 완성되면 교체한다 (루트 `CLAUDE.md`의 "임시 구현" 표 참고).
+> 임시 구현: 실제 ML 판정 모델은 아직 없다. `MODEL_SOURCE=mock`이면 가짜 판정기, `none`이면 항상 미적중. ML 모델이 완성되면 `local`/`mlflow`로 교체한다 (루트 `CLAUDE.md`의 "임시 구현" 표 참고).
 
 ## 실행
 
@@ -26,6 +26,25 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 - 설정은 저장소 루트의 `.env`를 읽는다 (`.env.example` 참고). DB 접속 값은 `POSTGRES_*`.
 - 서버가 시작할 때 `app` 스키마와 테이블 5개(conversations, messages, decisions, feedback, events)를 만든다. 이미 있으면 그대로 둔다.
 - `OPENAI_API_KEY`가 비어 있으면 목업 답장(MockLLM)으로 동작한다. `GET /api/model`의 `llm_provider`로 확인.
+- `MODEL_SOURCE=mock`이면 가짜 판정기로 캐시 적중 흐름(캐시 답장 2개, 비용 0원)을 볼 수 있다. `GET /api/model`의 `verifier`로 확인. `.env`를 바꾸면 백엔드를 다시 켠다 (`--reload`는 `.py`만 감지).
+
+### 가짜 판정기 (`MODEL_SOURCE=mock`)
+
+`data/mock_cache.csv`의 캐시 20개로 판정한다. 실제 모델과 같은 순서다 (유사도 필터 없음).
+
+1. 가장 가까운 캐시: 대표 문의와 글자 단위로 비교한 유사도(`difflib`)가 가장 높은 캐시
+2. 적중 확률: 유사도에서 시작해 **시점 단어**(금일·오늘·내일·~요일 등)나 **숫자**가 다르면 0.6을 곱한다
+3. 확률 ≥ 기준값(`DEFAULT_THRESHOLD`, 0.8175606002894978)이면 적중. 미적중이어도 가장 가까운 캐시·답장 틀을 돌려준다
+
+| 예 | 결과 |
+|---|---|
+| 금일 출고되나요? | 적중 (유사도 1.0) → 캐시 답장 2개 |
+| 금요일 출고되나요? | 미적중 (유사도 0.95지만 시점 단어가 달라 확률 0.57) → AI 생성 |
+| 몇 개 들어 있나요? | 적중, 빈칸 `{숫자}` |
+| 복용 방법 알려주세요 | 적중, 답장 틀 1개뿐인 캐시 |
+| 샘플 받을 수 있나요? | 적중, 두 답장이 같은 캐시 → 1개만 추천 |
+
+글자 비교라 대표 문의와 거의 같은 문장만 적중한다 ("환불 되나요?"는 미적중). 예시 문의는 `GET /api/examples`.
 - 브라우저: http://localhost:8000/docs 에서 직접 요청을 보내볼 수 있다.
 
 ## curl 예시
@@ -82,6 +101,8 @@ curl -s localhost:8000/api/conversations/1
 | GET | `/api/decisions?limit=20` | 최근 판정 목록 (피드백 포함) |
 | GET | `/api/logs?limit=100&type=` | 처리 이력 로그 (최신순): 대화 생성·메시지·판정·LLM 호출·다시 생성·피드백·오류 |
 | GET | `/api/stats` | 메시지·캐시 적중·LLM 호출·다시 생성·피드백 수, 실제 비용. 절감률 항목은 아직 null |
+| GET | `/api/simulation` | 기준값별 처리 비율·정밀도 곡선 `{source, default_threshold, rows[46]}` (시뮬레이션 화면용, 지금은 임시 데이터) |
+| GET | `/api/examples?category=` | 예시 문의 `[{category, text, expected}]` (`expected`: 가짜 판정기 기준 hit/miss). 없는 업종 422 |
 | GET | `/api/categories` | 업종 14개 (AI-Hub 데이터 기준) |
 | GET | `/api/model` | 판정 방식, 모델 버전, LLM 제공자·모델 |
 | GET | `/healthz`, `/readyz` | 상태 확인 |
@@ -96,11 +117,15 @@ app/
   main.py      API 라우터
   settings.py  .env 읽기
   llm.py       LLMClient (OpenAILLM / MockLLM), 비용 계산
-  prompts.py   답장 프롬프트 ({날짜} 빈칸 보존을 위해 string.Template 사용)
-  verifier.py  캐시 판정 인터페이스, NoCacheVerifier  # TODO(ML팀 연결)
-  pipeline.py  문맥 필터 → 캐시 판정 → LLM
+  prompts.py   답장 프롬프트, 빈칸 10종(SLOT_NAMES)·빈칸 찾기 ({날짜} 보존을 위해 string.Template 사용)
+  verifier.py  캐시 판정 인터페이스, NoCacheVerifier, MockVerifier  # TODO(ML팀 연결)
+  pipeline.py  문맥 필터 → 캐시 판정 → (같은 답장 합치기) → LLM
   db.py        PostgreSQL 테이블 정의(app 스키마), 연결, 테이블 생성
   store.py     대화·판정·피드백·로그 저장/조회 (db.py의 테이블 사용)
+data/          가짜 판정기·화면용 임시 데이터  # TODO(ML팀 연결): ML 쪽 데이터로 교체
+  mock_cache.csv       캐시 20개 ({숫자} 빈칸, 답장 1개, 같은 답장 2개인 캐시 포함)
+  mock_simulation.csv  기준값 0.50~0.95 곡선 (임시 값)
+  mock_examples.csv    업종별 예시 문의 + 가짜 판정기 기준 예상 결과
 tests/         pytest (MockLLM·가짜 OpenAI 클라이언트·가짜 Verifier, 실제 API 호출 없음)
 ```
 

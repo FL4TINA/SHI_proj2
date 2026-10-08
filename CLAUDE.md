@@ -12,12 +12,16 @@
 - 프론트엔드: React + Vite + JavaScript(TypeScript 아님), Recharts
 - LLM: OpenAI API, 모델명은 환경 변수 LLM_MODEL(기본 gpt-4o)
 
-## 결정 사항 (2026-10-06 회의, 자세히: docs/meeting/2026-10-06_스택_아키텍처.md)
-- 서비스 본체는 이 저장소의 React + FastAPI다. ML 팀원 코드(`server.py`의 판정 로직)는 Verifier로 연결하는 판정 엔진이다.
-- 판정은 2단계: 유사도 ≥ `SIMILARITY_THRESHOLD`(0.8) → LightGBM 확률 ≥ `DEFAULT_THRESHOLD`(0.76)이면 캐시 적중.
+## 결정 사항
+2026-10-06 회의(docs/meeting/2026-10-06_스택_아키텍처.md)에서 정하고, 2026-10-07 ML 답변(docs/meeting/ML_답변_2026-10-07.md)으로 고쳤다.
+ML 답변은 ML 쪽 AI가 정리한 답변안이라, "제안 수용"·"수정 제안" 항목은 ML 팀원의 사람 확인이 남아 있다 (docs/PROGRESS.md 5-2).
+- 서비스 본체는 이 저장소의 React + FastAPI다. ML 팀원의 판정 로직은 Verifier로 연결하는 판정 엔진이다. ML 쪽이 판정 패키지 `semcache_core`(`load()` / `Engine.recommend()`)를 버전 고정 wheel로 제공하고, 백엔드는 특징 계산을 따로 만들지 않는다.
+- 판정은 정책 1개(`all`): 가장 가까운 캐시(658개)를 찾고 → LightGBM 확률 ≥ 기준값이면 캐시 적중. 유사도 필터(옛 0.8)는 쓰지 않는다. CatBoost·재랭커는 쓰지 않는다.
+- 기준값은 validation 선정값 **0.8175606002894978** (반올림하지 않는다, `DEFAULT_THRESHOLD`). 모델 연결 후에는 전달 폴더의 `thresholds.json`이 유일한 원천이고, 요청마다 보낸 `threshold`는 그 요청에만 적용한다. `SIMILARITY_THRESHOLD`는 없앴다.
 - 업종 14개: 가구인테리어, 건강, 기타, 디지털가전, 병원, 뷰티, 생활잡화, 슈퍼, 식품, 음식점, 의류, 출산육아, 카페, 패션 (데이터 category 값과 글자까지 같게).
-- 답장 빈칸은 개체명 9종: {가격} {수량} {크기} {장소} {조직} {사람} {시간} {날짜} {상품명}. 백엔드 정의는 `backend/app/prompts.py`의 `SLOT_NAMES` 한 곳.
-- ML 팀원 학습 환경은 Python 3.10이다. B3에서 모델 파일을 3.13에서 읽을 수 있게 scikit-learn·LightGBM 버전을 학습 환경과 맞춘다.
+- 답장 빈칸은 개체명 9종 {가격} {수량} {크기} {장소} {조직} {사람} {시간} {날짜} {상품명}에 **{숫자}를 더한 10종**이다 (실제 캐시에 {숫자}가 391번 나와서 추가, 2026-10-08 반영). 백엔드 정의는 `backend/app/prompts.py`의 `SLOT_NAMES` 한 곳, 프론트엔드는 `frontend/src/slots.js`.
+- 캐시 답장 틀은 보통 2개지만 1개뿐이거나 두 개가 같은 캐시가 있다. 서비스 서버가 같은 답장을 하나로 합치고, 화면은 1개여도 정상 동작해야 한다.
+- ML 학습·서비스 환경은 Python 3.13이다. 판정 모델은 LightGBM 자체 형식(`.txt`)으로 받는다. 라이브러리 버전은 ML 쪽 CPU 환경(torch 2.12.0+cpu 후보 등)에 맞춰 B3에서 고정한다.
 
 ## 핵심 설계 규칙
 - 캐시 판정은 Verifier 인터페이스 뒤에 숨긴다. MODEL_SOURCE=none|mock|local|mlflow 로 구현을 고른다.
@@ -33,7 +37,8 @@ ML 모델이 아직 없고 배포 구성 전이라 아래는 임시 구현이다
 
 | 항목 | 지금 (임시) | 교체 후 | 위치 |
 |---|---|---|---|
-| 캐시 판정 | `MODEL_SOURCE=none` (NoCacheVerifier, 항상 미적중) | ML 팀원 모델 (`local` / `mlflow`) | `backend/app/verifier.py` |
+| 캐시 판정 | `MODEL_SOURCE=none`(항상 미적중) / `mock`(가짜 판정기, 글자 비교) | ML 팀원 모델 (`local` / `mlflow`). mock은 개발·테스트용으로 남긴다 | `backend/app/verifier.py` |
+| 시뮬레이션·예시 데이터 | 임시 CSV (`mock_simulation.csv`, `mock_examples.csv`) | ML 쪽 validation 곡선 CSV, 업종별 예시 문의 | `backend/data/`, `/api/simulation`·`/api/examples` |
 | 절감률·추정 절감액 | 계산하지 않음 (`/api/stats`에서 null) | 기능 완성 후 계산식 확정 | `/api/stats` |
 | 모델 로딩 상태 | `/readyz`가 DB 연결만 확인 (DB가 꺼지면 503) | 모델 로딩(약 25초) 전에는 503 | `backend/app/main.py` |
 | docker-compose | postgres만 (백엔드는 dev container에서 uvicorn 직접 실행) | backend + postgres (+ mlflow) | 루트 `docker-compose.yml` |

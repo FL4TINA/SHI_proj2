@@ -1,3 +1,4 @@
+import csv
 from datetime import datetime
 from typing import Literal
 
@@ -10,7 +11,7 @@ from .llm import LLMError, get_llm
 from .pipeline import decision_response, handle_message, regenerate
 from .settings import Settings, get_settings
 from .store import ConversationStore, FeedbackExistsError
-from .verifier import get_verifier
+from .verifier import DATA_DIR, get_verifier
 
 # 업종 14개 (AI-Hub 「소상공인 고객 주문 질의-응답」의 category 값과 글자까지 같아야 한다)
 CATEGORIES = [
@@ -127,6 +128,32 @@ class EventOut(BaseModel):
     conversation_id: int | None
     decision_id: int | None
     data: dict
+
+
+class SimulationRow(BaseModel):
+    threshold: float
+    hit_rate: float  # 처리 비율: 전체 문의 중 캐시로 추천한 비율
+    accuracy: float  # 정밀도: 추천한 것 중 맞은 비율
+    correct_per_100: float  # 100건당 맞는 캐시 추천
+    wrong_per_100: float  # 100건당 틀린 캐시 추천
+    llm_per_100: float  # 100건당 LLM 호출 (미적중)
+
+
+class SimulationOut(BaseModel):
+    source: str  # "mock"(임시 데이터) | ML 쪽 실제 곡선 이름
+    default_threshold: float  # 지금 서버의 기본 기준값 (0.01 간격 격자에 없을 수 있다)
+    rows: list[SimulationRow]
+
+
+class ExampleOut(BaseModel):
+    category: str
+    text: str
+    expected: Literal["hit", "miss"]  # 가짜 판정기 기준 예상 결과
+
+
+def _read_csv(name: str) -> list[dict]:
+    with (DATA_DIR / name).open(encoding="utf-8", newline="") as f:
+        return list(csv.DictReader(f))
 
 
 class StatsOut(BaseModel):
@@ -312,6 +339,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/stats", response_model=StatsOut)
     def stats() -> dict:
         return app.state.store.stats()
+
+    @app.get("/api/simulation", response_model=SimulationOut)
+    def simulation() -> dict:
+        """기준값별 처리 비율·정밀도 곡선 (시뮬레이션 화면용)."""
+        # TODO(ML팀 연결): 임시 곡선. ML 쪽 validation 곡선(validation_threshold_curve_all_*.csv)을 받으면 교체
+        return {
+            "source": "mock",
+            "default_threshold": settings.default_threshold,
+            "rows": _read_csv("mock_simulation.csv"),
+        }
+
+    @app.get("/api/examples", response_model=list[ExampleOut])
+    def examples(category: str | None = None) -> list[dict]:
+        """예시 문의 (채팅 화면 예시 버튼용). category를 주면 그 업종만."""
+        if category is not None and category not in CATEGORIES:
+            raise HTTPException(status_code=422, detail=f"없는 업종입니다: {category}")
+        # TODO(ML팀 연결): 임시 예시. ML 쪽 업종별 예시 문의를 받으면 교체
+        rows = _read_csv("mock_examples.csv")
+        return [r for r in rows if category is None or r["category"] == category]
 
     @app.get("/api/categories")
     def categories() -> list[str]:

@@ -75,13 +75,13 @@ def test_openai_llm_api_error_raises(settings):
         _llm(settings, FakeCompletions(error=error)).generate("꽃집", [], "언제 와요?", [])
 
 
-def test_prompt_lists_all_nine_slots():
+def test_prompt_lists_all_ten_slots():
     system = build_messages("식품", [], "언제 와요?", [])[0]["content"]
     for name in SLOT_NAMES:
         assert "{" + name + "}" in system
-    assert len(SLOT_NAMES) == 9
+    assert len(SLOT_NAMES) == 10  # 개체명 9종 + {숫자}
 
 
 def test_find_slots_uses_entity_names():
-    text = "{상품명} {크기}는 {날짜} {시간}에 {조직} 택배로 {장소}에 도착합니다. {가격}, {수량}, {사람}, {모름}"
-    assert find_slots(text) == ["상품명", "크기", "날짜", "시간", "조직", "장소", "가격", "수량", "사람"]  # {모름}은 빈칸 아님
+    text = "{상품명} {크기}는 {날짜} {시간}에 {조직} 택배로 {장소}에 도착합니다. {가격}, {수량}, {사람}, {숫자}개, {모름}"
+    assert find_slots(text) == ["상품명", "크기", "날짜", "시간", "조직", "장소", "가격", "수량", "사람", "숫자"]  # {모름}은 빈칸 아님

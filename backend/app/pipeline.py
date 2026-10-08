@@ -18,6 +18,21 @@ def is_context_dependent(text: str) -> bool:
     return len(stripped) < MIN_LENGTH or stripped in SHORT_REPLIES or bool(DEMONSTRATIVE.match(stripped))
 
 
+def unique_templates(templates: list[dict]) -> list[dict]:
+    """같은 문장의 답장 틀은 하나만, 빈 문장은 빼고 순서는 그대로 둔다.
+
+    실제 캐시에는 두 답장이 똑같거나 하나뿐인 캐시가 있다 (ML 답변 L-08). 같은 답장을 두 번 보여주지 않는다.
+    """
+    seen = set()
+    result = []
+    for template in templates:
+        text = template["text"].strip()
+        if text and text not in seen:
+            seen.add(text)
+            result.append(template)
+    return result
+
+
 def _elapsed_ms(start: float) -> int:
     return int((time.perf_counter() - start) * 1000)
 
@@ -118,7 +133,10 @@ def handle_message(
 
     skipped = is_context_dependent(text)
     result = None if skipped else verifier.recommend(text, category, threshold)
-    references = [t["text"] for t in result.templates] if result else []
+    templates = unique_templates(result.templates) if result else []
+    references = [t["text"] for t in templates]
+    # 적중이어도 보여줄 답장 틀이 없으면 LLM으로 보낸다
+    cache_hit = bool(result and result.hit and templates)
 
     common = {
         "conversation_id": conversation_id,
@@ -130,18 +148,18 @@ def handle_message(
         "verifier": verifier.name,
         "model_version": verifier.model_version,
         "skipped_by_filter": skipped,
-        "hit": bool(result and result.hit),
+        "hit": cache_hit,
         "similarity": result.similarity if result else None,
         "hit_prob": result.hit_prob if result else None,
         "cluster": result.cluster if result else None,
         "reference_templates": references,
     }
 
-    if result and result.hit:
+    if cache_hit:
         decision = store.add_decision(
             **common,
             source="cache",
-            suggestions=result.templates[:2],
+            suggestions=templates[:2],
             llm_model=None,
             input_tokens=0,
             output_tokens=0,

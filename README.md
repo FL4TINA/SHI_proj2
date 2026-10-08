@@ -25,11 +25,46 @@ CLAUDE.md        프로젝트 규칙
 1. Docker Desktop을 켠다.
 2. VS Code에서 이 폴더를 열고 `Ctrl+Shift+P` → **Dev Containers: Reopen in Container**
 3. `.env.example`을 복사해 루트에 `.env`를 만들고 `OPENAI_API_KEY`를 채운다. 비워 두면 목업 답장으로 동작한다.
-4. **Windows 터미널**에서 저장소 루트로 가서 PostgreSQL을 켠다 (한 번 켜 두면 Docker Desktop과 함께 자동으로 켜진다).
+4. **Windows 터미널**에서 저장소 루트로 가서 PostgreSQL을 켠다 (아래 "DB 서버"). 한 번 켜 두면 Docker Desktop과 함께 자동으로 켜진다.
+
+## DB 서버 (Windows 터미널, 저장소 루트)
+
+PostgreSQL은 Docker 컨테이너로 돈다. `docker` 명령은 **dev container 안에는 없으므로** Windows 터미널(PowerShell)에서 저장소 루트(`docker-compose.yml`이 있는 폴더)로 가서 실행한다.
+DB가 꺼져 있으면 백엔드가 "PostgreSQL에 연결할 수 없습니다"로 시작하지 않는다.
+
+켜기
 
 ```bash
 docker compose up -d postgres
 ```
+
+상태 확인 (`STATUS`에 `healthy`가 보이면 준비 완료)
+
+```bash
+docker compose ps
+```
+
+끄기 (데이터는 남는다)
+
+```bash
+docker compose stop postgres
+```
+
+로그 보기 (켜지지 않을 때)
+
+```bash
+docker compose logs --tail 50 postgres
+```
+
+DB 안 직접 보기 (psql, 나갈 때는 `\q`)
+
+```bash
+docker compose exec postgres psql -U semcache -d semcache
+```
+
+- 접속 값(사용자·비밀번호·DB 이름)은 `.env`의 `POSTGRES_*`를 쓴다. `.env`가 없으면 `semcache` / `change-me` / `semcache`.
+- 데이터는 Docker 볼륨(`pgdata`)에 저장된다. `docker compose down -v`는 **데이터까지 모두 지우므로** 주의한다.
+- 테이블 구조 변경·초기화는 [`backend/README.md`](backend/README.md)의 "DB 변경 기록", "DB 초기화"를 본다.
 
 ## 실행 (컨테이너 터미널)
 
