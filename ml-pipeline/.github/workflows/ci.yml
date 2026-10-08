@@ -1,0 +1,54 @@
+# 실제 고객 데이터 없이 Python 3.13·Kedro·MLflow·Docker 실행 구조를 자동 검사한다.
+name: Python 3.13 and MLOps
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DO_NOT_TRACK: '1'
+      MLFLOW_DISABLE_AGENT_HINT: '1'
+      ML_PIPELINE_TRACKING: '0'  # 기존 테스트 격리. MLflow 통합 테스트는 자체 서버에서 켠다.
+    steps:
+      - uses: actions/checkout@v7
+      # 프로젝트 단독 저장소와 SHI 저장소의 ml-pipeline 하위 폴더 모두 지원한다.
+      - name: Locate project
+        shell: bash
+        run: |
+          if [ -f ml-pipeline/pyproject.toml ]; then
+            echo 'ML_PROJECT_DIR=ml-pipeline' >> "$GITHUB_ENV"
+          else
+            echo 'ML_PROJECT_DIR=.' >> "$GITHUB_ENV"
+          fi
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: '**/requirements/requirements-training.lock.txt'
+      - name: Install pinned dependencies
+        working-directory: ${{ env.ML_PROJECT_DIR }}
+        run: |
+          python -m pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r requirements/requirements-training.lock.txt
+          python -m pip install --no-deps -e .
+          python -m pip check
+      - name: Test pipeline and real MLflow lifecycle
+        working-directory: ${{ env.ML_PROJECT_DIR }}
+        run: python -m unittest discover -s tests -p 'test_*.py'
+      - name: Validate Docker and create source release
+        working-directory: ${{ env.ML_PROJECT_DIR }}
+        run: |
+          docker compose --profile '*' config --quiet
+          python scripts/package_core.py
+          python scripts/package_release.py
+      # 이미지 빌드까지만 한다. 저장소에 자동 공개하거나 모델을 자동 승인하지 않는다.
+      - name: Build Python 3.13 web and CPU training images
+        working-directory: ${{ env.ML_PROJECT_DIR }}
+        run: |
+          python scripts/build-runtime.py --ensure --cpu
+          docker compose build viz mlflow ml-pipeline-cpu
+          docker compose run --rm --no-deps ml-pipeline-cpu python -c "import sys,torch,mlflow; assert sys.version_info[:2]==(3,13); assert torch.version.cuda is None; print(sys.version,torch.__version__,mlflow.__version__)"

@@ -1,0 +1,45 @@
+# 실행 한 번을 실험 한 번으로 기록한다. 로컬 실행은 D: data 안 SQLite, Docker는 mlflow 서비스로 보낸다.
+mlops:
+  enabled: true
+  experiment: shi-shop-qa
+  tracking_uri: null  # MLFLOW_TRACKING_URI 환경변수가 우선한다.
+  registered_model: shi-semantic-cache
+  log_comparison_models: true
+  log_review_samples: false  # 기본 보고서는 집계·그림만. 고객 문장 검토표는 로컬에 보관한다.
+  hash_inputs: true  # 입력 파일 SHA-256. 파일 내용을 펼치지 않고 작은 묶음으로 읽는다.
+  fail_on_tracking_error: true  # 기록 실패를 성공한 학습처럼 표시하지 않는다.
+  deployment:
+    lock_dir: data/09_tracking/deployment  # 같은 모델 배포자는 이 폴더를 공유해야 한다.
+  serving:
+    candidate_similarity: null  # 신규 학습과 같게. 실제 전달값은 학습 메타에서 확인
+    allowed_categories: []  # 비어 있으면 업종 제한 없음. 적용 업종을 정하면 목록을 넣는다.
+  promotion:
+    quality_policy_confirmed: false  # 아래 숫자는 검토안. 담당자 합의 후 true
+    min_val_precision: 0.95
+    min_val_hits: 200
+    max_validation_coverage_drop: 0.01  # Champion보다 최대 1%p 감소. 같은 validation 자료로 비교
+    min_test_precision: 0.95
+    min_test_hit_rate: 0.01
+    min_test_hits: 100
+    require_human_review: true  # 팀의 실제 답변 검토 승인도 필요. 서비스에서는 사장님이 확인한다.
+  # 백엔드 규격이 오면 conf/local에서 이 항목만 바꾼다. 지금은 준비/검사만 가능하다.
+  handoff:
+    samples:
+      count: 10
+      tolerance: 0.01
+      path: null  # 담당자가 확인한 sample_10.csv
+      expected: null  # 담당자가 확인한 expected.json
+    backend:
+      contract_confirmed: false  # 상대 담당과 요청/응답/교체 방식 확인 후 true.
+      base_url: ""
+      reload_path: /admin/reload
+      ready_path: /readyz
+      model_path: /api/model
+      bundle_version_field: bundle_version  # 검증한 묶음 식별자도 같은지 확인
+      version_field: model_version  # 중첩 응답이면 model.version처럼 지정.
+      token_env: MODEL_ADMIN_TOKEN  # 토큰 값은 설정 파일에 넣지 않는다.
+      token_header: Authorization
+      token_prefix: "Bearer "
+      reload_body: {version: ""}  # 지정할 MLflow 등록 버전 번호. --version으로도 전달 가능.
+      timeout_seconds: 180
+      poll_seconds: 1

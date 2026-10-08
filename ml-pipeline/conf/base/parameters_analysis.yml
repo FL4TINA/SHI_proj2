@@ -1,0 +1,31 @@
+# 전체 EDA. 파일 앞부분 표본이 아닌 전체 전처리 완료 자료를 집계한다.
+analysis:
+  memory_limit: 256MB  # 큰 집계는 임시 디스크를 사용한다.
+  n_jobs: 2
+  noise_min_repetitions: 5  # 같은 문장이 5회 이상 나온 경우의 라벨 혼합 비율.
+  length_plot_limit: 150  # 그림만 제한. 길이 CSV는 전체 구간 보존.
+  merge_suggestion_rate: 0.1  # T에서만 계산한 병합 제안. 자동 적용 안 함.
+  merge_min_rows: 30
+
+# 모델별 학습 조건은 parameters_comparison_<모델>.yml에 있다. 여기서는 결합·분석 공통 조건만 정한다.
+comparison:
+  selected_models: null  # null은 전체 비교. 목록이면 선택한 모델과 필수 부품만 실행.
+  composite_search: null  # null은 옛 고정 구조 유지. 후보군 설정이면 해당 조합들을 생성.
+  composites: true  # 두/세 모델 확률 결합과 1차→2차 조건부 계산도 함께 비교.
+  run_ablation: true  # 특징 묶음을 빼 보는 실험. 웹 빠른 탐색에서는 생략 가능.
+  voting_lgb_weights: [0.25, 0.5, 0.75]  # 결합 비율은 val만 보고 선택.
+  cascade_boundaries: [[0.05, 0.8], [0.1, 0.9], [0.2, 0.95]]  # [확실한 거절 미만, 확실한 승인 초과]
+
+# 사람 검토 표본과 비용 계산 가정. 단가를 모르므로 금액은 기본적으로 계산하지 않는다.
+reporting:
+  seed: 42
+  review_sample_size: 100  # 채택 문의에서 무작위 추출. 답변 내용은 팀원이 O/X로 검토.
+  diagnostic_sample_per_label: 50  # 의도 정답/오답별 진단용. 전체 정확도 계산용 아님.
+  similarity_baselines: [0.65, 0.90]
+  daily_queries: 1000
+  days_per_month: 30
+  input_tokens: null
+  output_tokens: null
+  input_price_per_million: null
+  output_price_per_million: null
+  currency: USD

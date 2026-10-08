@@ -1,0 +1,28 @@
+# 이 모델만의 학습 조건. 다른 모델의 나무 수·학습률을 참조하지 않는다.
+comparison_lightgbm_tuned:
+  n_estimators: 2000
+  early_stopping_rounds: 100
+  subsample: 0.8  # 튜닝 LGB 자체의 행 사용 비율. 기본 LGB 설정과 독립이다.
+  trials: 16
+  num_leaves:
+  - 15
+  - 31
+  - 63
+  - 127
+  min_child_samples:
+  - 20
+  - 50
+  - 100
+  - 200
+  learning_rate:
+  - 0.03
+  - 0.05
+  - 0.1
+  colsample_bytree:
+  - 0.5
+  - 0.8
+  - 1.0
+  reg_lambda:
+  - 0.0
+  - 1.0
+  - 5.0

@@ -1,0 +1,70 @@
+# Python 패키지를 어떤 도구로 묶을지 정한다.
+[build-system]
+requires = [
+    "setuptools",
+]
+build-backend = "setuptools.build_meta"
+
+# 패키지 이름·Python 버전·공통 라이브러리 목록.
+[project]
+requires-python = ">=3.13,<3.14"
+name = "ml_pipeline"
+readme = "README.md"
+dynamic = [
+    "version",
+]
+dependencies = [
+    "kedro~=1.7.0",
+    "kedro-datasets[json]>=7.0,<10.0",
+    "pandas>=2.2,<3.0",
+    "pyarrow>=16.0",
+    "duckdb>=1.5,<2.0",
+    "numpy>=2.2,<2.3",
+    "scikit-learn~=1.7.0",
+    "lightgbm~=4.7.0",
+    "xgboost-cpu==3.4.1",
+    "catboost==1.2.10",
+    "joblib>=1.5,<2.0",
+    "matplotlib>=3.9,<4.0",
+    "mlflow==3.16.1",
+]
+
+# 임베딩·웹·노트북 기능별로 필요한 추가 라이브러리 묶음.
+[project.optional-dependencies]
+embedding = ["torch==2.11.0", "sentence-transformers~=6.1.0"]
+viz = ["kedro-viz~=12.5.0"]
+notebooks = ["jupyterlab>=4.0", "notebook>=7.0"]
+
+
+# 설치 후 사용할 명령 이름과 실행 함수의 연결.
+[project.scripts]
+ml-pipeline = "ml_pipeline.__main__:main"
+ml-pipeline-ops = "ml_pipeline.ops:main"
+
+# 버전은 src/ml_pipeline/__init__.py의 __version__에서 읽는다.
+[tool.setuptools.dynamic.version]
+attr = "ml_pipeline.__version__"
+
+# 실제 Python 코드는 src 아래에서 찾는다.
+[tool.setuptools.packages.find]
+where = [
+    "src",
+]
+namespaces = false
+
+# 설치 패키지에 기본 규칙·웹 HTML·JS·CSS도 함께 넣는다.
+[tool.setuptools.package-data]
+ml_pipeline = ["resources/*.json", "resources/*.csv", "resources/*.js", "resources/*.css", "resources/*.html"]
+
+# Kedro가 프로젝트 패키지와 코드 위치를 찾을 설정.
+[tool.kedro]
+package_name = "ml_pipeline"
+project_name = "ml-pipeline"
+kedro_init_version = "1.7.0"
+tools = "['None']"
+example_pipeline = "False"
+source_dir = "src"
+
+# Kedro 프로젝트 식별 정보. 실행 시 전송 여부는 별도 환경 설정에서 정한다.
+[tool.kedro_telemetry]
+project_id = "383e00f7ec434f02ae3e1587ae367402"

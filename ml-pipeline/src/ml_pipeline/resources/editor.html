@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ko"><!-- 문자 인코딩과 화면 크기를 설정하고 이 페이지 전용 CSS·JS를 읽는다. --><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>전처리 작업실 · ML Pipeline</title><link rel="stylesheet" href="/editor/assets/editor.css">
+<script defer src="/editor/assets/editor.js"></script></head>
+<!-- 상단 이동 링크와 전처리 편집 화면의 시작. --><body><header><a href="/editor/workbench">학습 · 실험 비교</a><a class="brand" href="/">ML Pipeline</a><span>전처리 작업실</span><a href="/editor/eda">데이터 탐색 · EDA</a><a href="/">흐름도 보기 ↗</a></header>
+<main>
+  <div class="intro"><div><p class="eyebrow">PREPROCESSING</p><h1>컬럼을 바꾸고, 결과를 확인하세요.</h1><p>원천 자료는 그대로 두고 설정으로 전처리를 바꿉니다.</p></div><span class="badge">설정 → 미리보기 → 실행</span></div>
+  <div id="message" role="status" aria-live="polite">설정을 불러오는 중…</div>
+<!-- 1단계: 원천 CSV와 처리 방법을 고르고 다른 컬럼 이름은 필수 항목에 연결한다. -->  <section><div class="section-title"><span class="number">1</span><div><h2>자료와 전처리 방법</h2><p>미리보기는 선택한 CSV의 앞 200행을 사용합니다.</p></div></div>
+    <div class="form-grid"><label>샘플 파일<select id="source"></select></label><label>전처리 방법<select id="method"><option value="mldata">MLData 기본 방식</option><option value="minimal">최소 정리</option><option value="custom_example">유니코드 정리 예시</option></select></label>
+    <label>CSV 인코딩<select id="encoding"><option value="utf-8-sig">UTF-8 (BOM 포함)</option><option value="utf-8">UTF-8</option><option value="cp949">CP949 (한글 Windows)</option></select></label>
+    <label>CSV 구분자<select id="delimiter"><option value=",">쉼표 (,)</option><option value="tab">탭</option><option value=";">세미콜론 (;)</option><option value="|">세로 막대 (|)</option></select></label></div>
+    <div class="options"><label><input type="checkbox" id="lowercase" checked> 비교용 문장 소문자 정리</label><label><input type="checkbox" id="reactions" checked> 비교용 문장의 ㅋㅋ·ㅠㅠ 정리 <small>MLData 방식</small></label><button id="inspect" class="secondary">원천 컬럼 읽기</button></div>
+    <details><summary>원천 CSV 컬럼 연결 <span>문의·상담번호 등의 이름이 다를 때</span></summary><p class="hint">왼쪽 필수 항목에 해당하는 실제 CSV 컬럼을 연결하세요. 원천 파일은 수정하지 않습니다.</p><div id="mapping" class="mapping-grid"></div></details>
+  </section>
+<!-- 2·3단계: 기존 결과 컬럼 이름을 바꾸고 새 컬럼을 만드는 규칙을 입력한다. -->  <div class="edit-grid"><section><div class="section-title"><span class="number">2</span><div><h2>결과 컬럼 이름 바꾸기</h2><p>예: text → 문의, reply → 답변</p></div></div><div class="column-heading"><span>현재 이름</span><span>저장할 이름</span></div><div id="renames" class="rename-list"></div><p class="hint">학습 단계는 변경된 이름을 자동으로 연결합니다.</p></section>
+  <section><div class="section-title"><span class="number">3</span><div><h2>새 컬럼 추가</h2><p>복사·글자 수·고정값 등을 선택하세요.</p></div></div><div id="additions"></div><button id="add" class="secondary">+ 컬럼 추가</button><p class="hint">예: 문의_길이 = 문의의 글자 수. 새 컬럼은 결과에 저장되며, 새 학습 특징으로 쓰는 연결은 별도입니다.</p></section></div>
+<!-- 현재 설정으로 미리보기, 로컬 설정 저장, 전체 전처리 실행을 선택한다. -->  <div class="action-bar"><span id="draft-state">현재 설정</span><div><button id="preview" class="secondary">변경 미리보기</button><button id="save" class="secondary">설정 저장</button><button id="run" class="primary">전처리 실행</button></div></div>
+<!-- 미리보기 결과. JavaScript가 응답을 받으면 숨김을 해제하고 전후 표를 채운다. -->  <section id="preview-section" hidden><div class="section-title"><span class="number">4</span><div><h2>변경 전 · 변경 후</h2><p id="preview-info"></p></div></div><div class="preview-grid"><div><h3>컬럼 변경 전</h3><div id="before" class="table-wrap"></div></div><div><h3>컬럼 변경 후</h3><div id="after" class="table-wrap"></div></div></div></section>
+<!-- 5단계: 실행 상태·최근 로그·완료된 결과와 다운로드 링크를 표시한다. -->  <section><div class="section-title"><span class="number">5</span><div><h2>실행 결과</h2><p>전체 원천 자료를 처리합니다. 결과는 실행별 폴더에 저장되어 기존 전처리·모델 결과를 유지합니다.</p></div></div><div class="job-toolbar"><select id="history" aria-label="실행 기록"><option value="">실행 기록 없음</option></select><span id="job-status">아직 실행하지 않았습니다.</span><button id="cancel" class="secondary" hidden>실행 중지</button></div><p id="output-path" class="output-path"></p><div id="downloads" class="downloads" hidden></div><div id="result" class="table-wrap"></div><details id="logs"><summary>실행 로그</summary><pre id="log"></pre></details></section>
+</main><footer>설정은 conf/local에, 실행 결과는 data/web_runs에 보관합니다.</footer></body></html>
