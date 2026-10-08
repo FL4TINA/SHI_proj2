@@ -368,6 +368,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {
             "verifier": app.state.verifier.name,
             "model_version": app.state.verifier.model_version,
+            # 설정 화면의 "기본값" (TODO(ML팀 연결): 실제 모델이면 thresholds.json 값)
+            "default_threshold": settings.default_threshold,
             "llm_provider": app.state.llm.provider,
             "llm_model": app.state.llm.model,
         }

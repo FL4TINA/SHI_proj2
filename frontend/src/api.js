@@ -66,6 +66,22 @@ export function regenerate(decisionId) {
   return request(`/decisions/${decisionId}/regenerate`, { method: 'POST' })
 }
 
+// GET /api/model → { verifier, model_version, default_threshold, llm_provider, llm_model }
+export function getModel() {
+  return request('/model')
+}
+
+// GET /api/simulation → { source, default_threshold, rows: [{threshold, hit_rate, accuracy, correct_per_100, wrong_per_100, llm_per_100}] }
+// source가 "mock"이면 임시 곡선이다 (TODO(ML팀 연결): 백엔드가 실제 곡선 CSV를 읽게 바뀌면 source가 바뀐다)
+export function getSimulation() {
+  return request('/simulation')
+}
+
+// GET /api/examples?category= → [{ category, text, expected }] (지금 업종의 예시 문의)
+export function getExamples(category) {
+  return request(`/examples?category=${encodeURIComponent(category)}`)
+}
+
 // GET /api/stats → 메시지·캐시 적중·LLM 호출 수, 실제 비용 등
 export function getStats() {
   return request('/stats')

@@ -55,7 +55,8 @@ def test_invalid_threshold_is_422(client):
 
 def test_model_info_reports_mock(client):
     assert client.get("/api/model").json() == {
-        "verifier": "none", "model_version": None, "llm_provider": "mock", "llm_model": "mock",
+        "verifier": "none", "model_version": None, "default_threshold": 0.8175606002894978,
+        "llm_provider": "mock", "llm_model": "mock",
     }
 
 

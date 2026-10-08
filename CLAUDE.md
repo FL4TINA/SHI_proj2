@@ -4,7 +4,8 @@
 - 사장님용 답장 도우미 챗봇이다. 고객 메시지가 오면 답장 초안을 만들고, 사장님이 확인해서 고른다.
 - LLM 비용을 줄이는 것이 목적이다. 반복 문의는 저장된 답장 틀(캐시)로 처리하고, 캐시가 맞지 않을 때만 LLM(OpenAI)을 호출한다.
 - 캐시 적중 판정은 ML 팀원이 만든다(bge-m3 임베딩 → 최근접 군집 검색 → LightGBM).
-- 나는 프론트엔드와 백엔드를 맡는다. ML 학습 코드, Kedro, Airflow는 만들지 않는다.
+- 나는 프론트엔드와 백엔드를 맡는다. ML 학습 코드와 Kedro 파이프라인은 만들지 않는다 (Kedro는 ML 쪽이 학습·모델 묶음 만들기에 쓴다).
+- Airflow는 쓰지 않는다 (2026-10-08 확인). 재학습·모델 교체는 사람이 시작하고, 파이프라인 담당이 스크립트나 curl로 `POST /admin/reload`를 부른다.
 
 ## 환경
 - Windows + WSL2(Ubuntu), Docker Desktop(Kubernetes 활성화)
@@ -38,7 +39,7 @@ ML 모델이 아직 없고 배포 구성 전이라 아래는 임시 구현이다
 | 항목 | 지금 (임시) | 교체 후 | 위치 |
 |---|---|---|---|
 | 캐시 판정 | `MODEL_SOURCE=none`(항상 미적중) / `mock`(가짜 판정기, 글자 비교) | ML 팀원 모델 (`local` / `mlflow`). mock은 개발·테스트용으로 남긴다 | `backend/app/verifier.py` |
-| 시뮬레이션·예시 데이터 | 임시 CSV (`mock_simulation.csv`, `mock_examples.csv`) | ML 쪽 validation 곡선 CSV, 업종별 예시 문의 | `backend/data/`, `/api/simulation`·`/api/examples` |
+| 시뮬레이션·예시 데이터 | 임시 CSV (`mock_simulation.csv`, `mock_examples.csv`). 화면에 "임시 데이터" 표시 | ML 쪽 validation 곡선 CSV, 업종별 예시 문의 (교체 순서: `docs/PROGRESS.md` 5-4) | `backend/data/`, `/api/simulation`·`/api/examples` |
 | 절감률·추정 절감액 | 계산하지 않음 (`/api/stats`에서 null) | 기능 완성 후 계산식 확정 | `/api/stats` |
 | 모델 로딩 상태 | `/readyz`가 DB 연결만 확인 (DB가 꺼지면 503) | 모델 로딩(약 25초) 전에는 503 | `backend/app/main.py` |
 | docker-compose | postgres만 (백엔드는 dev container에서 uvicorn 직접 실행) | backend + postgres (+ mlflow) | 루트 `docker-compose.yml` |

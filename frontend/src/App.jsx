@@ -1,6 +1,14 @@
 import { useEffect, useState } from 'react'
 import './App.css'
-import { createConversation, getConversation, listConversations, regenerate, sendFeedback, sendMessage } from './api.js'
+import {
+  createConversation,
+  getConversation,
+  getExamples,
+  listConversations,
+  regenerate,
+  sendFeedback,
+  sendMessage,
+} from './api.js'
 import CategorySelect from './components/CategorySelect.jsx'
 import ChatPanel from './components/ChatPanel.jsx'
 import CustomerList from './components/CustomerList.jsx'
@@ -8,7 +16,9 @@ import SuggestionCard from './components/SuggestionCard.jsx'
 import TabBar from './components/TabBar.jsx'
 import DashboardPage from './pages/DashboardPage.jsx'
 import LogPage from './pages/LogPage.jsx'
-import PlaceholderPage from './pages/PlaceholderPage.jsx'
+import SettingsPage from './pages/SettingsPage.jsx'
+import SimulationPage from './pages/SimulationPage.jsx'
+import { useThreshold } from './threshold.js'
 
 const TABS = [
   { id: 'chat', label: '채팅 응대' },
@@ -25,14 +35,14 @@ const CATEGORIES = [
 ]
 const DEFAULT_CATEGORY = '식품' // 처음 선택된 업종
 
-// 캐시 판정 시연용 대조 예시 (ML 모델 연결 후: 앞은 캐시 적중, 뒤는 AI 생성이 나와야 한다)
-const EXAMPLES = ['금일 출고되나요?', '금요일 출고되나요?']
-
 // 여러 컴포넌트가 함께 쓰는 상태는 공통 부모인 App이 가진다.
 function App() {
   // 지금 보이는 화면. 라우터 없이 이 값 하나로 화면을 바꾼다
   const [tab, setTab] = useState('chat')
+  // 기준값은 설정 화면과 함께 쓰는 전역 상태(Context)에서 읽는다. props로 받지 않는다
+  const { threshold } = useThreshold()
   const [category, setCategory] = useState(DEFAULT_CATEGORY)
+  const [examples, setExamples] = useState([]) // 지금 업종의 예시 문의 (채팅 화면 예시 버튼)
   const [conversations, setConversations] = useState([]) // 왼쪽 고객 목록
   const [listError, setListError] = useState(null)
   const [conversationId, setConversationId] = useState(null) // 지금 고른 고객(대화)
@@ -68,6 +78,22 @@ function App() {
       ignore = true
     }
   }, []) // 빈 배열 = 처음 한 번만
+
+  // 업종이 바뀔 때마다 그 업종의 예시 문의를 불러온다. 예시는 없어도 되는 기능이라 실패하면 버튼만 숨긴다.
+  // TODO(ML팀 연결): 지금은 가짜 판정기 기준 임시 예시(backend/data/mock_examples.csv). ML 쪽 예시를 받으면 백엔드 파일만 바꾼다
+  useEffect(() => {
+    let ignore = false
+    getExamples(category)
+      .then((rows) => {
+        if (!ignore) setExamples(rows.map((row) => row.text))
+      })
+      .catch(() => {
+        if (!ignore) setExamples([])
+      })
+    return () => {
+      ignore = true
+    }
+  }, [category])
 
   // 고객을 고르면: 앞 고객의 화면을 비우고 id를 바꾼다. 불러오기는 아래 effect가 한다.
   // (화면 비우기는 "고르기"라는 사건의 일부라서 effect가 아니라 여기서 한다)
@@ -125,7 +151,7 @@ function App() {
     setError(null)
     setNotice(null)
     try {
-      setResult(await sendMessage(conversationId, { text, category }))
+      setResult(await sendMessage(conversationId, { text, category, threshold }))
     } catch (e) {
       setResult(null)
       setError(e.message)
@@ -208,7 +234,7 @@ function App() {
             messages={messages}
             onSend={handleSend}
             sending={pending !== null || conversationId === null}
-            examples={EXAMPLES}
+            examples={examples}
           />
           <SuggestionCard
             category={category}
@@ -224,20 +250,8 @@ function App() {
       )}
       {tab === 'dashboard' && <DashboardPage />}
       {tab === 'logs' && <LogPage />}
-      {tab === 'simulation' && (
-        <PlaceholderPage title="시뮬레이션">
-          기준값(threshold)을 바꿨을 때 캐시 적중률·정확도가 어떻게 달라지는지 그래프로 보여줄 화면입니다.
-          <br />
-          ML 팀원의 시뮬레이션 데이터가 준비되면 F6에서 만듭니다.
-        </PlaceholderPage>
-      )}
-      {tab === 'settings' && (
-        <PlaceholderPage title="설정">
-          캐시 판정 기준값(threshold)을 정하는 화면입니다. F6에서 만듭니다.
-          <br />
-          지금은 백엔드 .env의 DEFAULT_THRESHOLD(0.76)를 씁니다.
-        </PlaceholderPage>
-      )}
+      {tab === 'simulation' && <SimulationPage />}
+      {tab === 'settings' && <SettingsPage />}
     </div>
   )
 }

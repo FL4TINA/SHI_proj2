@@ -14,6 +14,7 @@
 backend/         FastAPI 백엔드 → backend/README.md
 frontend/        React + Vite 프론트엔드
 docs/PROGRESS.md 진행 현황·인수인계 (임시 구현 목록 포함)
+docs/ARCHITECTURE.md 프로그램 구조와 흐름
 docs/prompts/    단계별 작업 안내 (B: 백엔드, F: 프론트엔드)
 docker-compose.yml 개발용 PostgreSQL
 CLAUDE.md        프로젝트 규칙

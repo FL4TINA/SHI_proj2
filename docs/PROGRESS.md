@@ -104,6 +104,9 @@ git checkout BackEnd
 | **F5-3 고객 목록** (10-07) | 회의 의견 반영: 채팅 화면 왼쪽에 메신저식 고객 목록(최근 활동순, 답장 대기 표시, + 새 고객). 고객을 바꾸면 대화·처리 안 한 추천을 서버에서 불러옴. 좁은 화면은 위쪽 가로 줄 | ✅ |
 | **B2-1** (10-08) | 백엔드: 가짜 판정기(`MODEL_SOURCE=mock`, 캐시 20개), `/api/simulation`(임시 곡선 46행)·`/api/examples`(업종별 예시 24개), 기준값 0.8175606002894978·`SIMILARITY_THRESHOLD` 제거, 빈칸 `{숫자}` 추가(10종), 같은 답장 합치기. 테스트 72개 | ✅ |
 | **B2-2** (10-08) | 프론트엔드: `slots.js`에 `{숫자}` 추가(색칠·편집·전송 막기). 추천 답장 1개일 때 카드는 기존 코드로 동작 확인(선택 버튼 없이 표시, `template_1`로 기록) | ✅ |
+| **F6-a** (10-08) | 설정 화면: 캐시 적중 기준값 슬라이더(0.50~0.95), "기본값으로", 기본값이 아니면 경고. 기준값은 Context(`threshold.js`·`ThresholdProvider.jsx`) 전역 상태로 모든 화면이 공유하고 메시지마다 함께 보냄. 기본값은 `/api/model`의 `default_threshold`, 고른 값은 브라우저(localStorage)에 저장 | ✅ |
+| **F6-b** (10-08) | 시뮬레이션 화면: Recharts 선 그래프(처리 비율·정밀도, 기본값·지금 기준값 세로선), 기준값 슬라이더(설정과 같은 Context), 100건당 맞는/틀린 캐시·LLM 호출. 임시 데이터면 "임시 데이터" 표시. `recharts` 3.10.1·`react-is` 19.3.0 추가 | ✅ (임시 곡선) |
+| **F6-c** (10-08) | 채팅 화면 예시 버튼: 고정 2개(금일/금요일) → `/api/examples`의 업종별 예시 (업종을 바꾸면 버튼도 바뀜, 불러오기 실패 시 버튼만 숨김) | ✅ |
 
 ### 화면에서 지금 되는 것 / 안 되는 것
 - ✅ 메시지 전송 → AI 답장 초안, 비용, 응답 시간 표시
@@ -145,6 +148,7 @@ SHI_proj2/
 │     └─ pages/          DashboardPage, LogPage, PlaceholderPage(시뮬레이션·설정 자리)
 ├─ docs/
 │  ├─ PROGRESS.md        이 문서
+│  ├─ ARCHITECTURE.md    프로그램 구조와 흐름 (그림·흐름·테이블·API 한눈에)
 │  ├─ meeting/           회의 정리·ML 연결 합의 문서 (5장 표)
 │  ├─ prompts/           단계별 작업 안내 (B1~B4, F0~F7)
 │  └─ 답장도우미_모델_성능_비교_보고서.docx   학습 담당 보고서 (10-07)
@@ -196,8 +200,8 @@ SHI_proj2/
 | 순서 | 작업 | ML 필요 | 비고 |
 |---|---|---|---|
 | 1 | ~~B2 가짜 판정기 (B2-1 백엔드, B2-2 프론트엔드)~~ | 불필요 | ✅ 10-08 완료. 다음은 F6-a |
-| 2 | F6-a 설정 화면 (기준값 전역 상태, Context) | 불필요 | B2 후에는 기준값을 바꾸면 결과가 실제로 달라진다 |
-| 3 | F6-b 시뮬레이션 그래프 (Recharts) | 데이터만 | `/api/simulation`(임시 곡선)으로 먼저 만들고, ML 쪽 실제 곡선 CSV를 받으면 파일만 교체. 기본값 0.8176은 0.01 격자에 없으므로 따로 표시 |
+| 2 | ~~F6-a 설정 화면 (기준값 전역 상태, Context)~~ | 불필요 | ✅ 10-08 완료. 다음은 F6-b |
+| 3 | ~~F6-b 시뮬레이션 그래프 (Recharts)~~ | 데이터만 | ✅ 10-08 완료 (임시 곡선). 실제 곡선은 아래 "교체 체크리스트" |
 | 4 | 절감률 계산식 → 임시 구현 표 4번 | 불필요 | B2로 캐시 적중이 생기면 계산 가능 |
 | 5 | 모델 로딩 구조: `/readyz` 503, `/admin/reload`(토큰), `/api/model` 필드 추가 | 불필요 | 파이프라인 합의서 형식대로. 가짜 모델로 먼저 구현·테스트 가능 |
 | 6 | **B3 실제 모델 연결** → 임시 구현 표 2·3번 | ✅ 필요 | 학습 담당 답변(5-2) 후 |
@@ -248,6 +252,27 @@ ML 쪽은 **학습 담당**(임베딩·캐시·분류기)과 **파이프라인 �
 **ML 쪽에 다시 요청할 것**
 - 첨부 3개를 이 저장소로 보내 주기: `validation_threshold_curve_all_2026-10-07.csv`(F6 시뮬레이션에 바로 쓸 실제 곡선, 46행), `ML_답변_근거_2026-10-07.json`, `pip_freeze_audit_cpu_2026-10-07.txt`
 - "제안 수용"·"수정 제안" 항목을 팀원이 직접 확인해 주기 (답변 8행: 담당자 승인을 확인한 문서가 아님)
+
+### 5-4. 교체 체크리스트 (임시 → 실제, 받는 대로 처리)
+
+코드에서 찾기: `grep -rn "TODO(ML팀 연결)" backend/app frontend/src`
+
+**① 실제 곡선 CSV를 받으면** (ML 쪽 `ml-pipeline/data/08_reporting/backend/validation_threshold_curve_all.csv`, 드라이브로 전달)
+1. 파일을 `backend/data/`에 넣는다 (컬럼이 `threshold,hit_rate,accuracy,correct_per_100,wrong_per_100,llm_per_100`인지 확인).
+2. `backend/app/main.py`의 `simulation()`: 읽는 파일을 그 CSV로 바꾸고 `source`를 `"mock"`이 아닌 이름(예: `"ml-validation"`)으로 바꾼다.
+3. `backend/tests/test_mock_verifier.py`의 `test_simulation_curve`: 행 수(지금 46)와 `source` 기대값을 실제 파일에 맞춘다. ML 쪽 곡선에는 선택된 기준값 행이 하나 더 있을 수 있다.
+4. 프론트엔드는 고치지 않는다: "임시 데이터" 표시는 `source`가 `mock`일 때만 나오고, 100건당 숫자는 가장 가까운(또는 정확히 같은) 행을 자동으로 고른다.
+5. `mock_simulation.csv`는 지우지 않아도 된다 (쓰지 않게 됨). `CLAUDE.md`·이 문서의 임시 구현 표 "시뮬레이션·예시 데이터" 줄에서 "시뮬레이션" 부분을 지운다.
+
+**② 업종별 예시 문의를 받으면**: `backend/data/mock_examples.csv`를 교체하거나 새 파일을 읽게 `main.py`의 `examples()`를 바꾼다. `test_examples_match_mock_verifier`는 가짜 판정기 기준이므로 실제 예시에서는 `expected`의 뜻(모델 결과 / 사람 판단)에 맞게 고친다. 채팅 화면 예시 버튼은 `/api/examples`에서 업종별로 불러오므로 프론트엔드는 고치지 않는다.
+
+**③ 실제 모델(`semcache_core` + 전달 폴더)을 연결하면 (B3)**
+- `verifier.py`에 `local`/`mlflow` 판정기 추가, `.env`의 `MODEL_SOURCE` 변경.
+- 기본 기준값: `settings.default_threshold` 대신 전달 폴더의 `thresholds.json`(`policies.all.verifier`)을 쓰게 한다 → `/api/model`의 `default_threshold`도 그 값이 되고, 설정·시뮬레이션 화면은 자동으로 따라간다.
+- `/readyz`에 모델 로딩 상태 반영, `/admin/reload` 추가.
+- `VerifyResult.policy`를 판정 기록(DB)·응답에 넣을지 결정 (DB 칸 추가 시 `backend/README.md` "DB 변경 기록"에 SQL 추가).
+
+**④ 빌드·배포(F7)에서 볼 것**: `npm run build`가 "500KB보다 큰 파일" 경고를 낸다 (Recharts 추가 때문). 동작에는 문제없고, F7에서 화면별로 나눠 불러오기(code splitting) 여부를 정한다.
 
 ### 5-3. B2 가짜 판정기 (완료)
 
@@ -307,6 +332,10 @@ ML 쪽은 **학습 담당**(임베딩·캐시·분류기)과 **파이프라인 �
 - [x] **DB 담당**: 백엔드 담당이 진행 (2026-10-07, Docker PostgreSQL)
 - [x] **고객 목록**: 고객 메시지는 시연용으로 사장님 화면에 직접 입력(A안), 고객 이름은 자동(`고객 {id}`) (2026-10-07)
 - [x] **B2 담당**: 서비스 서버(백엔드 담당)가 직접 (2026-10-07)
+- [x] **Kedro는 ML 쪽이 사용** (2026-10-08): 학습·모델 묶음 만들기용. 백엔드는 Kedro를 모르고, 결과물(판정 패키지 + `shi-semantic-cache/` 폴더 또는 MLflow 등록 모델)만 받는다
+- [x] **ML 코드 합치기 계획** (2026-10-08): ML 학습과 파이프라인이 합쳐지면 새 브랜치에서 이 저장소로 전부 머지한다 (`backend/`, `frontend/`, `ml-pipeline/` 나란히). **MLflow도 이 PC에서 돌린다** → 백엔드는 `http://host.docker.internal:5000`으로 접속
+- [x] **데이터 전달** (2026-10-08): ML 쪽 `data/`·`mlruns/`는 `.gitignore`로 Git에 오지 않는다 (용량·데이터 권리). 모델 묶음(`data/10_delivery/<버전>/`)·곡선 CSV(`data/08_reporting/backend/validation_threshold_curve_all.csv`) 등은 **드라이브로 옮겨** 같은 경로에 둔다
+- [x] **Airflow 사용 안 함** (2026-10-08): 재학습·모델 교체는 수동. 파이프라인 담당이 스크립트·curl로 `/admin/reload` 호출 (ML 답변 P-12의 "처음에는 수동 재학습"과 같음)
 - [x] **ML 문서 전달·답변**: 답변 요청서 → `ML_답변_2026-10-07.md` 받음 (10-08). `{숫자}`는 10번째 빈칸으로 지원하기로 함
 - [ ] **ML 답변 후속**: 첨부 3개 받기, 팀원의 사람 확인 받기 (5-2)
 - [x] **`.env.example`의 `MODEL_SOURCE` 예시 값**: `mock`으로 변경 (B2-1, 10-08). 코드 기본값은 `none`
