@@ -49,7 +49,8 @@ def validate_folder(folder):
             path = item.get("path", "")
             if not isinstance(path, str) or Path(path).is_absolute() or '..' in Path(path).parts:
                 raise ValueError("모델 모듈 경로를 확인하세요.")
-            if path and not (folder / path / "config.json").is_file():
+            # Normalize처럼 저장할 설정이 없는 모듈은 폴더 자체가 없을 수 있다 (bge-m3 공식 저장소에도 2_Normalize 폴더가 없다)
+            if path and not str(item.get("type", "")).endswith("Normalize") and not (folder / path / "config.json").is_file():
                 raise ValueError(f"모델 모듈 설정 누락: {path}/config.json")
     return folder
 
