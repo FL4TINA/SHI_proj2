@@ -147,7 +147,7 @@ class CountingLLM:
 @pytest.fixture
 def cache_client(settings):
     app = create_app(settings)
-    app.state.verifier = AlwaysHitVerifier()
+    app.state.models.verifier = AlwaysHitVerifier()
     app.state.llm = CountingLLM(app.state.llm)
     return TestClient(app)
 

@@ -97,7 +97,7 @@ def test_llm_error_is_logged(settings):
 
 def test_cache_hit_logs_no_llm_call(settings):
     app = create_app(settings)
-    app.state.verifier = AlwaysHitVerifier()
+    app.state.models.verifier = AlwaysHitVerifier()
     client = TestClient(app)
     _send(client, _start(client), "언제 배송되나요?")
 

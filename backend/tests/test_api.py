@@ -54,8 +54,11 @@ def test_invalid_threshold_is_422(client):
 
 
 def test_model_info_reports_mock(client):
-    assert client.get("/api/model").json() == {
-        "verifier": "none", "model_version": None, "default_threshold": 0.8175606002894978,
+    body = client.get("/api/model").json()
+    assert body.pop("loaded_at")  # 로딩 시각 (ISO 문자열)
+    assert body == {
+        "status": "ready", "verifier": "none", "model_name": None, "model_version": None, "bundle_version": None,
+        "embedding_revision": None, "core_version": None, "default_threshold": 0.8175606002894978,
         "llm_provider": "mock", "llm_model": "mock",
     }
 

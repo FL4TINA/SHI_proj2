@@ -1,6 +1,6 @@
 # 진행 현황 · 인수인계 문서
 
-> 마지막 갱신: 2026-10-12 (시뮬레이션 곡선을 ML 파이프라인 결과로 교체) · 이전: 2026-10-07 (DB 연결, 고객 목록 화면, ML 연결 합의 진행) · 작업 브랜치: **`BackEnd`** (백엔드·프론트엔드 모두 이 브랜치에서 작업)
+> 마지막 갱신: 2026-10-12 (시뮬레이션 곡선을 ML 파이프라인 결과로 교체, 모델 로딩 구조 `/readyz`·`/admin/reload`·`/api/model`) · 이전: 2026-10-07 (DB 연결, 고객 목록 화면, ML 연결 합의 진행) · 작업 브랜치: **`BackEnd`** (백엔드·프론트엔드 모두 이 브랜치에서 작업)
 >
 > 다른 PC에서 이어서 작업할 때 이 문서부터 읽는다. 프로젝트 규칙은 루트 [`CLAUDE.md`](../CLAUDE.md), 단계별 작업 안내는 [`docs/prompts/`](prompts/README.md).
 > ML 쪽 자료는 [`docs/meeting/`](meeting/) (회의 정리, 연결 합의서, 질문 목록)과 [`docs/답장도우미_모델_성능_비교_보고서.docx`](답장도우미_모델_성능_비교_보고서.docx). 진행 상황은 아래 5장.
@@ -17,7 +17,7 @@ API 주소와 응답 형식은 확정본이므로 프론트엔드는 그대로 �
 |---|---|---|---|---|---|
 | 2 | **캐시 판정** | `MODEL_SOURCE=none`(항상 미적중) / **`mock`(가짜 판정기: 글자 비교 + 시점 단어·숫자 감점)** | ML 팀원 모델 연결 (`MODEL_SOURCE=local` / `mlflow`, B3 단계). mock은 개발·테스트용으로 남김 | `backend/app/verifier.py` | `# TODO(ML팀 연결)` |
 | 7 | **예시 데이터** | 임시 CSV (`backend/data/mock_examples.csv`) | ML 쪽 업종별 예시 문의 | `backend/data/`, `main.py`의 `/api/examples` | `# TODO(ML팀 연결)` |
-| 3 | **모델 로딩 상태** | `/readyz`가 DB 연결만 확인 (DB가 꺼지면 503) | 모델 로딩 전에는 503 (쿠버네티스 startupProbe가 사용) | `backend/app/main.py` | `# TODO(ML팀 연결)` |
+| 3 | **모델 로딩 상태** | 구조 완성 (10-12): 처음 로딩 전·실패 시 `/readyz` 503, `/admin/reload` 무중단 교체, `/api/model` 버전 필드. 단 `local`/`mlflow` 판정기가 없어 실제 모델 로딩은 항상 실패 | B3에서 `semcache_core`로 전달 폴더를 읽고, 바꿔 끼우기 전 샘플 10건 검증 | `backend/app/model_manager.py`, `verifier.py` | `# TODO(ML팀 연결)` |
 | 4 | **절감률·추정 절감액** | 계산하지 않음 (`/api/stats`의 `savings_rate`, `estimated_cost_without_cache_krw`, `estimated_savings_krw`가 `null`) | 기능 완성 후 계산식 확정 | `/api/stats` (`store.py`의 `stats()`) | |
 | 6 | **docker-compose** | postgres만 (백엔드·프론트는 dev container에서 uvicorn·vite 직접 실행) | backend + postgres (+ mlflow) | 루트 `docker-compose.yml` | `# TODO(배포 단계)` |
 
@@ -182,14 +182,15 @@ SHI_proj2/
 | POST | `/api/decisions/{id}/regenerate` | 다른 답장(AI). 메시지 API와 같은 형식, 새 `decision_id` |
 | GET | `/api/decisions?limit=20` | 최근 판정 목록 (피드백 포함) |
 | GET | `/api/stats` | 메시지·캐시 적중·LLM 호출·다시 생성·피드백 수, 실제 비용 (절감률은 ⚠️ null) |
-| GET | `/api/logs?limit=100&type=` | 처리 이력 로그 (최신순). type: `conversation` `message` `decision` `llm_call` `regenerate` `feedback` `error` |
-| GET | `/api/simulation` | 기준값별 처리 비율·정밀도 곡선 `{source, default_threshold, rows}` (⚠️ 임시 데이터) |
+| GET | `/api/logs?limit=100&type=` | 처리 이력 로그 (최신순). type: `conversation` `message` `decision` `llm_call` `regenerate` `feedback` `model_reload` `error` |
+| GET | `/api/simulation` | 기준값별 처리 비율·정밀도 곡선 `{source, default_threshold, rows}` (ML 파이프라인 결과, ⚠️ 재교체 가능) |
 | GET | `/api/examples?category=` | 예시 문의 `[{category, text, expected}]` (⚠️ 임시 데이터) |
 | GET | `/api/categories` | 업종 14개 (AI-Hub 데이터 기준) |
-| GET | `/api/model` | 판정 방식, LLM 제공자·모델 (키가 인식됐는지 확인할 때 `llm_provider` 확인) |
-| GET | `/healthz`, `/readyz` | 상태 확인 |
+| GET | `/api/model` | `status`(loading/failed/ready/reloading), 판정 방식, 모델 이름·버전·`bundle_version`·임베딩 revision·`core_version`·`loaded_at`, 기본 기준값, LLM 제공자·모델 (키가 인식됐는지 확인할 때 `llm_provider` 확인) |
+| GET | `/healthz`, `/readyz` | 상태 확인. `/readyz`는 DB가 꺼졌거나 처음 모델 로딩 전·실패면 503 (교체 중에는 200) |
+| POST | `/admin/reload` | 모델 교체 (관리자 전용, `Authorization: Bearer <MODEL_ADMIN_TOKEN>`, `{version?}`). 200 교체 / 422 실패·기존 모델 유지 / 409 교체 중 / 401 토큰. 화면 프록시는 `/api`만 넘기므로 화면에서는 못 부름 |
 
-오류 코드: 404(없는 대화·판정), 422(입력 오류, 버튼과 판정 불일치), 409(피드백 중복), 502(LLM 호출 실패).
+오류 코드: 404(없는 대화·판정), 422(입력 오류, 버튼과 판정 불일치), 409(피드백 중복), 502(LLM 호출 실패), 503(판정 모델을 아직 못 불러옴).
 자세한 예시는 [`backend/README.md`](../backend/README.md).
 
 ---
@@ -204,7 +205,7 @@ SHI_proj2/
 | 2 | ~~F6-a 설정 화면 (기준값 전역 상태, Context)~~ | 불필요 | ✅ 10-08 완료. 다음은 F6-b |
 | 3 | ~~F6-b 시뮬레이션 그래프 (Recharts)~~ | 데이터만 | ✅ 10-08 완료. 10-12 ML 파이프라인 곡선으로 교체 (5-4 ①, 파이프라인 완성 후 재교체 가능) |
 | 4 | 절감률 계산식 → 임시 구현 표 4번 | 불필요 | B2로 캐시 적중이 생기면 계산 가능 |
-| 5 | 모델 로딩 구조: `/readyz` 503, `/admin/reload`(토큰), `/api/model` 필드 추가 | 불필요 | 파이프라인 합의서 형식대로. 가짜 모델로 먼저 구현·테스트 가능 |
+| 5 | ~~모델 로딩 구조: `/readyz` 503, `/admin/reload`(토큰), `/api/model` 필드 추가~~ | 불필요 | ✅ 10-12 완료 (가짜 판정기로 테스트). 사용법은 `backend/README.md` "모델 교체" |
 | 6 | **B3 실제 모델 연결** → 임시 구현 표 2·3번 | ✅ 필요 | 학습 담당 답변(5-2) 후 |
 | 7 | F7 빌드·nginx, B4 쿠버네티스 | 거의 불필요 | 모델 파일 볼륨·startupProbe·메모리 한도 추가 |
 
@@ -278,7 +279,7 @@ ML 쪽은 **학습 담당**(임베딩·캐시·분류기)과 **파이프라인 �
 **③ 실제 모델(`semcache_core` + 전달 폴더)을 연결하면 (B3)**
 - `verifier.py`에 `local`/`mlflow` 판정기 추가, `.env`의 `MODEL_SOURCE` 변경.
 - 기본 기준값: `settings.default_threshold` 대신 전달 폴더의 `thresholds.json`(`policies.all.verifier`)을 쓰게 한다 → `/api/model`의 `default_threshold`도 그 값이 되고, 설정·시뮬레이션 화면은 자동으로 따라간다.
-- `/readyz`에 모델 로딩 상태 반영, `/admin/reload` 추가.
+- ~~`/readyz`에 모델 로딩 상태 반영, `/admin/reload` 추가~~ → 10-12 완료. B3에서는 `get_verifier()`에 `local`/`mlflow`를 채우고(`version` 인자 = MLflow 버전), `ModelManager.reload()`의 TODO 자리에 샘플 10건 검증을 넣는다. 판정기의 `model_name`·`bundle_version`·`embedding_revision`·`core_version`은 `meta.json`에서 채운다.
 - `VerifyResult.policy`를 판정 기록(DB)·응답에 넣을지 결정 (DB 칸 추가 시 `backend/README.md` "DB 변경 기록"에 SQL 추가).
 
 **④ 빌드·배포(F7)에서 볼 것**: `npm run build`가 "500KB보다 큰 파일" 경고를 낸다 (Recharts 추가 때문). 동작에는 문제없고, F7에서 화면별로 나눠 불러오기(code splitting) 여부를 정한다.

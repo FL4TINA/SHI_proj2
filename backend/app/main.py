@@ -1,17 +1,19 @@
 import csv
+import secrets
 from datetime import datetime
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from .db import init_db, is_db_ready, make_engine
 from .llm import LLMError, get_llm
+from .model_manager import ModelManager, ReloadBusyError
 from .pipeline import decision_response, handle_message, regenerate
 from .settings import Settings, get_settings
 from .store import ConversationStore, FeedbackExistsError
-from .verifier import DATA_DIR, get_verifier
+from .verifier import DATA_DIR, get_verifier, model_source
 
 # 업종 14개 (AI-Hub 「소상공인 고객 주문 질의-응답」의 category 값과 글자까지 같아야 한다)
 CATEGORIES = [
@@ -89,7 +91,7 @@ FEEDBACK_LABELS = {
     "reject": "거절",
 }
 
-EventType = Literal["conversation", "message", "decision", "llm_call", "regenerate", "feedback", "error"]
+EventType = Literal["conversation", "message", "decision", "llm_call", "regenerate", "feedback", "model_reload", "error"]
 
 
 class FeedbackIn(BaseModel):
@@ -157,6 +159,11 @@ def _read_csv(name: str) -> list[dict]:
         return list(csv.DictReader(f))
 
 
+class ReloadIn(BaseModel):
+    # MLflow 등록 모델 shi-semantic-cache의 버전. 생략하면 기본 모델 (@champion). 롤백은 @previous의 버전을 넣는다
+    version: str | None = Field(default=None, min_length=1, max_length=64)
+
+
 class StatsOut(BaseModel):
     messages: int
     cache_hits: int
@@ -191,7 +198,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     app = FastAPI(title="semcache backend")
     app.state.settings = settings
-    app.state.verifier = get_verifier(settings)
+    source = model_source(settings)  # 잘못된 MODEL_SOURCE는 서버 시작 때 바로 알린다
+    app.state.models = ModelManager(lambda version: get_verifier(settings, version))
+    # 실제 모델(local/mlflow)은 로딩이 약 25초 걸려서 따로 읽는다. 그동안 /readyz는 503. none/mock은 바로 끝난다
+    app.state.models.load_initial(background=source in ("local", "mlflow"))
     app.state.llm = get_llm(settings)
     app.state.engine = make_engine(settings.db_url)
     init_db(app.state.engine)
@@ -255,11 +265,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def post_message(conversation_id: int, body: MessageIn) -> dict:
         if not app.state.store.exists(conversation_id):
             raise HTTPException(status_code=404, detail="대화를 찾을 수 없습니다")
+        verifier = app.state.models.verifier  # 이 요청은 끝날 때까지 이 판정기를 쓴다 (도중에 교체돼도 영향 없음)
+        if verifier is None:
+            raise HTTPException(status_code=503, detail="판정 모델을 아직 불러오지 못했습니다")
         threshold = body.threshold if body.threshold is not None else settings.default_threshold
         try:
             decision = handle_message(
                 conversation_id, body.text, body.category, threshold,
-                app.state.store, app.state.verifier, app.state.llm,
+                app.state.store, verifier, app.state.llm,
             )
         except LLMError as e:
             log_error(f"답장 생성 실패: {e}", conversation_id=conversation_id)
@@ -367,13 +380,51 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/model")
     def model_info() -> dict:
+        models = app.state.models
+        verifier = models.verifier  # 아직 로딩 중이면 None
         return {
-            "verifier": app.state.verifier.name,
-            "model_version": app.state.verifier.model_version,
+            "status": models.status,  # loading | failed | ready | reloading
+            "verifier": verifier.name if verifier else source,
+            "model_name": verifier.model_name if verifier else None,
+            "model_version": verifier.model_version if verifier else None,
+            "bundle_version": verifier.bundle_version if verifier else None,
+            "embedding_revision": verifier.embedding_revision if verifier else None,
+            "core_version": verifier.core_version if verifier else None,
+            "loaded_at": models.loaded_at.isoformat() if models.loaded_at else None,
             # 설정 화면의 "기본값" (TODO(ML팀 연결): 실제 모델이면 thresholds.json 값)
             "default_threshold": settings.default_threshold,
             "llm_provider": app.state.llm.provider,
             "llm_model": app.state.llm.model,
+        }
+
+    @app.post("/admin/reload")
+    def reload_model(body: ReloadIn | None = None, authorization: str | None = Header(default=None)):
+        """모델 교체 (파이프라인 담당이 curl·스크립트로 부른다). 프론트엔드 프록시는 /api만 넘기므로 화면에서는 부를 수 없다.
+
+        새 모델을 다 읽은 뒤에 바꿔 끼우고, 끝날 때까지 기다렸다가 결과를 돌려준다.
+        """
+        token = settings.model_admin_token
+        # 토큰을 설정하지 않았으면 아무도 교체할 수 없다. 비교는 compare_digest로 (글자별 응답 시간 차이로 토큰을 알아내지 못하게)
+        if not token or not secrets.compare_digest((authorization or "").encode(), f"Bearer {token}".encode()):
+            return JSONResponse(status_code=401, content={"status": "unauthorized"})
+        try:
+            result = app.state.models.reload(body.version if body else None)
+        except ReloadBusyError:
+            return JSONResponse(status_code=409, content={"status": "busy", "reason": "이미 모델을 교체하는 중입니다"})
+        if not result.ok:
+            app.state.store.add_event("error", f"모델 교체 실패: {result.reason}")
+            return JSONResponse(
+                status_code=422,
+                content={"status": "failed", "reason": result.reason, "model_version": result.model_version},
+            )
+        app.state.store.add_event(
+            "model_reload", f"모델 교체: {result.previous_version} → {result.model_version}",
+        )
+        return {
+            "status": "reloaded",
+            "model_version": result.model_version,
+            "previous_version": result.previous_version,
+            "load_seconds": result.load_seconds,
         }
 
     @app.get("/healthz")
@@ -384,7 +435,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def readyz():
         if not is_db_ready(app.state.engine):
             return JSONResponse(status_code=503, content={"status": "not ready", "reason": "DB 연결 안 됨"})
-        # TODO(ML팀 연결): 모델 로딩 전에도 503을 돌려주도록 바꾼다 (B3)
+        models = app.state.models
+        if not models.ready:  # 처음 시작해서 모델이 없을 때만 503. 교체 중에는 기존 모델로 서비스하므로 200
+            reason = f"모델 로딩 실패: {models.error}" if models.error else "모델 로딩 중"
+            return JSONResponse(status_code=503, content={"status": "not ready", "reason": reason})
         return {"status": "ready"}
 
     return app

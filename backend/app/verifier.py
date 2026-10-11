@@ -24,8 +24,13 @@ class VerifyResult:
 
 
 class Verifier(Protocol):
-    name: str
-    model_version: str | None
+    name: str  # 판정 방식 (none | mock | local | mlflow)
+    model_version: str | None  # 실제 모델은 MLflow 등록 버전
+    # 전달 폴더 meta.json에서 읽는 값. 실제 모델이 아니면 None (TODO(ML팀 연결): B3에서 채운다)
+    model_name: str | None
+    bundle_version: str | None
+    embedding_revision: str | None
+    core_version: str | None
 
     def recommend(self, text: str, category: str, threshold: float) -> VerifyResult: ...
 
@@ -35,6 +40,7 @@ class NoCacheVerifier:
 
     name = "none"
     model_version = None
+    model_name = bundle_version = embedding_revision = core_version = None
 
     def recommend(self, text, category, threshold) -> VerifyResult:
         return VerifyResult(hit=False)
@@ -65,9 +71,12 @@ class MockVerifier:
     """
 
     name = "mock"
-    model_version = "mock-1"
+    model_name = bundle_version = embedding_revision = core_version = None
 
-    def __init__(self, path: Path = DATA_DIR / "mock_cache.csv"):
+    def __init__(self, path: Path = DATA_DIR / "mock_cache.csv", version: str | None = None):
+        # reload에서 받은 버전을 그대로 기록한다. 실제 모델 없이 "요청한 버전 = 실행 중인 버전" 확인 흐름을 시험하기 위한 것이고,
+        # 판정 결과는 버전과 관계없이 같다
+        self.model_version = version or "mock-1"
         with path.open(encoding="utf-8", newline="") as f:
             self.rows = list(csv.DictReader(f))
 
@@ -95,11 +104,22 @@ class MockVerifier:
         )
 
 
-def get_verifier(settings: Settings) -> Verifier:
+SOURCES = ("none", "mock", "local", "mlflow")
+
+
+def model_source(settings: Settings) -> str:
     source = settings.model_source.strip() or "none"  # .env에 MODEL_SOURCE= 처럼 비워 두면 none
+    if source not in SOURCES:
+        raise ValueError(f"알 수 없는 MODEL_SOURCE입니다: {source} (none | mock | local | mlflow)")
+    return source
+
+
+def get_verifier(settings: Settings, version: str | None = None) -> Verifier:
+    """판정기를 만든다. version은 reload에서 받은 모델 버전 (None이면 기본 모델)."""
+    source = model_source(settings)
     if source == "none":
         return NoCacheVerifier()
     if source == "mock":
-        return MockVerifier()
-    # TODO(ML팀 연결): local / mlflow는 semcache_core 패키지를 받은 뒤 추가 (B3)
-    raise ValueError(f"아직 지원하지 않는 MODEL_SOURCE입니다: {source}")
+        return MockVerifier(version=version)
+    # TODO(ML팀 연결): local / mlflow는 semcache_core로 전달 폴더를 읽는다 (B3). 지금은 로딩 실패로 처리되어 /readyz가 503
+    raise NotImplementedError(f"MODEL_SOURCE={source} 판정기는 아직 없습니다 (B3에서 추가)")

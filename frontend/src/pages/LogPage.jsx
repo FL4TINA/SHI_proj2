@@ -9,6 +9,7 @@ const TYPE_LABELS = {
   llm_call: 'LLM 호출',
   regenerate: '다시 생성',
   feedback: '피드백',
+  model_reload: '모델 교체',
   error: '오류',
 }
 

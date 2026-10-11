@@ -101,14 +101,37 @@ curl -s localhost:8000/api/conversations/1
 | GET | `/api/decisions?limit=20` | 최근 판정 목록 (피드백 포함) |
 | GET | `/api/logs?limit=100&type=` | 처리 이력 로그 (최신순): 대화 생성·메시지·판정·LLM 호출·다시 생성·피드백·오류 |
 | GET | `/api/stats` | 메시지·캐시 적중·LLM 호출·다시 생성·피드백 수, 실제 비용. 절감률 항목은 아직 null |
-| GET | `/api/simulation` | 기준값별 처리 비율·정밀도 곡선 `{source, default_threshold, rows[46]}` (시뮬레이션 화면용, 지금은 임시 데이터) |
+| GET | `/api/simulation` | 기준값별 처리 비율·정밀도 곡선 `{source, default_threshold, rows}` (시뮬레이션 화면용, ML 파이프라인 validation 곡선) |
 | GET | `/api/examples?category=` | 예시 문의 `[{category, text, expected}]` (`expected`: 가짜 판정기 기준 hit/miss). 없는 업종 422 |
 | GET | `/api/categories` | 업종 14개 (AI-Hub 데이터 기준) |
-| GET | `/api/model` | 판정 방식, 모델 버전, LLM 제공자·모델 |
-| GET | `/healthz`, `/readyz` | 상태 확인 |
+| GET | `/api/model` | 모델 상태(`status`), 판정 방식, 모델 이름·버전·`bundle_version`·`loaded_at` 등, LLM 제공자·모델 |
+| GET | `/healthz`, `/readyz` | 상태 확인. `/readyz`는 DB가 꺼졌거나 처음 모델 로딩 전·실패면 503 |
+| POST | `/admin/reload` | 모델 교체 (관리자 전용, 아래 "모델 교체") |
 
 오류: 없는 대화·판정 404, 입력 검증 실패 422(버튼과 판정이 맞지 않는 경우 포함), 같은 판정에 피드백 중복 409,
-LLM 호출 실패(15초 타임아웃·1회 재시도 후) 502.
+LLM 호출 실패(15초 타임아웃·1회 재시도 후) 502, 판정 모델을 아직 못 불러옴 503.
+
+## 모델 교체 (`/admin/reload`)
+
+파이프라인 담당이 새 모델을 올릴 때 부른다. 새 모델을 따로 다 읽은 뒤에 바꿔 끼우므로, 교체 중에도 기존 모델로 계속 답한다.
+프론트엔드 프록시는 `/api`만 넘기므로 화면에서는 부를 수 없다. 토큰은 `.env`의 `MODEL_ADMIN_TOKEN` (비어 있으면 항상 401).
+
+```bash
+curl -s -X POST localhost:8000/admin/reload \n  -H "Authorization: Bearer $MODEL_ADMIN_TOKEN" -H 'Content-Type: application/json' \n  -d '{"version": "12"}'
+# → 200 {"status": "reloaded", "model_version": "12", "previous_version": "mock-1", "load_seconds": 0.001}
+curl -s localhost:8000/api/model   # model_version이 바뀌었는지 확인
+```
+
+| 응답 | 뜻 |
+|---|---|
+| 200 `reloaded` | 교체 성공. `version`을 생략하면 기본 모델 (실제 모델은 `@champion`) |
+| 422 `failed` | 파일 누락·검증 실패·로딩 실패. **기존 모델을 그대로 쓴다** (`model_version`은 지금 쓰는 버전) |
+| 409 `busy` | 이미 교체 중 |
+| 401 | 토큰 없음·틀림, 또는 서버에 토큰 미설정 |
+
+- 가짜 판정기(`mock`)는 받은 `version`을 `model_version`으로 기록만 한다 (판정 결과는 같음). 실제 모델 없이 교체 흐름과 파이프라인 스크립트를 시험하기 위한 것.
+- 교체 성공은 처리 이력 로그에 `model_reload`로, 실패는 `error`로 남는다.
+- 처음 시작할 때 실제 모델(`local`/`mlflow`)은 따로 읽으므로(약 25초) 그동안 `/readyz`·메시지 API가 503이다. 처음 로딩이 실패해도 서버는 켜져 있고, reload로 다시 시도할 수 있다.
 
 ## 구조
 

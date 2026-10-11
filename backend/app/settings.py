@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     # 유사도 필터(옛 SIMILARITY_THRESHOLD 0.8)는 쓰지 않는다 (ML 답변 L-02).
     # TODO(ML팀 연결): 실제 모델(local/mlflow)에서는 전달 폴더의 thresholds.json 값을 기본값으로 쓴다
     default_threshold: float = 0.8175606002894978
+    # POST /admin/reload의 관리자 토큰 (Authorization: Bearer <값>). 비어 있으면 reload를 받지 않는다 (항상 401)
+    model_admin_token: str = ""
 
     # PostgreSQL (루트 docker-compose.yml의 postgres 서비스).
     # 백엔드는 dev container 안에서 돌기 때문에 Windows에 열린 5432 포트를 host.docker.internal로 찾아간다.

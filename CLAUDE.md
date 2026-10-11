@@ -41,7 +41,7 @@ ML 모델이 아직 없고 배포 구성 전이라 아래는 임시 구현이다
 | 캐시 판정 | `MODEL_SOURCE=none`(항상 미적중) / `mock`(가짜 판정기, 글자 비교) | ML 팀원 모델 (`local` / `mlflow`). mock은 개발·테스트용으로 남긴다 | `backend/app/verifier.py` |
 | 예시 데이터 | 임시 CSV (`mock_examples.csv`) | ML 쪽 업종별 예시 문의 (교체 순서: `docs/PROGRESS.md` 5-4) | `backend/data/`, `/api/examples` |
 | 절감률·추정 절감액 | 계산하지 않음 (`/api/stats`에서 null) | 기능 완성 후 계산식 확정 | `/api/stats` |
-| 모델 로딩 상태 | `/readyz`가 DB 연결만 확인 (DB가 꺼지면 503) | 모델 로딩(약 25초) 전에는 503 | `backend/app/main.py` |
+| 모델 로딩 상태 | 구조는 완성(`/readyz` 503, `/admin/reload`, `/api/model`). `local`/`mlflow` 판정기가 없어 실제 모델 로딩은 항상 실패(503) | B3에서 `semcache_core`로 전달 폴더 로딩, 교체 전 샘플 10건 검증 | `backend/app/model_manager.py`, `verifier.py` |
 | docker-compose | postgres만 (백엔드는 dev container에서 uvicorn 직접 실행) | backend + postgres (+ mlflow) | 루트 `docker-compose.yml` |
 
 - 임시 구현을 새로 추가하면 이 표에 한 줄 추가한다.

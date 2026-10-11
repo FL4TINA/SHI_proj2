@@ -111,7 +111,7 @@ def test_hit_without_templates_goes_to_llm(settings):
             return VerifyResult(hit=True, similarity=1.0, hit_prob=1.0, templates=[{"text": " ", "slots": []}])
 
     app = create_app(settings)
-    app.state.verifier = EmptyHitVerifier()
+    app.state.models.verifier = EmptyHitVerifier()
     body = _send(TestClient(app), "금일 출고되나요?")
     assert body["source"] == "llm" and body["hit"] is False
 
@@ -164,4 +164,4 @@ def test_examples_match_mock_verifier(client):
 @pytest.mark.parametrize(("source", "name"), [("none", "none"), ("", "none"), ("mock", "mock")])
 def test_model_source_selects_verifier(settings, source, name):
     app = create_app(settings.model_copy(update={"model_source": source}))
-    assert app.state.verifier.name == name
+    assert app.state.models.verifier.name == name
