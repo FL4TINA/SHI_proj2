@@ -22,7 +22,7 @@ ML 답변은 ML 쪽 AI가 정리한 답변안이라, "제안 수용"·"수정 �
 - 업종 14개: 가구인테리어, 건강, 기타, 디지털가전, 병원, 뷰티, 생활잡화, 슈퍼, 식품, 음식점, 의류, 출산육아, 카페, 패션 (데이터 category 값과 글자까지 같게).
 - 답장 빈칸은 개체명 9종 {가격} {수량} {크기} {장소} {조직} {사람} {시간} {날짜} {상품명}에 **{숫자}를 더한 10종**이다 (실제 캐시에 {숫자}가 391번 나와서 추가, 2026-10-08 반영). 백엔드 정의는 `backend/app/prompts.py`의 `SLOT_NAMES` 한 곳, 프론트엔드는 `frontend/src/slots.js`.
 - 캐시 답장 틀은 보통 2개지만 1개뿐이거나 두 개가 같은 캐시가 있다. 서비스 서버가 같은 답장을 하나로 합치고, 화면은 1개여도 정상 동작해야 한다.
-- ML 학습·서비스 환경은 Python 3.13이다. 판정 모델은 LightGBM 자체 형식(`.txt`)으로 받는다. 라이브러리 버전은 ML 쪽 CPU 환경(torch 2.12.0+cpu 후보 등)에 맞춰 B3에서 고정한다.
+- ML 학습·서비스 환경은 Python 3.13이다. 판정 모델은 LightGBM 자체 형식(`.txt`)으로 받는다. 라이브러리 버전은 전달 묶음 `meta.json`의 학습 환경과 같아야 한다 (다르면 `semcache_core`가 로딩 거절). `backend/requirements-ml.txt`에 고정: torch 2.11.0+cpu, sentence-transformers 6.1.0, transformers 5.19.0, tokenizers 0.23.2, lightgbm 4.7.0 등 (2026-10-12, 옛 후보 2.12.0 아님).
 
 ## 핵심 설계 규칙
 - 캐시 판정은 Verifier 인터페이스 뒤에 숨긴다. MODEL_SOURCE=none|mock|local|mlflow 로 구현을 고른다.
@@ -38,10 +38,10 @@ ML 모델이 아직 없고 배포 구성 전이라 아래는 임시 구현이다
 
 | 항목 | 지금 (임시) | 교체 후 | 위치 |
 |---|---|---|---|
-| 캐시 판정 | `MODEL_SOURCE=none`(항상 미적중) / `mock`(가짜 판정기, 글자 비교) | ML 팀원 모델 (`local` / `mlflow`). mock은 개발·테스트용으로 남긴다 | `backend/app/verifier.py` |
+| 캐시 판정 | `local` 연결됨 (2026-10-12). 단 **개발용 묶음**: `ml-pipeline` 테스트 실행 결과(`run-2ac7f095…`, 캐시 599개, 기준값 0.8311920762062073), 샘플 10건 검증 없이 `MODEL_REQUIRE_READY=false`로 읽음. `mlflow`는 아직 없음 | ML 팀원이 확인한 정식 묶음(샘플 10건 검증 통과) + `MODEL_REQUIRE_READY=true`, `mlflow` 방식 추가. mock은 개발·테스트용으로 남긴다 | `backend/app/verifier.py` |
 | 예시 데이터 | 임시 CSV (`mock_examples.csv`) | ML 쪽 업종별 예시 문의 (교체 순서: `docs/PROGRESS.md` 5-4) | `backend/data/`, `/api/examples` |
 | 절감률·추정 절감액 | 계산하지 않음 (`/api/stats`에서 null) | 기능 완성 후 계산식 확정 | `/api/stats` |
-| 모델 로딩 상태 | 구조는 완성(`/readyz` 503, `/admin/reload`, `/api/model`). `local`/`mlflow` 판정기가 없어 실제 모델 로딩은 항상 실패(503) | B3에서 `semcache_core`로 전달 폴더 로딩, 교체 전 샘플 10건 검증 | `backend/app/model_manager.py`, `verifier.py` |
+| 모델 로딩 상태 | `/readyz` 503, `/admin/reload`, `/api/model` 완성, `local` 실제 로딩 동작. reload 때 샘플 10건 검증은 아직 안 함 | 정식 묶음을 받으면 `MODEL_REQUIRE_READY=true` (패키지가 로딩 때 샘플 10건 검증) | `backend/app/model_manager.py`, `verifier.py` |
 | docker-compose | postgres만 (백엔드는 dev container에서 uvicorn 직접 실행) | backend + postgres (+ mlflow) | 루트 `docker-compose.yml` |
 
 - 임시 구현을 새로 추가하면 이 표에 한 줄 추가한다.

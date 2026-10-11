@@ -25,6 +25,13 @@ class Settings(BaseSettings):
     # 유사도 필터(옛 SIMILARITY_THRESHOLD 0.8)는 쓰지 않는다 (ML 답변 L-02).
     # TODO(ML팀 연결): 실제 모델(local/mlflow)에서는 전달 폴더의 thresholds.json 값을 기본값으로 쓴다
     default_threshold: float = 0.8175606002894978
+    # 실제 모델(MODEL_SOURCE=local): MODEL_DIR/<MODEL_VERSION> 전달 폴더를 읽는다. reload의 version은 폴더 이름
+    model_dir: str = ""
+    model_version: str = ""
+    # 임베딩 모델(bge-m3)이 있는 Hugging Face 캐시 폴더. 비우면 HF_HOME 환경 변수 / 기본 위치
+    hf_home: str = ""
+    # 공식 검증(샘플 10건)을 통과한 묶음만 받을지. 개발용 묶음은 검증이 없어 False (정식 묶음을 받으면 True)
+    model_require_ready: bool = False
     # POST /admin/reload의 관리자 토큰 (Authorization: Bearer <값>). 비어 있으면 reload를 받지 않는다 (항상 401)
     model_admin_token: str = ""
 

@@ -207,6 +207,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     init_db(app.state.engine)
     app.state.store = ConversationStore(app.state.engine)
 
+    def default_threshold(verifier=None) -> float:
+        """기본 기준값: 실제 모델이면 그 모델의 thresholds.json, 아니면 .env의 DEFAULT_THRESHOLD."""
+        verifier = verifier or app.state.models.verifier
+        value = getattr(verifier, "default_threshold", None)
+        return value if value is not None else settings.default_threshold
+
     def get_decision_or_404(decision_id: int):
         decision = app.state.store.get_decision(decision_id)
         if decision is None:
@@ -268,7 +274,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         verifier = app.state.models.verifier  # 이 요청은 끝날 때까지 이 판정기를 쓴다 (도중에 교체돼도 영향 없음)
         if verifier is None:
             raise HTTPException(status_code=503, detail="판정 모델을 아직 불러오지 못했습니다")
-        threshold = body.threshold if body.threshold is not None else settings.default_threshold
+        threshold = body.threshold if body.threshold is not None else default_threshold(verifier)
         try:
             decision = handle_message(
                 conversation_id, body.text, body.category, threshold,
@@ -361,7 +367,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # TODO(ML팀 연결): ML 파이프라인이 아직 완성 전이라 재학습하면 이 CSV를 다시 받아 바꿔야 할 수 있다
         return {
             "source": "ml-validation",
-            "default_threshold": settings.default_threshold,
+            "default_threshold": default_threshold(),
             "rows": _read_csv("validation_threshold_curve_all.csv"),
         }
 
@@ -392,7 +398,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "core_version": verifier.core_version if verifier else None,
             "loaded_at": models.loaded_at.isoformat() if models.loaded_at else None,
             # 설정 화면의 "기본값" (TODO(ML팀 연결): 실제 모델이면 thresholds.json 값)
-            "default_threshold": settings.default_threshold,
+            "default_threshold": default_threshold(),
             "llm_provider": app.state.llm.provider,
             "llm_model": app.state.llm.model,
         }

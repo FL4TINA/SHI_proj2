@@ -1,8 +1,8 @@
 # semcache backend
 
-소상공인 문의 답장 초안 API (FastAPI). 현재 단계: **B2 가짜 판정기**, 저장소는 PostgreSQL.
+소상공인 문의 답장 초안 API (FastAPI). 현재 단계: **B3 실제 모델(`local`, 개발용 묶음)**, 저장소는 PostgreSQL.
 
-> 임시 구현: 실제 ML 판정 모델은 아직 없다. `MODEL_SOURCE=mock`이면 가짜 판정기, `none`이면 항상 미적중. ML 모델이 완성되면 `local`/`mlflow`로 교체한다 (루트 `CLAUDE.md`의 "임시 구현" 표 참고).
+> 판정기: `MODEL_SOURCE=local`이면 실제 모델(아래 "실제 모델"), `mock`이면 가짜 판정기, `none`이면 항상 미적중. 지금 실제 모델 묶음은 ML 파이프라인 테스트 결과라 **개발용**이다 (루트 `CLAUDE.md`의 "임시 구현" 표 참고).
 
 ## 실행
 
@@ -111,6 +111,33 @@ curl -s localhost:8000/api/conversations/1
 오류: 없는 대화·판정 404, 입력 검증 실패 422(버튼과 판정이 맞지 않는 경우 포함), 같은 판정에 피드백 중복 409,
 LLM 호출 실패(15초 타임아웃·1회 재시도 후) 502, 판정 모델을 아직 못 불러옴 503.
 
+## 실제 모델 (`MODEL_SOURCE=local`)
+
+ML 쪽 판정 패키지 `semcache_core`가 전달 폴더(`MODEL_DIR/<MODEL_VERSION>`)를 읽는다. 판정 순서(bge-m3 임베딩 → 가장 가까운 캐시 → LightGBM)는 패키지 안에 있고, 백엔드는 결과 형식만 바꾼다.
+
+### 처음 한 번 준비
+1. **판정 패키지 wheel 만들기** (Windows PowerShell, 저장소 루트에서. ML 이미지 안에서 만들고 인터넷은 쓰지 않는다)
+   ```bash
+   docker run --rm --network none --entrypoint python -v "${PWD}\ml-pipeline:/src" -w /src shi-ml-pipeline:0.9.2-gpu scripts/package_core.py --project /src --output /src/dist
+   ```
+   → `ml-pipeline/dist/semcache_core-0.3.1-py3-none-any.whl`
+2. **전달 폴더**를 `ml-pipeline/data/10_delivery/<버전>/`에 둔다 (`meta.json`, `verifier_lgbm.txt`, `cache.parquet`, `cache_emb.npy`, `thresholds.json`).
+3. **라이브러리 설치** (dev container, 저장소 루트에서. torch CPU판 등 약 1GB)
+   ```bash
+   pip install -r backend/requirements-ml.txt ml-pipeline/dist/semcache_core-0.3.1-py3-none-any.whl
+   ```
+   - 버전은 전달 폴더 `meta.json`의 학습 환경과 같아야 한다. 다르면 "판정 환경의 ○○가 학습 때와 다릅니다"로 로딩이 실패한다.
+   - LightGBM은 시스템 라이브러리 `libgomp1`이 필요하다 (dev container Dockerfile에 들어 있음. 옛 컨테이너면 `apt-get install -y libgomp1`).
+   - dev container를 새로 빌드하면 3번을 다시 한다.
+4. `.env`에 `MODEL_SOURCE=local`, `MODEL_DIR`, `MODEL_VERSION`, `HF_HOME` (`.env.example` 참고). 임베딩 모델은 `HF_HOME`에 있는 것만 쓰고 내려받지 않는다.
+
+### 동작
+- 서버 시작 후 약 8초 동안 모델을 따로 읽는다 (그동안 `/readyz`·메시지 API 503). 로딩 끝에 시험 문의 1건을 돌려 임베딩 모델까지 미리 읽는다.
+- 메시지 판정은 CPU에서 약 0.2초.
+- 기본 기준값은 `.env`의 `DEFAULT_THRESHOLD`가 아니라 전달 폴더의 `thresholds.json` 값이다 (`GET /api/model`의 `default_threshold`).
+- `MODEL_REQUIRE_READY=false`: 공식 검증(샘플 10건)이 없는 개발용 묶음도 읽는다. 정식 묶음을 받으면 `true`.
+- 실제 모델 테스트: `RUN_MODEL_TESTS=1 python -m pytest tests/test_local_verifier.py` (기본 테스트에서는 건너뜀).
+
 ## 모델 교체 (`/admin/reload`)
 
 파이프라인 담당이 새 모델을 올릴 때 부른다. 새 모델을 따로 다 읽은 뒤에 바꿔 끼우므로, 교체 중에도 기존 모델로 계속 답한다.
@@ -129,6 +156,7 @@ curl -s localhost:8000/api/model   # model_version이 바뀌었는지 확인
 | 409 `busy` | 이미 교체 중 |
 | 401 | 토큰 없음·틀림, 또는 서버에 토큰 미설정 |
 
+- 실제 모델(`local`)은 `version`이 `MODEL_DIR` 안의 폴더 이름이다 (영문·숫자·`.`·`_`·`-`만).
 - 가짜 판정기(`mock`)는 받은 `version`을 `model_version`으로 기록만 한다 (판정 결과는 같음). 실제 모델 없이 교체 흐름과 파이프라인 스크립트를 시험하기 위한 것.
 - 교체 성공은 처리 이력 로그에 `model_reload`로, 실패는 `error`로 남는다.
 - 처음 시작할 때 실제 모델(`local`/`mlflow`)은 따로 읽으므로(약 25초) 그동안 `/readyz`·메시지 API가 503이다. 처음 로딩이 실패해도 서버는 켜져 있고, reload로 다시 시도할 수 있다.

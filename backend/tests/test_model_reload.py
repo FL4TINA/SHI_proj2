@@ -107,15 +107,15 @@ def test_messages_are_503_while_loading(client):
     assert response.status_code == 503
 
 
-def test_local_source_is_not_ready_until_b3(settings):
-    # local/mlflow 판정기는 아직 없어서 처음 로딩이 실패한다. 서버는 켜진 채 /readyz가 이유와 함께 503
-    app = create_app(settings.model_copy(update={"model_source": "local"}))
+def test_local_source_without_bundle_is_not_ready(settings):
+    # 전달 폴더(MODEL_VERSION)를 정하지 않아 처음 로딩이 실패한다. 서버는 켜진 채 /readyz가 이유와 함께 503
+    app = create_app(settings.model_copy(update={"model_source": "local", "model_version": ""}))
     client = TestClient(app)
     models = app.state.models
     for thread in threading.enumerate():
         if thread.name == "model-initial-load":
             thread.join(timeout=5)
-    assert models.error and "NotImplementedError" in models.error
+    assert models.error and "MODEL_VERSION" in models.error
     response = client.get("/readyz")
     assert response.status_code == 503 and "모델 로딩 실패" in response.json()["reason"]
     assert client.get("/api/model").json()["status"] == "failed"

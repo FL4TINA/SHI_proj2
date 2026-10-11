@@ -1,6 +1,6 @@
 # 진행 현황 · 인수인계 문서
 
-> 마지막 갱신: 2026-10-12 (시뮬레이션 곡선을 ML 파이프라인 결과로 교체, 모델 로딩 구조 `/readyz`·`/admin/reload`·`/api/model`) · 이전: 2026-10-07 (DB 연결, 고객 목록 화면, ML 연결 합의 진행) · 작업 브랜치: **`BackEnd`** (백엔드·프론트엔드 모두 이 브랜치에서 작업)
+> 마지막 갱신: 2026-10-12 (시뮬레이션 곡선 교체, 모델 로딩 구조, **실제 모델 `MODEL_SOURCE=local` 연결 (개발용 묶음)**) · 이전: 2026-10-07 (DB 연결, 고객 목록 화면, ML 연결 합의 진행) · 작업 브랜치: **`BackEnd`** (백엔드·프론트엔드 모두 이 브랜치에서 작업)
 >
 > 다른 PC에서 이어서 작업할 때 이 문서부터 읽는다. 프로젝트 규칙은 루트 [`CLAUDE.md`](../CLAUDE.md), 단계별 작업 안내는 [`docs/prompts/`](prompts/README.md).
 > ML 쪽 자료는 [`docs/meeting/`](meeting/) (회의 정리, 연결 합의서, 질문 목록)과 [`docs/답장도우미_모델_성능_비교_보고서.docx`](답장도우미_모델_성능_비교_보고서.docx). 진행 상황은 아래 5장.
@@ -15,9 +15,9 @@ API 주소와 응답 형식은 확정본이므로 프론트엔드는 그대로 �
 
 | # | 항목 | 지금 (임시) | 반드시 바꿀 것 | 위치 | 코드 표시 |
 |---|---|---|---|---|---|
-| 2 | **캐시 판정** | `MODEL_SOURCE=none`(항상 미적중) / **`mock`(가짜 판정기: 글자 비교 + 시점 단어·숫자 감점)** | ML 팀원 모델 연결 (`MODEL_SOURCE=local` / `mlflow`, B3 단계). mock은 개발·테스트용으로 남김 | `backend/app/verifier.py` | `# TODO(ML팀 연결)` |
+| 2 | **캐시 판정** | **`local` 연결됨 (10-12), 단 개발용 묶음** (5-4 ③): `ml-pipeline` 테스트 실행 결과, 샘플 10건 검증 없음(`MODEL_REQUIRE_READY=false`). `mlflow` 없음. `none`/`mock`도 그대로 | ML 팀원이 확인한 정식 묶음으로 교체 + `MODEL_REQUIRE_READY=true`, `mlflow` 방식. mock은 개발·테스트용으로 남김 | `backend/app/verifier.py` | `# TODO(ML팀 연결)` |
 | 7 | **예시 데이터** | 임시 CSV (`backend/data/mock_examples.csv`) | ML 쪽 업종별 예시 문의 | `backend/data/`, `main.py`의 `/api/examples` | `# TODO(ML팀 연결)` |
-| 3 | **모델 로딩 상태** | 구조 완성 (10-12): 처음 로딩 전·실패 시 `/readyz` 503, `/admin/reload` 무중단 교체, `/api/model` 버전 필드. 단 `local`/`mlflow` 판정기가 없어 실제 모델 로딩은 항상 실패 | B3에서 `semcache_core`로 전달 폴더를 읽고, 바꿔 끼우기 전 샘플 10건 검증 | `backend/app/model_manager.py`, `verifier.py` | `# TODO(ML팀 연결)` |
+| 3 | **모델 로딩 상태** | 완성 (10-12): 처음 로딩 전·실패 시 `/readyz` 503, `/admin/reload` 무중단 교체, `/api/model` 버전 필드, `local` 실제 로딩 동작. 샘플 10건 검증은 아직 안 함 | 정식 묶음을 받으면 `MODEL_REQUIRE_READY=true` (패키지가 로딩 때 검증) | `backend/app/model_manager.py`, `verifier.py` | `# TODO(ML팀 연결)` |
 | 4 | **절감률·추정 절감액** | 계산하지 않음 (`/api/stats`의 `savings_rate`, `estimated_cost_without_cache_krw`, `estimated_savings_krw`가 `null`) | 기능 완성 후 계산식 확정 | `/api/stats` (`store.py`의 `stats()`) | |
 | 6 | **docker-compose** | postgres만 (백엔드·프론트는 dev container에서 uvicorn·vite 직접 실행) | backend + postgres (+ mlflow) | 루트 `docker-compose.yml` | `# TODO(배포 단계)` |
 
@@ -206,7 +206,7 @@ SHI_proj2/
 | 3 | ~~F6-b 시뮬레이션 그래프 (Recharts)~~ | 데이터만 | ✅ 10-08 완료. 10-12 ML 파이프라인 곡선으로 교체 (5-4 ①, 파이프라인 완성 후 재교체 가능) |
 | 4 | 절감률 계산식 → 임시 구현 표 4번 | 불필요 | B2로 캐시 적중이 생기면 계산 가능 |
 | 5 | ~~모델 로딩 구조: `/readyz` 503, `/admin/reload`(토큰), `/api/model` 필드 추가~~ | 불필요 | ✅ 10-12 완료 (가짜 판정기로 테스트). 사용법은 `backend/README.md` "모델 교체" |
-| 6 | **B3 실제 모델 연결** → 임시 구현 표 2·3번 | ✅ 필요 | 학습 담당 답변(5-2) 후 |
+| 6 | **B3 실제 모델 연결** → 임시 구현 표 2·3번 | ✅ 필요 | 🔄 10-12 `local`을 **개발용 묶음**으로 연결 (5-4 ③). 남은 것: 정식 묶음, `mlflow` 방식 |
 | 7 | F7 빌드·nginx, B4 쿠버네티스 | 거의 불필요 | 모델 파일 볼륨·startupProbe·메모리 한도 추가 |
 
 ### 5-2. ML 연결 진행 상황 (2026-10-08 갱신)
@@ -276,10 +276,19 @@ ML 쪽은 **학습 담당**(임베딩·캐시·분류기)과 **파이프라인 �
 
 **② 업종별 예시 문의를 받으면**: `backend/data/mock_examples.csv`를 교체하거나 새 파일을 읽게 `main.py`의 `examples()`를 바꾼다. `test_examples_match_mock_verifier`는 가짜 판정기 기준이므로 실제 예시에서는 `expected`의 뜻(모델 결과 / 사람 판단)에 맞게 고친다. 채팅 화면 예시 버튼은 `/api/examples`에서 업종별로 불러오므로 프론트엔드는 고치지 않는다.
 
-**③ 실제 모델(`semcache_core` + 전달 폴더)을 연결하면 (B3)**
-- `verifier.py`에 `local`/`mlflow` 판정기 추가, `.env`의 `MODEL_SOURCE` 변경.
-- 기본 기준값: `settings.default_threshold` 대신 전달 폴더의 `thresholds.json`(`policies.all.verifier`)을 쓰게 한다 → `/api/model`의 `default_threshold`도 그 값이 되고, 설정·시뮬레이션 화면은 자동으로 따라간다.
-- ~~`/readyz`에 모델 로딩 상태 반영, `/admin/reload` 추가~~ → 10-12 완료. B3에서는 `get_verifier()`에 `local`/`mlflow`를 채우고(`version` 인자 = MLflow 버전), `ModelManager.reload()`의 TODO 자리에 샘플 10건 검증을 넣는다. 판정기의 `model_name`·`bundle_version`·`embedding_revision`·`core_version`은 `meta.json`에서 채운다.
+**③ 실제 모델(`semcache_core` + 전달 폴더)** — 🔄 2026-10-12 `local`을 **개발용 묶음**으로 연결
+
+지금 연결된 것
+- 묶음: `ml-pipeline/data/10_delivery/run-2ac7f095481043bbb4556f868cdc3c58/` (Git에 없음). ML 파이프라인이 MLflow 기록 때 자동으로 만든 전달 폴더(`data/09_tracking/artifacts/1/models/m-b5069abb…/artifacts/artifacts/handoff/`)를 복사함. 시뮬레이션 곡선(①)과 같은 학습 결과
+- 캐시 **599개** (ML 답변의 658개와 다름), 기준값 `0.8311920762062073` (이제 `/api/model`·메시지·시뮬레이션의 기본 기준값은 `.env`가 아니라 이 값), LightGBM 867 iteration, 판정 패키지 `semcache_core` 0.3.1 (`ml-pipeline/dist/` wheel)
+- `meta.json`의 `readiness.deployable=false` (샘플 10건 검증 없음) → `MODEL_REQUIRE_READY=false`로 읽는 **개발용**. ML 팀원이 확인한 정식 묶음이 아니다. **파이프라인이 완성되면 정식 묶음으로 교체**한다 (폴더를 `10_delivery/`에 넣고 `.env`의 `MODEL_VERSION` 변경 또는 `/admin/reload`)
+- 측정 (dev container CPU): 서버 시작~`/readyz` 200 약 8초, 메시지 판정 약 0.2초, 메모리 2~3GB 추가
+- 확인한 것: 같은 답장 합치기·답장 1개는 패키지가 처리. 답장 틀 내용이 문의와 어긋나는 경우가 있다 (예: "오늘 주문하면 언제 받나요?" → "어제 출고되었습니다…"). 데이터·캐시 품질 문제라 ML 쪽에 전달할 것
+
+남은 것
+- ~~`verifier.py`에 `local` 판정기~~ → 10-12 완료. `mlflow`는 MLflow 주소·인증이 정해지면 추가.
+- ~~기본 기준값을 `thresholds.json`에서~~ → 10-12 완료 (`LocalVerifier.default_threshold`).
+- ~~`/readyz`·`/admin/reload`~~ → 10-12 완료. 샘플 10건 검증은 정식 묶음을 받으면 `MODEL_REQUIRE_READY=true`로 켠다 (`semcache_core.load()`가 로딩 때 검증, 실패하면 reload 422로 기존 모델 유지).
 - `VerifyResult.policy`를 판정 기록(DB)·응답에 넣을지 결정 (DB 칸 추가 시 `backend/README.md` "DB 변경 기록"에 SQL 추가).
 
 **④ 빌드·배포(F7)에서 볼 것**: `npm run build`가 "500KB보다 큰 파일" 경고를 낸다 (Recharts 추가 때문). 동작에는 문제없고, F7에서 화면별로 나눠 불러오기(code splitting) 여부를 정한다.
