@@ -152,7 +152,8 @@ class ExampleOut(BaseModel):
 
 
 def _read_csv(name: str) -> list[dict]:
-    with (DATA_DIR / name).open(encoding="utf-8", newline="") as f:
+    # utf-8-sig: ML 쪽 CSV는 맨 앞에 BOM이 붙어 있어 그대로 읽으면 첫 열 이름이 깨진다
+    with (DATA_DIR / name).open(encoding="utf-8-sig", newline="") as f:
         return list(csv.DictReader(f))
 
 
@@ -343,11 +344,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/simulation", response_model=SimulationOut)
     def simulation() -> dict:
         """기준값별 처리 비율·정밀도 곡선 (시뮬레이션 화면용)."""
-        # TODO(ML팀 연결): 임시 곡선. ML 쪽 validation 곡선(validation_threshold_curve_all_*.csv)을 받으면 교체
+        # ML 쪽 validation 곡선 (출처: backend/data/validation_threshold_curve_all.meta.json).
+        # TODO(ML팀 연결): ML 파이프라인이 아직 완성 전이라 재학습하면 이 CSV를 다시 받아 바꿔야 할 수 있다
         return {
-            "source": "mock",
+            "source": "ml-validation",
             "default_threshold": settings.default_threshold,
-            "rows": _read_csv("mock_simulation.csv"),
+            "rows": _read_csv("validation_threshold_curve_all.csv"),
         }
 
     @app.get("/api/examples", response_model=list[ExampleOut])

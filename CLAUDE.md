@@ -39,12 +39,13 @@ ML 모델이 아직 없고 배포 구성 전이라 아래는 임시 구현이다
 | 항목 | 지금 (임시) | 교체 후 | 위치 |
 |---|---|---|---|
 | 캐시 판정 | `MODEL_SOURCE=none`(항상 미적중) / `mock`(가짜 판정기, 글자 비교) | ML 팀원 모델 (`local` / `mlflow`). mock은 개발·테스트용으로 남긴다 | `backend/app/verifier.py` |
-| 시뮬레이션·예시 데이터 | 임시 CSV (`mock_simulation.csv`, `mock_examples.csv`). 화면에 "임시 데이터" 표시 | ML 쪽 validation 곡선 CSV, 업종별 예시 문의 (교체 순서: `docs/PROGRESS.md` 5-4) | `backend/data/`, `/api/simulation`·`/api/examples` |
+| 예시 데이터 | 임시 CSV (`mock_examples.csv`) | ML 쪽 업종별 예시 문의 (교체 순서: `docs/PROGRESS.md` 5-4) | `backend/data/`, `/api/examples` |
 | 절감률·추정 절감액 | 계산하지 않음 (`/api/stats`에서 null) | 기능 완성 후 계산식 확정 | `/api/stats` |
 | 모델 로딩 상태 | `/readyz`가 DB 연결만 확인 (DB가 꺼지면 503) | 모델 로딩(약 25초) 전에는 503 | `backend/app/main.py` |
 | docker-compose | postgres만 (백엔드는 dev container에서 uvicorn 직접 실행) | backend + postgres (+ mlflow) | 루트 `docker-compose.yml` |
 
 - 임시 구현을 새로 추가하면 이 표에 한 줄 추가한다.
+- 시뮬레이션 곡선(`backend/data/validation_threshold_curve_all.csv`)은 2026-10-12에 `ml-pipeline/` 실행 결과로 교체했다. **ML 파이프라인이 아직 완성 전이라 재학습 후 다시 교체해야 할 수 있다** (순서: `docs/PROGRESS.md` 5-4 ①).
 - 교체가 끝나면 이 표에서 해당 줄을 지운다.
 
 ## 작업 방식

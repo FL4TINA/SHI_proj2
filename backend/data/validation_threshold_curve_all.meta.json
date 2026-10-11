@@ -1,0 +1,17 @@
+{
+  "evaluation_split": "val",
+  "queries": 139464,
+  "model": "lightgbm",
+  "trained_at": "2026-10-08T08:08:59.101955+00:00",
+  "core_version": "0.3.1",
+  "embedding_model": "BAAI/bge-m3",
+  "embedding_revision": "5617a9f61b028005a4858fdac845db406aefb181",
+  "feature_count": 11,
+  "selected_threshold": 0.8311920762062073,
+  "similarity_filter": null,
+  "evaluation_dataset_sha256": "799b95443448eed0ac2563450a3731492621ad5549e3e11eaef86d46e561fe95",
+  "precision_basis": "intent agreement, not human-rated reply correctness",
+  "llm_calls_measured": false,
+  "context_filter_applied": false,
+  "threshold_source": "data/06_models/thresholds.json; deployed model uses its own thresholds.json"
+}

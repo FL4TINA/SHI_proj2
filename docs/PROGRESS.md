@@ -1,6 +1,6 @@
 # 진행 현황 · 인수인계 문서
 
-> 마지막 갱신: 2026-10-07 (DB 연결, 고객 목록 화면, ML 연결 합의 진행) · 작업 브랜치: **`BackEnd`** (백엔드·프론트엔드 모두 이 브랜치에서 작업)
+> 마지막 갱신: 2026-10-12 (시뮬레이션 곡선을 ML 파이프라인 결과로 교체) · 이전: 2026-10-07 (DB 연결, 고객 목록 화면, ML 연결 합의 진행) · 작업 브랜치: **`BackEnd`** (백엔드·프론트엔드 모두 이 브랜치에서 작업)
 >
 > 다른 PC에서 이어서 작업할 때 이 문서부터 읽는다. 프로젝트 규칙은 루트 [`CLAUDE.md`](../CLAUDE.md), 단계별 작업 안내는 [`docs/prompts/`](prompts/README.md).
 > ML 쪽 자료는 [`docs/meeting/`](meeting/) (회의 정리, 연결 합의서, 질문 목록)과 [`docs/답장도우미_모델_성능_비교_보고서.docx`](답장도우미_모델_성능_비교_보고서.docx). 진행 상황은 아래 5장.
@@ -16,13 +16,14 @@ API 주소와 응답 형식은 확정본이므로 프론트엔드는 그대로 �
 | # | 항목 | 지금 (임시) | 반드시 바꿀 것 | 위치 | 코드 표시 |
 |---|---|---|---|---|---|
 | 2 | **캐시 판정** | `MODEL_SOURCE=none`(항상 미적중) / **`mock`(가짜 판정기: 글자 비교 + 시점 단어·숫자 감점)** | ML 팀원 모델 연결 (`MODEL_SOURCE=local` / `mlflow`, B3 단계). mock은 개발·테스트용으로 남김 | `backend/app/verifier.py` | `# TODO(ML팀 연결)` |
-| 7 | **시뮬레이션·예시 데이터** | 임시 CSV (`backend/data/mock_simulation.csv`, `mock_examples.csv`) | ML 쪽 validation 곡선 CSV(`validation_threshold_curve_all_*.csv`), 업종별 예시 문의 | `backend/data/`, `main.py`의 `/api/simulation`·`/api/examples` | `# TODO(ML팀 연결)` |
+| 7 | **예시 데이터** | 임시 CSV (`backend/data/mock_examples.csv`) | ML 쪽 업종별 예시 문의 | `backend/data/`, `main.py`의 `/api/examples` | `# TODO(ML팀 연결)` |
 | 3 | **모델 로딩 상태** | `/readyz`가 DB 연결만 확인 (DB가 꺼지면 503) | 모델 로딩 전에는 503 (쿠버네티스 startupProbe가 사용) | `backend/app/main.py` | `# TODO(ML팀 연결)` |
 | 4 | **절감률·추정 절감액** | 계산하지 않음 (`/api/stats`의 `savings_rate`, `estimated_cost_without_cache_krw`, `estimated_savings_krw`가 `null`) | 기능 완성 후 계산식 확정 | `/api/stats` (`store.py`의 `stats()`) | |
 | 6 | **docker-compose** | postgres만 (백엔드·프론트는 dev container에서 uvicorn·vite 직접 실행) | backend + postgres (+ mlflow) | 루트 `docker-compose.yml` | `# TODO(배포 단계)` |
 
 - 이 표는 `CLAUDE.md`의 "임시 구현" 표와 같은 내용이다. **교체를 끝내면 두 곳 모두에서 해당 줄을 지운다.**
 - 남은 임시 코드 찾기: `grep -rn "TODO(" backend/app frontend/src`
+- **ML 파이프라인 미완성으로 다시 바꿀 수 있는 것**: 시뮬레이션 곡선(`backend/data/validation_threshold_curve_all.csv`)은 임시 CSV에서 실제 곡선으로 교체했지만, 이 저장소 `ml-pipeline/`의 **테스트 실행 결과**다 (5-4 ①). 파이프라인이 아직 완성 전이라 재학습·수정 후 같은 방법으로 다시 교체해야 할 수 있다.
 
 **교체 전까지 생기는 현상 (버그 아님)**
 - 캐시 적중 화면은 **`MODEL_SOURCE=mock`(가짜 판정기)**으로만 볼 수 있다. 가짜 판정기는 글자 비교라 대표 문의와 거의 같은 문장만 적중한다 (`backend/README.md` "가짜 판정기").
@@ -201,7 +202,7 @@ SHI_proj2/
 |---|---|---|---|
 | 1 | ~~B2 가짜 판정기 (B2-1 백엔드, B2-2 프론트엔드)~~ | 불필요 | ✅ 10-08 완료. 다음은 F6-a |
 | 2 | ~~F6-a 설정 화면 (기준값 전역 상태, Context)~~ | 불필요 | ✅ 10-08 완료. 다음은 F6-b |
-| 3 | ~~F6-b 시뮬레이션 그래프 (Recharts)~~ | 데이터만 | ✅ 10-08 완료 (임시 곡선). 실제 곡선은 아래 "교체 체크리스트" |
+| 3 | ~~F6-b 시뮬레이션 그래프 (Recharts)~~ | 데이터만 | ✅ 10-08 완료. 10-12 ML 파이프라인 곡선으로 교체 (5-4 ①, 파이프라인 완성 후 재교체 가능) |
 | 4 | 절감률 계산식 → 임시 구현 표 4번 | 불필요 | B2로 캐시 적중이 생기면 계산 가능 |
 | 5 | 모델 로딩 구조: `/readyz` 503, `/admin/reload`(토큰), `/api/model` 필드 추가 | 불필요 | 파이프라인 합의서 형식대로. 가짜 모델로 먼저 구현·테스트 가능 |
 | 6 | **B3 실제 모델 연결** → 임시 구현 표 2·3번 | ✅ 필요 | 학습 담당 답변(5-2) 후 |
@@ -251,18 +252,26 @@ ML 쪽은 **학습 담당**(임베딩·캐시·분류기)과 **파이프라인 �
 
 **ML 쪽에 다시 요청할 것**
 - 첨부 3개를 이 저장소로 보내 주기: `validation_threshold_curve_all_2026-10-07.csv`(F6 시뮬레이션에 바로 쓸 실제 곡선, 46행), `ML_답변_근거_2026-10-07.json`, `pip_freeze_audit_cpu_2026-10-07.txt`
+  - 곡선 CSV는 10-12에 이 저장소 `ml-pipeline/` 실행 결과로 대신 채웠다 (5-4 ①). 파이프라인이 완성되면 그 결과로 다시 받는다.
 - "제안 수용"·"수정 제안" 항목을 팀원이 직접 확인해 주기 (답변 8행: 담당자 승인을 확인한 문서가 아님)
 
 ### 5-4. 교체 체크리스트 (임시 → 실제, 받는 대로 처리)
 
 코드에서 찾기: `grep -rn "TODO(ML팀 연결)" backend/app frontend/src`
 
-**① 실제 곡선 CSV를 받으면** (ML 쪽 `ml-pipeline/data/08_reporting/backend/validation_threshold_curve_all.csv`, 드라이브로 전달)
-1. 파일을 `backend/data/`에 넣는다 (컬럼이 `threshold,hit_rate,accuracy,correct_per_100,wrong_per_100,llm_per_100`인지 확인).
-2. `backend/app/main.py`의 `simulation()`: 읽는 파일을 그 CSV로 바꾸고 `source`를 `"mock"`이 아닌 이름(예: `"ml-validation"`)으로 바꾼다.
-3. `backend/tests/test_mock_verifier.py`의 `test_simulation_curve`: 행 수(지금 46)와 `source` 기대값을 실제 파일에 맞춘다. ML 쪽 곡선에는 선택된 기준값 행이 하나 더 있을 수 있다.
-4. 프론트엔드는 고치지 않는다: "임시 데이터" 표시는 `source`가 `mock`일 때만 나오고, 100건당 숫자는 가장 가까운(또는 정확히 같은) 행을 자동으로 고른다.
-5. `mock_simulation.csv`는 지우지 않아도 된다 (쓰지 않게 됨). `CLAUDE.md`·이 문서의 임시 구현 표 "시뮬레이션·예시 데이터" 줄에서 "시뮬레이션" 부분을 지운다.
+**① 실제 곡선 CSV** — ✅ 2026-10-12 교체 (⚠️ ML 파이프라인 완성 후 다시 바꿀 수 있음)
+
+지금 들어간 곡선 (`backend/data/validation_threshold_curve_all.csv`, 출처 기록은 같은 이름의 `.meta.json`)
+- 출처: 이 저장소 `ml-pipeline/` Workbench 실행 1회 (작업 `344a3e7edad44a0c8414171198946b93`, 10-08, 원본 데이터 전체 학습, GPU)의 `08_reporting/backend/validation_threshold_curve_all.csv`
+- validation 문의 139,464건, 47행 (0.50~0.95 46행 + 이 학습이 고른 기준값 `0.8311920762062073` 1행)
+- **ML 파이프라인이 아직 완성 전**이고 ML 팀원이 정식으로 넘긴 결과가 아니다. 파이프라인 수정·재학습 후 아래 순서로 다시 교체한다.
+- 기준값 차이: 이 곡선의 모델이 고른 값은 `0.8311920762062073`, 서버 기본값(`DEFAULT_THRESHOLD`)은 ML 답변의 `0.8175606002894978`. 화면은 서버 기본값에 가장 가까운 0.82 행을 보여 준다. B3에서 실제 모델을 연결하면 그 모델의 `thresholds.json`이 기준값의 원천이 되므로, **곡선과 모델은 같은 학습 결과에서 가져와야** 둘이 맞는다.
+
+다시 교체하는 순서
+1. 새 결과의 `08_reporting/backend/validation_threshold_curve_all.csv`와 `simulation_metadata.json`을 `backend/data/validation_threshold_curve_all.csv` / `.meta.json`으로 덮어쓴다 (컬럼 6개 `threshold,hit_rate,accuracy,correct_per_100,wrong_per_100,llm_per_100` 확인). ML 쪽 CSV는 맨 앞에 BOM이 있는데 `_read_csv`가 `utf-8-sig`로 읽어서 그대로 써도 된다.
+2. `backend/tests/test_mock_verifier.py`의 `test_simulation_curve`를 돌린다 (행 수는 46 이상, 0.50~0.95, 기준값 순 정렬만 확인하므로 보통 고칠 필요 없음).
+3. 위 "지금 들어간 곡선" 기록을 새 출처로 고친다. 프론트엔드는 고치지 않는다.
+4. 파이프라인이 완성되어 더 바꿀 일이 없으면 위 ⚠️ 표시와 `main.py` `simulation()`의 `TODO(ML팀 연결)` 주석을 지운다.
 
 **② 업종별 예시 문의를 받으면**: `backend/data/mock_examples.csv`를 교체하거나 새 파일을 읽게 `main.py`의 `examples()`를 바꾼다. `test_examples_match_mock_verifier`는 가짜 판정기 기준이므로 실제 예시에서는 `expected`의 뜻(모델 결과 / 사람 판단)에 맞게 고친다. 채팅 화면 예시 버튼은 `/api/examples`에서 업종별로 불러오므로 프론트엔드는 고치지 않는다.
 
