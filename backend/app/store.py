@@ -307,6 +307,15 @@ class ConversationStore:
             llm_calls = s.scalar(select(func.count(DecisionRow.id)).where(DecisionRow.source == "llm"))
             total_cost = s.scalar(select(func.coalesce(func.sum(DecisionRow.cost_krw), 0.0)))
             feedback = s.scalar(select(func.count(FeedbackRow.id)))
+        avg_llm_cost = total_cost / llm_calls if llm_calls else None
+        # 절감 추정: 캐시가 없었다면 적중한 메시지도 LLM을 불렀을 것이고, 그 비용은 LLM 호출 평균과 같다고 본다.
+        # LLM 호출이 아직 없으면 평균을 알 수 없어 세 값 모두 None
+        if avg_llm_cost is None:
+            savings = without_cache = savings_rate = None
+        else:
+            savings = cache_hits * avg_llm_cost
+            without_cache = total_cost + savings
+            savings_rate = savings / without_cache if without_cache else 0.0
         return {
             "messages": messages,
             "cache_hits": cache_hits,
@@ -315,5 +324,8 @@ class ConversationStore:
             "skipped_by_filter": skipped,
             "feedback": feedback,
             "total_cost_krw": round(total_cost, 4),
-            "avg_llm_cost_krw": round(total_cost / llm_calls, 4) if llm_calls else None,
+            "avg_llm_cost_krw": round(avg_llm_cost, 4) if avg_llm_cost is not None else None,
+            "savings_rate": round(savings_rate, 4) if savings_rate is not None else None,
+            "estimated_cost_without_cache_krw": round(without_cache, 4) if without_cache is not None else None,
+            "estimated_savings_krw": round(savings, 4) if savings is not None else None,
         }

@@ -86,18 +86,22 @@ function StatTiles({ stats }) {
       unit: '원',
       note: stats.avg_llm_cost_krw === null ? 'LLM 호출 없음' : `호출당 평균 ${formatWon(stats.avg_llm_cost_krw)}`,
     },
-    // 절감률·추정 절감액은 아직 백엔드가 계산하지 않는다 (CLAUDE.md 임시 구현 표)
+    // 절감 추정: 캐시로 답한 메시지도 LLM을 불렀다면 호출당 평균 비용이 들었을 것으로 본다 (백엔드 /api/stats)
+    // LLM 호출이 아직 없으면 평균을 몰라 null → '—'
     {
       label: '절감률',
       value: stats.savings_rate === null ? '—' : (stats.savings_rate * 100).toFixed(1),
       unit: stats.savings_rate === null ? '' : '%',
-      note: '계산식 확정 전',
+      note: stats.savings_rate === null ? 'LLM 호출 후 계산' : 'LLM 평균 비용 기준 추정',
     },
     {
       label: '추정 절감액',
       value: stats.estimated_savings_krw === null ? '—' : stats.estimated_savings_krw.toFixed(2),
       unit: stats.estimated_savings_krw === null ? '' : '원',
-      note: '계산식 확정 전',
+      note:
+        stats.estimated_cost_without_cache_krw === null
+          ? 'LLM 호출 후 계산'
+          : `캐시가 없었다면 ${formatWon(stats.estimated_cost_without_cache_krw)}`,
     },
   ]
 

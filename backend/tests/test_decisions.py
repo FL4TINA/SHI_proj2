@@ -111,7 +111,17 @@ def test_stats(client):
     assert stats["cache_hits"] == 0
     assert stats["total_cost_krw"] > 0
     assert stats["avg_llm_cost_krw"] == pytest.approx(stats["total_cost_krw"] / 3, abs=1e-3)
-    assert stats["savings_rate"] is None  # 아직 계산하지 않음
+    # 캐시 적중이 없으면 절감도 없다
+    assert stats["estimated_savings_krw"] == 0 and stats["savings_rate"] == 0
+    assert stats["estimated_cost_without_cache_krw"] == stats["total_cost_krw"]
+
+
+def test_stats_without_llm_calls(client):
+    stats = client.get("/api/stats").json()
+    # LLM 호출이 없으면 평균 비용을 몰라 절감을 추정할 수 없다
+    assert stats["avg_llm_cost_krw"] is None
+    assert stats["savings_rate"] is None and stats["estimated_savings_krw"] is None
+    assert stats["estimated_cost_without_cache_krw"] is None
 
 
 # ---------- 캐시 적중 경로 (ML 모델 대신 항상 적중하는 가짜 Verifier) ----------
@@ -150,6 +160,30 @@ def cache_client(settings):
     app.state.models.verifier = AlwaysHitVerifier()
     app.state.llm = CountingLLM(app.state.llm)
     return TestClient(app)
+
+
+class DeliveryOnlyVerifier(AlwaysHitVerifier):
+    """'배송'이 들어간 문의만 적중."""
+
+    def recommend(self, text, category, threshold):
+        return super().recommend(text, category, threshold) if "배송" in text else VerifyResult(hit=False)
+
+
+def test_stats_estimates_savings(settings):
+    app = create_app(settings)
+    app.state.models.verifier = DeliveryOnlyVerifier()
+    client = TestClient(app)
+    conversation_id = _start(client)
+    for text in ("언제 배송되나요?", "배송 조회 부탁해요", "환불 가능한가요?", "포장 되나요?"):
+        _send(client, conversation_id, text)
+
+    stats = client.get("/api/stats").json()
+    assert (stats["messages"], stats["cache_hits"], stats["llm_calls"]) == (4, 2, 2)
+    average = stats["total_cost_krw"] / 2
+    # 캐시가 없었다면 적중 2건도 LLM 평균 비용만큼 들었을 것
+    assert stats["estimated_savings_krw"] == pytest.approx(2 * average, abs=1e-3)
+    assert stats["estimated_cost_without_cache_krw"] == pytest.approx(4 * average, abs=1e-3)
+    assert stats["savings_rate"] == pytest.approx(0.5, abs=1e-3)
 
 
 def test_cache_hit_skips_llm_and_costs_nothing(cache_client):

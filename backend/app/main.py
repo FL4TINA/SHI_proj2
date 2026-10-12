@@ -172,10 +172,10 @@ class StatsOut(BaseModel):
     feedback: int
     total_cost_krw: float
     avg_llm_cost_krw: float | None
-    # 아직 계산하지 않는 값 (CLAUDE.md "임시 구현" 참고)
-    savings_rate: float | None = None
-    estimated_cost_without_cache_krw: float | None = None
-    estimated_savings_krw: float | None = None
+    # 절감 추정 (LLM 호출 평균 비용 기준). LLM 호출이 아직 없으면 None
+    savings_rate: float | None  # 추정 절감액 ÷ 캐시 없었을 때 비용 (0~1)
+    estimated_cost_without_cache_krw: float | None  # 실제 비용 + 추정 절감액
+    estimated_savings_krw: float | None  # 캐시 적중 수 × LLM 호출 평균 비용
 
 
 def _check_feedback(action: str, final_text: str | None, decision) -> str | None:

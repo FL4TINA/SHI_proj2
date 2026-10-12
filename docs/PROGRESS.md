@@ -16,7 +16,6 @@ API 주소와 응답 형식은 확정본이므로 프론트엔드는 그대로 �
 | # | 항목 | 지금 (임시) | 반드시 바꿀 것 | 위치 | 코드 표시 |
 |---|---|---|---|---|---|
 | 2 | **캐시 판정** | **`local` = ML 전달본 `bge_top5_lgbm_20261012_cpu`** (10-12, 5-4 ③). 샘플 10건 검증 통과, 단 ML 쪽 운영 승인 전 (`production_approved=false`). `mlflow` 없음. `none`/`mock`도 그대로 | 운영 승인된 묶음으로 교체, `mlflow` 방식. mock은 개발·테스트용으로 남김 | `backend/app/verifier.py` | `# TODO(ML팀 연결)` |
-| 4 | **절감률·추정 절감액** | 계산하지 않음 (`/api/stats`의 `savings_rate`, `estimated_cost_without_cache_krw`, `estimated_savings_krw`가 `null`) | 기능 완성 후 계산식 확정 | `/api/stats` (`store.py`의 `stats()`) | |
 | 6 | **docker-compose** | postgres만 (백엔드·프론트는 dev container에서 uvicorn·vite 직접 실행) | backend + postgres (+ mlflow) | 루트 `docker-compose.yml` | `# TODO(배포 단계)` |
 
 - 이 표는 `CLAUDE.md`의 "임시 구현" 표와 같은 내용이다. **교체를 끝내면 두 곳 모두에서 해당 줄을 지운다.**
@@ -125,7 +124,7 @@ git checkout intergrated
 - ✅ 왼쪽 고객 목록: 고객별 대화 전환, 새로고침해도 대화·처리 안 한 추천이 남음 (고객 메시지는 시연용으로 사장님 화면 입력창에 직접 입력)
 - ✅ 설정(기준값, 기본값은 모델의 0.88), 시뮬레이션(모델의 과거 GPU validation 곡선), 업종별 예시 버튼(모델의 예시 70건)
 - ✅ 좁은 화면(휴대폰)에서도 탭·표가 깨지지 않음 (탭 줄은 가로 스크롤)
-- ❌ 절감률·추정 절감액 (대시보드, 5-1 4번)
+- ✅ 대시보드 절감률·추정 절감액 (LLM 호출 평균 비용 기준 추정, 5-1 4번)
 - ❌ 판정 이유(기준값 미달 / 의도 애매 / 너무 짧음) 표시: 모델은 `reason`을 주지만 아직 화면·DB에 넘기지 않는다
 - ⚠️ 예시 버튼: 가구인테리어·병원·음식점·의류·패션은 예시 5건이 모두 미적중이라 버튼으로는 적중 장면이 안 나온다 (모델 문제 아님, 5-4 ②)
 
@@ -196,7 +195,7 @@ SHI_proj2/
 | POST | `/api/decisions/{id}/feedback` | `{action, final_text?}` · action: `template_1`/`template_2`(캐시 답장), `llm`, `edited`, `reject`. reject가 아니면 `final_text`가 사장님 답장으로 대화 기록에 들어감 |
 | POST | `/api/decisions/{id}/regenerate` | 다른 답장(AI). 메시지 API와 같은 형식, 새 `decision_id` |
 | GET | `/api/decisions?limit=20` | 최근 판정 목록 (피드백 포함) |
-| GET | `/api/stats` | 메시지·캐시 적중·LLM 호출·다시 생성·피드백 수, 실제 비용 (절감률은 ⚠️ null) |
+| GET | `/api/stats` | 메시지·캐시 적중·LLM 호출·다시 생성·피드백 수, 실제 비용, 절감률·추정 절감액·캐시 없었을 때 비용 (추정 절감액 = 캐시 적중 수 × LLM 호출 평균 비용, 캐시 없었을 때 비용 = 실제 비용 + 추정 절감액, 절감률 = 추정 절감액 ÷ 캐시 없었을 때 비용. LLM 호출이 없으면 null) |
 | GET | `/api/logs?limit=100&type=` | 처리 이력 로그 (최신순). type: `conversation` `message` `decision` `llm_call` `regenerate` `feedback` `model_reload` `error` |
 | GET | `/api/simulation` | 기준값별 처리 비율·정밀도 곡선 `{source, model_version, evaluated_on, default_threshold, rows}`. 실제 모델이면 그 모델의 곡선(`source: model`), 아니면 임시(`mock`) |
 | GET | `/api/examples?category=` | 예시 문의 `[{category, text, expected}]`. 실제 모델이면 그 모델의 예시 70건(14업종×5), 아니면 가짜 판정기 기준 임시 24건 |
@@ -219,7 +218,7 @@ SHI_proj2/
 | 1 | ~~B2 가짜 판정기 (B2-1 백엔드, B2-2 프론트엔드)~~ | 불필요 | ✅ 10-08 완료. 다음은 F6-a |
 | 2 | ~~F6-a 설정 화면 (기준값 전역 상태, Context)~~ | 불필요 | ✅ 10-08 완료. 다음은 F6-b |
 | 3 | ~~F6-b 시뮬레이션 그래프 (Recharts)~~ | 데이터만 | ✅ 10-08 완료. 10-12부터 곡선은 지금 모델의 전달 폴더에서 읽음 (5-4 ①) |
-| 4 | **절감률 계산식** → 임시 구현 표 4번 | 불필요 | **다음 작업 후보.** 실제 캐시 적중·실제 LLM 비용이 쌓이므로 계산 가능 |
+| 4 | ~~절감률 계산식~~ | 불필요 | ✅ 10-12 완료. LLM 호출 평균 비용 기준 추정 (`store.py` `stats()`). 같은 날 DB를 초기화해 MockLLM 시절 가짜 비용을 지움 |
 | 5 | ~~모델 로딩 구조: `/readyz` 503, `/admin/reload`(토큰), `/api/model` 필드 추가~~ | 불필요 | ✅ 10-12 완료 (IT-B). 사용법은 `backend/README.md` "모델 교체" |
 | 6 | **B3 실제 모델 연결** → 임시 구현 표 2번 | ✅ 필요 | 🔄 10-12 ML 전달본 연결·샘플 검증 통과 (5-4 ③). 남은 것: 운영 승인, `mlflow` 방식 |
 | 7 | F7 빌드·nginx, B4 쿠버네티스 | 거의 불필요 | 모델 폴더(2.2GB) 볼륨, ML 라이브러리·`libgomp1`, startupProbe(로딩 약 20초), 메모리 한도 3GB 이상, 서버 2대 이상·순차 교체 |
@@ -401,7 +400,8 @@ ML 쪽은 **학습 담당**(임베딩·캐시·분류기)과 **파이프라인 �
 - [ ] **ML 답변 후속**: `ML_답변_2026-10-12`의 수정 제안·미정 항목 팀원 확인, 운영 승인 일정, 피드백 전달 (5-2)
 - [x] **`.env.example`의 `MODEL_SOURCE` 예시 값**: `mock`으로 변경 (B2-1, 10-08). 코드 기본값은 `none`
 - [x] **실제 OpenAI 키 사용 시점**: 2026-10-12부터 이 PC에서 사용 중
-- [ ] **가짜 비용이 섞인 DB 기록**(MockLLM 시절)을 지울지, OpenAI 월 사용 한도 설정
+- [x] **가짜 비용이 섞인 DB 기록**: 2026-10-12 DB 초기화로 지움 (절감률 계산 시작과 함께)
+- [ ] **OpenAI 월 사용 한도** 설정 (OpenAI 대시보드)
 - [ ] **요일 불일치 규칙**: "금요일" 문의에 "금일" 답장이 나오는 문제. A안(요일이 있으면 전부 LLM) / B안(문의와 답장 틀의 시점 단어가 어긋날 때만 LLM, 추천)
 - [ ] **웹 공유**: A(터널) / B(배포), 요금 처리(목업 / 실제 키 + 사용 한도)
 - [ ] (나중에) 시연용 고객 불러오기 버튼(고객 목록 B안), 고객 이름 바꾸기

@@ -40,7 +40,6 @@ ML 모델이 아직 없고 배포 구성 전이라 아래는 임시 구현이다
 | 항목 | 지금 (임시) | 교체 후 | 위치 |
 |---|---|---|---|
 | 캐시 판정 | `local` = ML 전달본 `bge_top5_lgbm_20261012_cpu` (2026-10-12, 샘플 10건 검증 통과). 단 ML 쪽 **운영 승인 전**(`production_approved=false`: 사람 독립 평가·CPU 전체 품질·대상 서버 검증 남음). `mlflow`는 아직 없음 | 운영 승인된 묶음으로 교체, `mlflow` 방식 추가. mock은 개발·테스트용으로 남긴다 | `backend/app/verifier.py` |
-| 절감률·추정 절감액 | 계산하지 않음 (`/api/stats`에서 null) | 기능 완성 후 계산식 확정 | `/api/stats` |
 | docker-compose | postgres만 (백엔드는 dev container에서 uvicorn 직접 실행) | backend + postgres (+ mlflow) | 루트 `docker-compose.yml` |
 
 - 임시 구현을 새로 추가하면 이 표에 한 줄 추가한다.

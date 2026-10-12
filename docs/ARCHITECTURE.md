@@ -199,7 +199,7 @@ events (처리 이력 로그, 대화·판정 id를 참고로만 가짐)
 | POST | `/api/decisions/{id}/feedback` | 사장님 선택 기록 |
 | POST | `/api/decisions/{id}/regenerate` | 다른 답장(AI) |
 | GET | `/api/decisions` | 최근 판정 |
-| GET | `/api/stats` | 통계 (절감률은 아직 null) |
+| GET | `/api/stats` | 통계 (절감률·추정 절감액 포함) |
 | GET | `/api/logs` | 처리 이력 |
 | GET | `/api/simulation` | 기준값별 곡선 (실제 모델이면 그 모델의 곡선, 아니면 임시) |
 | GET | `/api/examples` | 예시 문의 (실제 모델이면 그 모델의 예시, 아니면 임시) |
@@ -234,6 +234,5 @@ events (처리 이력 로그, 대화·판정 id를 참고로만 가짐)
 | 항목 | 지금 | 나중에 |
 |---|---|---|
 | 캐시 판정 | `local` = ML 전달본 (운영 승인 전), `mlflow` 없음 | 운영 승인된 모델, `mlflow` 방식 |
-| 절감률·추정 절감액 | null | 계산식 확정 후 |
 | 배포 | dev container에서 직접 실행, DB만 Docker | backend·frontend 컨테이너, 쿠버네티스 (F7·B4) |
 | 고객 메시지 | 사장님 화면에서 직접 입력 (시연용) | 실제 메신저 연동은 범위 밖 |
