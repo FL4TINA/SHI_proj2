@@ -1,9 +1,23 @@
-import { formatListTime } from '../format.js'
+import { useState } from 'react'
+import { INQUIRY_LABELS, formatListTime } from '../format.js'
+
+// 목록 위 필터 버튼 순서. 'all'은 전체
+const FILTERS = ['all', 'delivery', 'refund', 'purchase', 'question']
 
 // 왼쪽 고객 목록 (메신저의 채팅방 목록처럼).
 // 목록(conversations)과 선택된 고객(selectedId)은 부모(App)가 가지고, 고르면 onSelect로 알려준다.
 // disabled: 답장을 기다리는 중에는 다른 고객으로 바꾸지 못하게 한다 (응답이 엉뚱한 고객 화면에 붙지 않게)
+// 각 고객에 업종과 문의 구분(가장 최근 고객 메시지 기준, 백엔드 inquiry.py)을 태그로 보여주고, 문의 구분으로 골라 볼 수 있다.
 function CustomerList({ conversations, selectedId, onSelect, onCreate, disabled, error }) {
+  const [filter, setFilter] = useState('all') // 필터는 이 목록 안에서만 쓰는 상태라 여기서 가진다
+
+  // 구분별 고객 수 (버튼에 표시). 아직 고객 메시지가 없는 대화는 '전체'에만 센다
+  const counts = { all: conversations.length }
+  for (const conversation of conversations) {
+    if (conversation.inquiry_type) counts[conversation.inquiry_type] = (counts[conversation.inquiry_type] ?? 0) + 1
+  }
+  const visible = filter === 'all' ? conversations : conversations.filter((c) => c.inquiry_type === filter)
+
   return (
     <nav className="customer-list" aria-label="고객 목록">
       <div className="customer-list-header">
@@ -13,14 +27,30 @@ function CustomerList({ conversations, selectedId, onSelect, onCreate, disabled,
         </button>
       </div>
 
+      <div className="inquiry-filter" role="group" aria-label="문의 구분으로 보기">
+        {FILTERS.map((key) => (
+          <button
+            key={key}
+            type="button"
+            className={`filter-chip ${filter === key ? 'filter-chip--active' : ''}`}
+            aria-pressed={filter === key}
+            onClick={() => setFilter(key)}
+          >
+            {key === 'all' ? '전체' : INQUIRY_LABELS[key]} {counts[key] ?? 0}
+          </button>
+        ))}
+      </div>
+
       {error && (
         <p className="card-error" role="alert">
           {error}
         </p>
       )}
 
+      {visible.length === 0 && conversations.length > 0 && <p className="card-status">해당하는 고객이 없습니다.</p>}
+
       <ul className="customer-items">
-        {conversations.map((conversation) => {
+        {visible.map((conversation) => {
           const selected = conversation.conversation_id === selectedId
           const last = conversation.last_message
           return (
@@ -34,6 +64,14 @@ function CustomerList({ conversations, selectedId, onSelect, onCreate, disabled,
               >
                 <span className="customer-name">{conversation.customer_name}</span>
                 <span className="customer-time">{formatListTime(conversation.updated_at)}</span>
+                <span className="customer-tags">
+                  {conversation.category && <span className="tag">{conversation.category}</span>}
+                  {conversation.inquiry_type && (
+                    <span className={`tag tag--${conversation.inquiry_type}`}>
+                      {INQUIRY_LABELS[conversation.inquiry_type]}
+                    </span>
+                  )}
+                </span>
                 <span className="customer-preview">
                   {last ? `${last.role === 'owner' ? '나: ' : ''}${last.text}` : '새 대화'}
                 </span>

@@ -53,6 +53,7 @@ SHI_proj2/
 │  │  ├─ pipeline.py   메시지 처리 흐름: 문맥 필터 → 판정 → 같은 답장 합치기·요일 불일치 빼기 → (LLM) → 기록
 │  │  ├─ time_guard.py 요일 불일치 막기 (임시 규칙)
 │  │  ├─ profiles.py   업종별 답장 가이드·가게 정보, 캐시 답장 {조직}(택배사) 채우기
+│  │  ├─ inquiry.py    문의 구분 (배송/환불/구매/문의, 고객 목록용)
 │  │  ├─ verifier.py   캐시 판정기: NoCacheVerifier(항상 미적중), MockVerifier(가짜), LocalVerifier(실제 모델)
 │  │  ├─ model_manager.py 모델 로딩 상태·무중단 교체
 │  │  ├─ llm.py        LLM: OpenAILLM, MockLLM, 비용(원) 계산
@@ -197,7 +198,7 @@ events (처리 이력 로그, 대화·판정 id를 참고로만 가짐)
 | 메서드 | 주소 | 하는 일 |
 |---|---|---|
 | POST | `/api/conversations` | 고객(대화) 만들기 |
-| GET | `/api/conversations` | 고객 목록 |
+| GET | `/api/conversations` | 고객 목록 (업종, 문의 구분: 배송/환불/구매/문의) |
 | GET | `/api/conversations/{id}` | 대화 하나 + 처리 안 한 추천 |
 | POST | `/api/conversations/{id}/messages` | 고객 메시지 → 답장 초안 |
 | POST | `/api/decisions/{id}/feedback` | 사장님 선택 기록 |

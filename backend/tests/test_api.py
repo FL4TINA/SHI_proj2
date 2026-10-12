@@ -1,4 +1,7 @@
-from app.db import make_engine
+import pytest
+from sqlalchemy import text
+
+from app.db import SchemaMismatchError, init_db, make_engine
 
 
 def _new_conversation(client) -> int:
@@ -67,6 +70,16 @@ def test_categories_and_health(client):
     assert len(client.get("/api/categories").json()) == 14
     assert client.get("/healthz").json() == {"status": "ok"}
     assert client.get("/readyz").status_code == 200
+
+
+def test_server_stops_when_db_column_is_missing():
+    """DB 변경 SQL을 빠뜨리면(예: decisions.reason) 서버가 알아보기 쉬운 오류로 시작을 멈춘다."""
+    engine = make_engine("sqlite+pysqlite:///:memory:")
+    init_db(engine)
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE decisions DROP COLUMN reason"))
+    with pytest.raises(SchemaMismatchError, match="decisions.reason"):
+        init_db(engine)
 
 
 def test_readyz_is_503_when_db_is_down(client):

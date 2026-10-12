@@ -50,6 +50,14 @@ export function reasonLabel(reason, kind = 'long') {
   return REASON_LABELS[reason]?.[kind] ?? null
 }
 
+// 문의 구분 (백엔드 inquiry.TYPES). 고객 목록의 태그·필터
+export const INQUIRY_LABELS = {
+  delivery: '배송',
+  refund: '환불',
+  purchase: '구매',
+  question: '문의',
+}
+
 // 사장님이 누른 버튼 (백엔드 feedback action)
 export const FEEDBACK_LABELS = {
   template_1: '캐시 답장 1 사용',

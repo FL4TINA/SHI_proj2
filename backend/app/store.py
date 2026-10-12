@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 from .db import ConversationRow, DecisionRow, EventRow, FeedbackRow, MessageRow
+from .inquiry import classify
 
 
 @dataclass
@@ -33,6 +34,7 @@ class ConversationSummary:
     updated_at: datetime  # 마지막 메시지 시각 (메시지가 없으면 대화를 만든 시각)
     last_message: dict | None  # {role, text, created_at}
     waiting: bool  # 마지막 메시지가 고객 메시지 = 사장님이 아직 답하지 않음
+    inquiry_type: str | None = None  # 가장 최근 고객 메시지의 문의 구분 (inquiry.TYPES). 고객 메시지가 없으면 None
 
 
 @dataclass
@@ -179,20 +181,37 @@ class ConversationStore:
             .outerjoin(last, last.c.conversation_id == ConversationRow.id)
             .outerjoin(MessageRow, MessageRow.id == last.c.message_id)
         )
+        # 대화마다 가장 최근 고객 메시지와 그 판정 (다시 생성한 판정은 빼고 원래 판정)
+        last_customer = (
+            select(MessageRow.conversation_id, func.max(MessageRow.id).label("message_id"))
+            .where(MessageRow.role == "customer")
+            .group_by(MessageRow.conversation_id)
+            .subquery()
+        )
+        latest_query = (
+            select(last_customer.c.conversation_id, MessageRow.text, DecisionRow)
+            .join(MessageRow, MessageRow.id == last_customer.c.message_id)
+            .outerjoin(DecisionRow, (DecisionRow.message_id == MessageRow.id) & DecisionRow.regenerated_from.is_(None))
+        )
         with self._session() as s:
             rows = s.execute(query).all()
-        summaries = [
-            ConversationSummary(
+            latest = {conversation_id: (text, decision) for conversation_id, text, decision in s.execute(latest_query).all()}
+        summaries = []
+        for conversation, message in rows:
+            text, decision = latest.get(conversation.id, (None, None))
+            summaries.append(ConversationSummary(
                 id=conversation.id,
                 customer_name=conversation.customer_name,
-                category=conversation.category,
+                # 업종은 가장 최근 판정의 업종 (대화 중에 업종을 바꿀 수 있어서). 판정이 없으면 대화를 만들 때의 업종
+                category=decision.category if decision else conversation.category,
                 created_at=conversation.created_at,
                 updated_at=message.created_at if message else conversation.created_at,
                 last_message=_message_dict(message) if message else None,
                 waiting=bool(message and message.role == "customer"),
-            )
-            for conversation, message in rows
-        ]
+                inquiry_type=None if text is None else classify(
+                    text, (decision.cluster or {}).get("intent") if decision else None, decision.hit_prob if decision else None
+                ),
+            ))
         summaries.sort(key=lambda c: (c.updated_at, c.id), reverse=True)
         return summaries[:limit]
 

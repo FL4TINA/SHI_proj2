@@ -93,7 +93,7 @@ curl -s localhost:8000/api/conversations/1
 | 메서드 | 경로 | 설명 |
 |---|---|---|
 | POST | `/api/conversations` | 대화(고객) 생성 `{category?, customer_name?}` → `{conversation_id, customer_name}`. 이름이 없으면 `고객 {id}` |
-| GET | `/api/conversations?limit=100` | 고객 목록 (최근 활동순): 이름, 마지막 메시지, `waiting`(마지막 메시지가 고객 메시지 = 답장 대기) |
+| GET | `/api/conversations?limit=100` | 고객 목록 (최근 활동순): 이름, 업종, 마지막 메시지, `waiting`(마지막 메시지가 고객 메시지 = 답장 대기), `inquiry_type`(문의 구분 delivery/refund/purchase/question, 가장 최근 고객 메시지 기준. 적중 확률 ≥ 0.5면 캐시 의도(intent)로, 아니면 문장 단어로, 둘 다 아니면 문의 (`backend/app/inquiry.py`). 업종은 가장 최근 판정의 업종) |
 | GET | `/api/conversations/{id}` | 대화 하나: 메시지 전체, `pending`(아직 처리하지 않은 답장 추천, 메시지 API와 같은 형식. 없으면 null) |
 | POST | `/api/conversations/{id}/messages` | `{text, category, threshold?}` → 답장 초안 (`decision_id` 포함) |
 | POST | `/api/decisions/{id}/feedback` | `{action, final_text?}` action: `template_1`·`template_2`(캐시 답장), `llm`, `edited`, `reject` |
@@ -176,6 +176,7 @@ app/
   pipeline.py  문맥 필터 → 캐시 판정 → (같은 답장 합치기, 요일 불일치 빼기) → LLM
   time_guard.py 요일 불일치 막기: 문의에 요일이 있는데 답장 틀의 금일·오늘 등과 어긋나면 그 답장 틀을 쓰지 않음 (임시 규칙)
   profiles.py  업종별 답장 가이드·가게 정보를 LLM 지시문에 넣기, 캐시 답장 {조직}을 택배사로 채우기 (배송 이야기일 때만)
+  inquiry.py   문의 구분 (배송/환불/구매/문의): 확신 있으면 캐시 의도, 아니면 문장 단어
   db.py        PostgreSQL 테이블 정의(app 스키마), 연결, 테이블 생성
   store.py     대화·판정·피드백·로그 저장/조회 (db.py의 테이블 사용)
 data/          가짜 판정기·화면용 임시 데이터 (실제 모델을 쓰면 곡선·예시는 전달 폴더 validation/에서 읽는다)
@@ -234,6 +235,7 @@ docker compose exec postgres psql -U semcache -d semcache -c "DROP SCHEMA app CA
 ## DB 변경 기록
 
 서버는 이미 있는 테이블을 고치지 않는다. **이미 DB를 만들어 둔 PC**는 아래를 한 번씩 실행한다 (Windows 터미널, 저장소 루트).
+빠뜨리면 서버가 시작할 때 `SchemaMismatchError: DB 구조가 코드와 다릅니다. 없는 칸: decisions.reason …`으로 멈춘다 (`db.py`의 `check_schema`, 2026-10-12 추가).
 처음 DB를 만드는 PC는 실행하지 않아도 된다 (서버가 새 구조로 만든다).
 
 | 날짜 | 변경 | 실행할 SQL |

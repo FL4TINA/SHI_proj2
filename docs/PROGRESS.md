@@ -116,6 +116,7 @@ git checkout intergrated
 | **IT-A** (10-12) | 시뮬레이션 곡선을 `ml-pipeline` 테스트 실행 결과로 교체, CSV BOM 처리 (IT-D에서 "모델에서 읽기"로 다시 바뀜) | ✅ |
 | **IT-B** (10-12) | 모델 로딩 구조: `ModelManager`, `/readyz` 503(처음 로딩 전·실패), `POST /admin/reload`(Bearer 토큰, 200/422/409/401, 실패 시 기존 모델 유지), `/api/model` 버전 필드, 로그 종류 `model_reload` | ✅ |
 | **IT-C** (10-12) | 실제 모델 첫 연결 (`MODEL_SOURCE=local`, `semcache_core` 0.3.1, 개발용 묶음). 기본 기준값을 모델 `thresholds.json`에서, `requirements-ml.txt`, dev container에 `libgomp1` | ✅ (IT-D로 교체) |
+| **고객 목록 구분** (10-12, 팀 의견) | 고객 목록에 업종·문의 구분 태그(배송/환불/구매/문의), 목록 위 필터 버튼(전체·배송·환불·구매·문의, 고객 수 표시). 가장 최근 고객 메시지 기준. 적중 확률 ≥ 0.5면 캐시 의도(intent)로, 아니면 문장 단어로, 둘 다 아니면 문의 (`backend/app/inquiry.py`). 업종은 가장 최근 판정의 업종. DB 변경 없음 | ✅ |
 | **판정 이유** (10-12) | `decisions.reason` 칸 추가(**DB 변경**: `backend/README.md` "DB 변경 기록"), 메시지 응답·판정 목록·로그에 `reason`. 코드 `accepted` `below_threshold` `ambiguous_intent` `too_short` `no_template` `context_filter` `weekday_conflict` `unknown_category` `no_cache` `regenerated`. 서비스 규칙(문맥 필터·요일·답장 틀 없음)이 모델 판정보다 우선. 화면: 추천 카드 "판정: …", 대시보드 표 | ✅ |
 | **업종 프로필** (10-12) | `backend/data/category_profiles.json`: 14업종 답장 가이드(말투·주의 사항, 병원은 진단 금지·응급 시 119) + 시연용 가게 정보(영업시간·출고 마감·택배사·배송비·교환 등). LLM 지시문에 해당 업종만 넣음(업종당 약 200~350토큰 추가). 캐시 답장 `{조직}`을 택배사로 채움 — 단 배송 이야기인 답장만(`{조직} 정품`처럼 브랜드인 경우가 있어서), 조사(로/으로·을/를 등)도 받침에 맞춤 | ✅ |
 | **요일 규칙** (10-12) | 요일 불일치 막기(B안): 문의에 요일이 있고 답장 틀의 시점 단어와 겹치지 않으면 그 답장 틀 제외, 모두 빠지면 LLM. 어긋난 답장은 LLM 참고에서도 뺌, 로그에 "요일이 답장 틀과 맞지 않아" 기록. 실제 모델에서 "금요일 발송/배송" → LLM, "화요일 날 받아볼 수…" → "{날짜} 출고" 답장만 남음. 같은 날 절감률 계산 추가 | ✅ |
@@ -125,7 +126,7 @@ git checkout intergrated
 - ✅ 메시지 전송 → **실제 ML 모델 판정** → 적중이면 캐시 답장(비용 0원), 미적중이면 실제 OpenAI 답장. 확률·유사도·비용·응답 시간 표시
 - ✅ 업종 선택이 답장 말투에 반영됨 (메시지마다 업종을 함께 보냄)
 - ✅ 추천 카드 버튼 4개, 빈칸 10종 색칠·편집, 대시보드, 처리 이력 로그
-- ✅ 왼쪽 고객 목록: 고객별 대화 전환, 새로고침해도 대화·처리 안 한 추천이 남음 (고객 메시지는 시연용으로 사장님 화면 입력창에 직접 입력)
+- ✅ 왼쪽 고객 목록: 고객별 대화 전환, 새로고침해도 대화·처리 안 한 추천이 남음 (고객 메시지는 시연용으로 사장님 화면 입력창에 직접 입력). 업종·문의 구분(배송/환불/구매/문의) 태그와 필터 버튼
 - ✅ 설정(기준값, 기본값은 모델의 0.88), 시뮬레이션(모델의 과거 GPU validation 곡선), 업종별 예시 버튼(모델의 예시 70건)
 - ✅ 좁은 화면(휴대폰)에서도 탭·표가 깨지지 않음 (탭 줄은 가로 스크롤)
 - ✅ 대시보드 절감률·추정 절감액 (LLM 호출 평균 비용 기준 추정, 5-1 4번)
@@ -193,7 +194,7 @@ SHI_proj2/
 | 메서드 | 경로 | 설명 |
 |---|---|---|
 | POST | `/api/conversations` | `{category?, customer_name?}` → `{conversation_id, customer_name}` (이름 없으면 `고객 {id}`) |
-| GET | `/api/conversations` | 고객 목록 (최근 활동순, `waiting` = 답장 대기) |
+| GET | `/api/conversations` | 고객 목록 (최근 활동순, `waiting` = 답장 대기, `inquiry_type` = 문의 구분 `delivery`/`refund`/`purchase`/`question`: 가장 최근 고객 메시지 기준. 적중 확률 ≥ 0.5면 캐시 의도(intent)로, 아니면 문장 단어로, 둘 다 아니면 문의 (`backend/app/inquiry.py`). 업종은 가장 최근 판정의 업종) |
 | GET | `/api/conversations/{id}` | 대화 하나: 메시지 전체 + `pending`(처리 안 한 추천) |
 | POST | `/api/conversations/{id}/messages` | `{text, category, threshold?}` → 답장 초안 (`decision_id`, `source`, `suggestions`, `cost_krw` …) |
 | POST | `/api/decisions/{id}/feedback` | `{action, final_text?}` · action: `template_1`/`template_2`(캐시 답장), `llm`, `edited`, `reject`. reject가 아니면 `final_text`가 사장님 답장으로 대화 기록에 들어감 |
@@ -363,7 +364,7 @@ ML 쪽은 **학습 담당**(임베딩·캐시·분류기)과 **파이프라인 �
 - **테스트와 `.env`**: 테스트는 `.env`가 `MODEL_SOURCE=local`이어도 `none`으로 덮어써서 실제 모델을 읽지 않는다 (`tests/conftest.py`)
 - **지금 어떤 LLM이 도는지 확인**: http://localhost:8000/api/model 의 `llm_provider` (`openai` / `mock`). `.env`가 없거나 키가 비면 `mock`이고, 화면의 비용도 가짜 값이다.
 - **`.env`를 바꾼 뒤에는 백엔드를 다시 켠다**: `--reload`는 `.py` 파일 변경만 감지한다.
-- **DB 구조 변경(다른 PC)**: 이미 DB를 만든 PC는 `backend/README.md`의 "DB 변경 기록" SQL을 실행한다 (2026-10-07 `customer_name` 추가).
+- **DB 구조 변경(다른 PC)**: 이미 DB를 만든 PC는 `backend/README.md`의 "DB 변경 기록" SQL을 실행한다 (2026-10-07 `customer_name`, 2026-10-12 `decisions.reason`). 빠뜨리면 서버가 시작할 때 "DB 구조가 코드와 다릅니다. 없는 칸: …"으로 멈춘다 (10-12 추가. 그 전에는 서버는 켜지고 고객 목록·메시지 API만 500이 나서 원인을 찾기 어려웠다)
 - **포트 충돌**: 백엔드(8000)·프론트(5173)가 이미 떠 있는데 하나 더 띄우면 실패하거나(백엔드) 다른 포트로 뜬다(프론트 5174). 터미널을 확인하고 하나만 띄운다.
 - **개발 모드에서 effect가 두 번 실행됨**: React StrictMode 때문. 화면을 열 때 고객 목록을 불러오는 effect는 앞쪽 실행 결과를 버리므로(`ignore`) 고객이 두 명 만들어지지 않는다.
 - **파일 저장 후 화면 자동 반영**: Windows 폴더를 컨테이너에 연결해서 `vite.config.js`에 `usePolling`을 켜 둠. 저장소를 WSL 안으로 옮기면 더 빠르다.

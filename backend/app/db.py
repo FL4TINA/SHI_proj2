@@ -1,6 +1,7 @@
 """PostgreSQL 테이블 정의와 연결. 모든 테이블은 app 스키마에 둔다.
 
 테이블 구조를 바꾸면 개발 중에는 테이블을 지우고 다시 만든다 (create_all은 이미 있는 테이블을 고치지 않는다).
+이미 DB를 만든 PC는 backend/README.md "DB 변경 기록"의 SQL을 실행한다. 빠뜨리면 서버가 시작할 때 알려 준다 (check_schema).
 """
 
 from datetime import datetime, timezone
@@ -17,6 +18,7 @@ from sqlalchemy import (
     String,
     Text,
     create_engine,
+    inspect,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -141,13 +143,37 @@ def make_engine(url: str | URL) -> Engine:
     return create_engine(url, pool_pre_ping=True)
 
 
+class SchemaMismatchError(RuntimeError):
+    """DB의 테이블에 코드가 쓰는 칸이 없다 (DB 변경 SQL을 실행하지 않음)."""
+
+
+def check_schema(conn) -> None:
+    """코드의 테이블 정의에 있는 칸이 DB에 모두 있는지 확인한다.
+
+    create_all은 이미 있는 테이블에 칸을 추가하지 않는다. 칸이 모자라면 서버는 켜지지만
+    그 칸을 읽고 쓰는 API가 500 오류를 낸다 (2026-10-12 decisions.reason). 그래서 시작할 때 미리 멈춘다.
+    """
+    schema = SCHEMA if conn.dialect.name == "postgresql" else None  # SQLite(테스트)에는 스키마가 없다
+    inspector = inspect(conn)
+    missing = []
+    for table in Base.metadata.sorted_tables:
+        actual = {column["name"] for column in inspector.get_columns(table.name, schema=schema)}
+        missing += [f"{table.name}.{column.name}" for column in table.columns if column.name not in actual]
+    if missing:
+        raise SchemaMismatchError(
+            f"DB 구조가 코드와 다릅니다. 없는 칸: {', '.join(missing)}. "
+            "backend/README.md \"DB 변경 기록\"의 SQL을 실행하거나, 기록을 지워도 되면 \"DB 초기화\"를 한 뒤 다시 켜세요."
+        )
+
+
 def init_db(engine: Engine) -> None:
-    """app 스키마와 테이블을 만든다 (이미 있으면 그대로 둔다)."""
+    """app 스키마와 테이블을 만들고 (이미 있으면 그대로 둔다), 칸이 모두 있는지 확인한다."""
     try:
         with engine.begin() as conn:
             if engine.dialect.name == "postgresql":
                 conn.execute(text(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}"))
             Base.metadata.create_all(conn)
+            check_schema(conn)
     except OperationalError as e:
         raise RuntimeError(
             "PostgreSQL에 연결할 수 없습니다. Windows 터미널에서 저장소 루트로 가서 "

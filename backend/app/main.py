@@ -70,6 +70,7 @@ class ConversationSummaryOut(BaseModel):
     updated_at: datetime
     last_message: MessageItem | None
     waiting: bool  # 마지막 메시지가 고객 메시지 (사장님 답장 대기)
+    inquiry_type: Literal["delivery", "refund", "purchase", "question"] | None  # 최근 고객 메시지의 문의 구분 (inquiry.py)
 
 
 class ConversationDetailOut(BaseModel):
@@ -247,6 +248,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "updated_at": c.updated_at,
                 "last_message": c.last_message,
                 "waiting": c.waiting,
+                "inquiry_type": c.inquiry_type,
             }
             for c in app.state.store.list_conversations(limit)
         ]
