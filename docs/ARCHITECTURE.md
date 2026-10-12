@@ -50,7 +50,9 @@ SHI_proj2/
 ├─ backend/
 │  ├─ app/
 │  │  ├─ main.py       API 주소 정의 (요청·응답 형식 검사)
-│  │  ├─ pipeline.py   메시지 처리 흐름: 문맥 필터 → 판정 → 같은 답장 합치기 → (LLM) → 기록
+│  │  ├─ pipeline.py   메시지 처리 흐름: 문맥 필터 → 판정 → 같은 답장 합치기·요일 불일치 빼기 → (LLM) → 기록
+│  │  ├─ time_guard.py 요일 불일치 막기 (임시 규칙)
+│  │  ├─ profiles.py   업종별 답장 가이드·가게 정보, 캐시 답장 {조직}(택배사) 채우기
 │  │  ├─ verifier.py   캐시 판정기: NoCacheVerifier(항상 미적중), MockVerifier(가짜), LocalVerifier(실제 모델)
 │  │  ├─ model_manager.py 모델 로딩 상태·무중단 교체
 │  │  ├─ llm.py        LLM: OpenAILLM, MockLLM, 비용(원) 계산
@@ -113,7 +115,7 @@ POST /api/conversations/{id}/messages  {text, category, threshold?}
  ├─ 2) 문맥 필터: "네", "그거요"처럼 짧거나 앞 대화에 기대는 말이면 캐시 판정을 건너뜀
  ├─ 3) Verifier.recommend(text, category, threshold)
  │      → {hit, similarity, hit_prob, cluster, templates[], policy}
- ├─ 4) 같은 답장 틀 합치기, 빈 답장 빼기
+ ├─ 4) 같은 답장 틀 합치기, 빈 답장 빼기, 요일 불일치 답장 빼기 (문의에 요일이 있는데 답장의 금일·오늘 등과 어긋나면, time_guard.py)
  ├─ 5-a) 적중 + 답장 틀 있음 → 캐시 답장 최대 2개, 비용 0원, LLM 안 부름
  └─ 5-b) 그 밖 → LLM 호출 (가까운 캐시의 답장 틀을 "참고 답장"으로 넣음)
           → 답장 1개, 토큰 수·비용(원)·시간 기록
@@ -156,7 +158,7 @@ POST /api/conversations/{id}/messages  {text, category, threshold?}
 | 항목 | 내용 |
 |---|---|
 | 구현 | `OpenAILLM`(공식 SDK, `LLM_MODEL` 기본 gpt-4o, JSON 응답) / `MockLLM`(키가 없으면 자동, 고정 답장 + 가짜 토큰 수) |
-| 넣는 것 | 업종, 최근 대화 3턴, 고객 메시지, 참고 답장 |
+| 넣는 것 | 업종, **업종 답장 가이드·가게 정보**(`data/category_profiles.json`, 해당 업종만), 최근 대화 3턴, 고객 메시지, 참고 답장 |
 | 규칙 | 존댓말 1~2문장, 날짜·가격 등은 지어내지 말고 빈칸 10종으로 남김 |
 | 실패 | 15초 타임아웃, 1번 재시도, 그래도 실패하면 502 |
 | 비용 | `(입력 토큰 × 입력 단가 + 출력 토큰 × 출력 단가) / 1,000,000 × 환율` (단가·환율은 `.env`) |

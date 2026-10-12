@@ -173,13 +173,16 @@ app/
   prompts.py   답장 프롬프트, 빈칸 10종(SLOT_NAMES)·빈칸 찾기 ({날짜} 보존을 위해 string.Template 사용)
   verifier.py  캐시 판정 인터페이스, NoCacheVerifier, MockVerifier, LocalVerifier(실제 모델)
   model_manager.py  판정 모델 로딩 상태·무중단 교체(/admin/reload)
-  pipeline.py  문맥 필터 → 캐시 판정 → (같은 답장 합치기) → LLM
+  pipeline.py  문맥 필터 → 캐시 판정 → (같은 답장 합치기, 요일 불일치 빼기) → LLM
+  time_guard.py 요일 불일치 막기: 문의에 요일이 있는데 답장 틀의 금일·오늘 등과 어긋나면 그 답장 틀을 쓰지 않음 (임시 규칙)
+  profiles.py  업종별 답장 가이드·가게 정보를 LLM 지시문에 넣기, 캐시 답장 {조직}을 택배사로 채우기 (배송 이야기일 때만)
   db.py        PostgreSQL 테이블 정의(app 스키마), 연결, 테이블 생성
   store.py     대화·판정·피드백·로그 저장/조회 (db.py의 테이블 사용)
 data/          가짜 판정기·화면용 임시 데이터 (실제 모델을 쓰면 곡선·예시는 전달 폴더 validation/에서 읽는다)
   mock_cache.csv       캐시 20개 ({숫자} 빈칸, 답장 1개, 같은 답장 2개인 캐시 포함)
   mock_simulation.csv  기준값 0.50~0.95 곡선 (임시 값)
   mock_examples.csv    업종별 예시 문의 + 가짜 판정기 기준 예상 결과
+  category_profiles.json  14업종 답장 가이드(말투·주의 사항) + 시연용 가게 정보 + 자동으로 채울 빈칸 (가짜·실제 모델 모두 사용)
 tests/         pytest (MockLLM·가짜 OpenAI 클라이언트·가짜 Verifier, 실제 API 호출 없음)
 ```
 

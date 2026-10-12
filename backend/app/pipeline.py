@@ -1,10 +1,12 @@
-"""메시지 처리 흐름: 문맥 필터 → 캐시 판정 → (미적중이면) LLM 호출 → 판정 기록 → 처리 이력 로그."""
+"""메시지 처리 흐름: 문맥 필터 → 캐시 판정 → 요일 불일치 답장 빼기 → (미적중이면) LLM 호출 → 판정 기록 → 처리 이력 로그."""
 
 import re
 import time
 
 from .llm import LLMClient, LLMResult
+from .profiles import fill_templates
 from .store import ConversationStore, Decision
+from .time_guard import drop_weekday_conflicts
 from .verifier import Verifier
 
 # "네", "그거요"처럼 앞 대화에 기대는 짧은 메시지는 캐시로 답하면 엉뚱해지기 쉽다.
@@ -52,10 +54,16 @@ def _score(value: float | None) -> str:
     return "-" if value is None else f"{value:.2f}"
 
 
-def log_decision(store: ConversationStore, decision: Decision) -> None:
-    """판정 결과와 (AI 생성이면) LLM 호출을 처리 이력 로그에 남긴다."""
+def log_decision(store: ConversationStore, decision: Decision, *, model_hit: bool = False, time_conflicts: int = 0) -> None:
+    """판정 결과와 (AI 생성이면) LLM 호출을 처리 이력 로그에 남긴다.
+
+    model_hit: 모델이 적중이라고 했는지, time_conflicts: 요일 불일치로 뺀 답장 틀 수.
+    """
     if decision.skipped_by_filter:
         verdict = "문맥 필터로 캐시 판정 건너뜀 → AI 생성"
+    elif model_hit and not decision.hit and time_conflicts:
+        verdict = (f"모델은 적중 (확률 {_score(decision.hit_prob)})이지만 요일이 답장 틀과 맞지 않아"
+                   f" 답장 틀 {time_conflicts}개 제외 → AI 생성")
     elif decision.hit:
         verdict = f"캐시 적중 (유사도 {_score(decision.similarity)}, 확률 {_score(decision.hit_prob)}) → 캐시 답장"
     else:
@@ -73,6 +81,7 @@ def log_decision(store: ConversationStore, decision: Decision) -> None:
             threshold=decision.threshold,
             skipped_by_filter=decision.skipped_by_filter,
             verifier=decision.verifier,
+            time_conflicts=time_conflicts,
         )
     else:
         store.add_event(
@@ -134,6 +143,8 @@ def handle_message(
     skipped = is_context_dependent(text)
     result = None if skipped else verifier.recommend(text, category, threshold)
     templates = unique_templates(result.templates) if result else []
+    # 문의의 요일과 시점이 맞지 않는 답장 틀은 추천하지 않고, LLM 참고 답장에도 넣지 않는다 (time_guard.py)
+    templates, conflicts = drop_weekday_conflicts(text, templates)
     references = [t["text"] for t in templates]
     # 적중이어도 보여줄 답장 틀이 없으면 LLM으로 보낸다
     cache_hit = bool(result and result.hit and templates)
@@ -159,7 +170,8 @@ def handle_message(
         decision = store.add_decision(
             **common,
             source="cache",
-            suggestions=templates[:2],
+            # 가게 정보로 알 수 있는 빈칸(택배사)은 채워서 보여준다 (profiles.py)
+            suggestions=fill_templates(category, templates[:2]),
             llm_model=None,
             input_tokens=0,
             output_tokens=0,
@@ -169,7 +181,7 @@ def handle_message(
     else:
         llm_result = llm.generate(category, history, text, references)
         decision = store.add_decision(**common, **_llm_fields(llm_result), latency_ms=_elapsed_ms(start))
-    log_decision(store, decision)
+    log_decision(store, decision, model_hit=bool(result and result.hit), time_conflicts=len(conflicts))
     return decision
 
 

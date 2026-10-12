@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Protocol
 
 from .prompts import find_slots
+from .time_guard import time_words as _time_words
 from .settings import Settings
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
@@ -57,16 +58,9 @@ class NoCacheVerifier:
 
 # ---------- 가짜 판정기 (MODEL_SOURCE=mock) ----------
 
-# 시점 단어: 실제 모델은 LightGBM의 "시점 단어군" 특징이 "금일/금요일" 같은 차이를 구분한다. 가짜 판정기는 단어 목록으로 흉내 낸다.
-# 요일을 먼저 찾아야 "금요일"이 "금일"보다 우선한다.
-TIME_WORDS = re.compile(r"[월화수목금토일]요일|금일|오늘|당일|익일|내일|모레|어제|주말|평일")
-SAME_MEANING = {"금일": "오늘", "당일": "오늘", "익일": "내일"}  # 뜻이 같은 말은 같은 단어로 본다
+# 시점 단어는 time_guard.py와 같은 목록을 쓴다. 가짜 판정기는 "금일/금요일" 같은 차이를 단어 목록으로 흉내 낸다.
 NUMBER = re.compile(r"\d+")
 MISMATCH_PENALTY = 0.6  # 시점 단어나 숫자가 다르면 확률에 곱한다
-
-
-def _time_words(text: str) -> set[str]:
-    return {SAME_MEANING.get(word, word) for word in TIME_WORDS.findall(text)}
 
 
 class MockVerifier:

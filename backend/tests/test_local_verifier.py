@@ -163,6 +163,11 @@ def test_real_bundle_end_to_end(settings):
     ).json()
     assert body["source"] == "cache" and body["hit"] is True and body["cost_krw"] == 0
     assert 1 <= len(body["suggestions"]) <= 2
+    # 요일 불일치: 모델은 "금요일" 문의에 "금일 출고" 답장을 적중시키지만 서비스 규칙이 그 답장을 뺀다 (time_guard.py)
+    friday = client.post(
+        f"/api/conversations/{conversation_id}/messages", json={"text": "금요일 발송 가능한가요?", "category": "식품"}
+    ).json()
+    assert all("금일" not in s["text"] and "오늘" not in s["text"] for s in friday["suggestions"])
     # 곡선·예시도 이 모델의 전달 폴더에서
     simulation = client.get("/api/simulation").json()
     assert simulation["source"] == "model" and len(simulation["rows"]) == 46

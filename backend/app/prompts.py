@@ -7,6 +7,8 @@ string.Template의 $이름 치환을 쓰면 중괄호는 손대지 않는다.
 import re
 from string import Template
 
+from .profiles import get_profile, profile_text
+
 # 빈칸 10종: 개체명 9종(ML 데이터의 ent_* 컬럼과 같은 이름) + {숫자}.
 # {숫자}는 실제 캐시 답장 틀에 391번 나와서 추가했다 (ML 답변 L-08, 2026-10-07).
 # 프롬프트 문구와 빈칸 찾기 정규식이 모두 이 목록에서 만들어진다. 프론트엔드 slots.js와 같은 목록이어야 한다.
@@ -28,6 +30,9 @@ _SYSTEM_TEMPLATE = """너는 소상공인 사장님을 돕는 고객 문의 답�
    대신 $slot_blanks 빈칸으로 남긴다.
 3. 확인이 필요한 내용은 약속하지 말고 "확인 후 안내드리겠습니다"처럼 답한다.
 4. 아래 "참고 답장"이 있으면 말투와 형식을 참고한다.
+5. 아래 "가게 정보"에 있는 사실(영업시간, 출고 마감, 택배사, 배송비, 교환·반품 등)은 그대로 써도 된다.
+   가게 정보에 없는 사실은 지어내지 말고 2번처럼 빈칸으로 남긴다. "업종 답장 가이드"를 지킨다.
+$profile
 
 반드시 JSON으로만 답한다: {"reply": "답장 문장", "slots": ["날짜"]}"""
 
@@ -51,11 +56,17 @@ $message""")
 ROLE_NAMES = {"customer": "고객", "owner": "사장님"}
 
 
+def _profile_section(category: str) -> str:
+    """해당 업종의 가이드·가게 정보 (backend/data/category_profiles.json). 없는 업종이면 빈 글."""
+    profile = get_profile(category)
+    return f"\n{profile_text(profile)}\n" if profile else ""
+
+
 def build_messages(category: str, history: list[dict], message: str, reference_templates: list[str]) -> list[dict]:
     history_text = "\n".join(f"{ROLE_NAMES.get(m['role'], m['role'])}: {m['text']}" for m in history) or "(없음)"
     references = "\n".join(f"- {t}" for t in reference_templates) or "(없음)"
     return [
-        {"role": "system", "content": SYSTEM_PROMPT.substitute(category=category)},
+        {"role": "system", "content": SYSTEM_PROMPT.substitute(category=category, profile=_profile_section(category))},
         {
             "role": "user",
             "content": USER_PROMPT.substitute(history=history_text, reference_templates=references, message=message),
