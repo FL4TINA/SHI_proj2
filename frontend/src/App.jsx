@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import './App.css'
 import {
   createConversation,
@@ -14,10 +14,12 @@ import ChatPanel from './components/ChatPanel.jsx'
 import CustomerList from './components/CustomerList.jsx'
 import SuggestionCard from './components/SuggestionCard.jsx'
 import TabBar from './components/TabBar.jsx'
-import DashboardPage from './pages/DashboardPage.jsx'
-import LogPage from './pages/LogPage.jsx'
-import SettingsPage from './pages/SettingsPage.jsx'
-import SimulationPage from './pages/SimulationPage.jsx'
+// 채팅 외의 탭은 그 탭을 처음 열 때 불러온다 (화면별 나눠 불러오기).
+// 특히 시뮬레이션의 그래프 라이브러리(Recharts)가 커서, 첫 화면(채팅)을 열 때는 받지 않게 한다.
+const DashboardPage = lazy(() => import('./pages/DashboardPage.jsx'))
+const LogPage = lazy(() => import('./pages/LogPage.jsx'))
+const SettingsPage = lazy(() => import('./pages/SettingsPage.jsx'))
+const SimulationPage = lazy(() => import('./pages/SimulationPage.jsx'))
 import { useThreshold } from './threshold.js'
 
 const TABS = [
@@ -248,10 +250,13 @@ function App() {
           />
         </main>
       )}
-      {tab === 'dashboard' && <DashboardPage />}
-      {tab === 'logs' && <LogPage />}
-      {tab === 'simulation' && <SimulationPage />}
-      {tab === 'settings' && <SettingsPage />}
+      {/* 탭 화면 파일을 받는 동안 잠깐 보이는 안내 (한 번 받으면 다시 받지 않는다) */}
+      <Suspense fallback={<p className="card-status page-loading">화면을 불러오는 중…</p>}>
+        {tab === 'dashboard' && <DashboardPage />}
+        {tab === 'logs' && <LogPage />}
+        {tab === 'simulation' && <SimulationPage />}
+        {tab === 'settings' && <SettingsPage />}
+      </Suspense>
     </div>
   )
 }

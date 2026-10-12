@@ -16,7 +16,6 @@ API 주소와 응답 형식은 확정본이므로 프론트엔드는 그대로 �
 | # | 항목 | 지금 (임시) | 반드시 바꿀 것 | 위치 | 코드 표시 |
 |---|---|---|---|---|---|
 | 2 | **캐시 판정** | **`local` = ML 전달본 `bge_top5_lgbm_20261012_cpu`** (10-12, 5-4 ③). 샘플 10건 검증 통과, 단 ML 쪽 운영 승인 전 (`production_approved=false`). `mlflow` 없음. `none`/`mock`도 그대로 | 운영 승인된 묶음으로 교체, `mlflow` 방식. mock은 개발·테스트용으로 남김 | `backend/app/verifier.py` | `# TODO(ML팀 연결)` |
-| 6 | **docker-compose** | postgres만 (백엔드·프론트는 dev container에서 uvicorn·vite 직접 실행) | backend + postgres (+ mlflow) | 루트 `docker-compose.yml` | `# TODO(배포 단계)` |
 | 9 | **요일 불일치 막기** | 문의에 요일이 있는데 답장 틀의 시점 단어(금일·오늘·내일 등)와 겹치지 않으면 그 답장 틀을 빼고, 모두 빠지면 LLM (10-12, 8장 B안) | 모델이 시점 차이를 구분하면 규칙 삭제 | `backend/app/time_guard.py`, `pipeline.py` | 모듈 설명 |
 
 - 이 표는 `CLAUDE.md`의 "임시 구현" 표와 같은 내용이다. **교체를 끝내면 두 곳 모두에서 해당 줄을 지운다.**
@@ -26,7 +25,7 @@ API 주소와 응답 형식은 확정본이므로 프론트엔드는 그대로 �
 **⚠️ 지금 작업 PC 상태 (2026-10-12 확인)**
 - 루트 `.env` 있음: **실제 OpenAI 키** (`llm_provider: "openai"`, gpt-4o) + **`MODEL_SOURCE=local`** (실제 ML 모델). 캐시 미적중 메시지·다시 생성마다 **실제 요금**이 나간다
 - DB에는 MockLLM 시절(~10-08)의 **가짜 비용 기록과 실제 비용이 섞여 있다**. 대시보드 총비용을 그대로 믿지 말 것. 지울지는 8장에서 정한다 (방법: `backend/README.md` "DB 초기화")
-- 실제 모델 파일은 Git에 없다: `ml-pipeline/data/10_delivery/bge_top5_lgbm_20261012_cpu/` (전달본 `bundle/` 복사본, 2.2GB). dev container에 ML 라이브러리(torch 2.12.0+cpu 등)를 직접 설치해 둔 상태라 **컨테이너를 새로 빌드하면 다시 설치**해야 한다 (1장 6번)
+- 실제 모델 파일은 Git에 없다: `ml-pipeline/data/10_delivery/bge_top5_lgbm_20261012_cpu/` (전달본 `bundle/` 복사본, 2.2GB). ML 라이브러리(torch 2.12.0+cpu 등)는 dev container를 만들거나 다시 빌드할 때 `.devcontainer/post-create.sh`가 `ml-pipeline/ML-model/*/wheels/semcache_core-*.whl`을 찾으면 자동으로 설치한다 (없으면 건너뜀) (1장 6번)
 - 확인: http://localhost:8000/api/model 의 `verifier`(`local`/`mock`/`none`), `default_threshold`(실제 모델 0.88), `llm_provider`(`openai`/`mock`)
 
 ---
@@ -83,7 +82,7 @@ git checkout intergrated
    ```
 6. **실제 모델 준비** (선택, 자세한 순서는 `backend/README.md` "실제 모델")
    - 전달본을 `ml-pipeline/ML-model/reply_helper_ml_20261012/`에 두고, `bundle/`을 `ml-pipeline/data/10_delivery/bge_top5_lgbm_20261012_cpu/`로 복사
-   - dev container에서 `pip install -r backend/requirements-ml.txt` 후 `pip install --no-deps ml-pipeline/ML-model/reply_helper_ml_20261012/wheels/semcache_core-1.0.0-py3-none-any.whl`
+   - 라이브러리: 전달본을 둔 뒤 컨테이너를 만들면(Reopen in Container / Rebuild) 자동 설치. 이미 만든 컨테이너면 `pip install -r backend/requirements-ml.txt` 후 `pip install --no-deps ml-pipeline/ML-model/reply_helper_ml_20261012/wheels/semcache_core-1.0.0-py3-none-any.whl`
    - `.env`의 `MODEL_SOURCE=local`, `MODEL_DIR`, `MODEL_VERSION`. 백엔드를 켜면 약 20초 뒤 `/readyz`가 `ready`
 7. **ML 파이프라인** (학습·MLflow를 볼 때만): Windows에서 `ml-pipeline/Start-Workbench.cmd` (코드를 안 바꿨으면 `-SkipBuild`). 작업실 http://localhost:8081/editor/workbench, MLflow http://localhost:5000. 백엔드 테스트에는 필요 없다
 
@@ -116,6 +115,7 @@ git checkout intergrated
 | **IT-A** (10-12) | 시뮬레이션 곡선을 `ml-pipeline` 테스트 실행 결과로 교체, CSV BOM 처리 (IT-D에서 "모델에서 읽기"로 다시 바뀜) | ✅ |
 | **IT-B** (10-12) | 모델 로딩 구조: `ModelManager`, `/readyz` 503(처음 로딩 전·실패), `POST /admin/reload`(Bearer 토큰, 200/422/409/401, 실패 시 기존 모델 유지), `/api/model` 버전 필드, 로그 종류 `model_reload` | ✅ |
 | **IT-C** (10-12) | 실제 모델 첫 연결 (`MODEL_SOURCE=local`, `semcache_core` 0.3.1, 개발용 묶음). 기본 기준값을 모델 `thresholds.json`에서, `requirements-ml.txt`, dev container에 `libgomp1` | ✅ (IT-D로 교체) |
+| **F7 빌드·배포 형태** (10-12) | `frontend/Dockerfile`(Node 빌드 → nginx), `frontend/nginx.conf`(`/api`만 backend:8000으로, `/admin`은 막음, js·css 1년 캐시·gzip), `backend/Dockerfile`(Python 3.13.16 + libgomp1 + ML 라이브러리 + 판정 패키지, 모델은 실행 때 `/models`로 연결), 루트 `.dockerignore`, compose에 `backend`(127.0.0.1:8001)·`frontend`(80). 화면별 나눠 불러오기(채팅 외 4개 탭 lazy)로 500KB 경고 해결: 첫 화면 239KB(gzip 76KB). 실행: `docker compose up -d --build` → http://localhost. 확인: 백엔드 healthy 28초, nginx 경유 API·SPA 새로고침·캐시 헤더·/admin 차단 | ✅ |
 | **고객 목록 구분** (10-12, 팀 의견) | 고객 목록에 업종·문의 구분 태그(배송/환불/구매/문의), 목록 위 필터 버튼(전체·배송·환불·구매·문의, 고객 수 표시). 가장 최근 고객 메시지 기준. 적중 확률 ≥ 0.5면 캐시 의도(intent)로, 아니면 문장 단어로, 둘 다 아니면 문의 (`backend/app/inquiry.py`). 업종은 가장 최근 판정의 업종. DB 변경 없음 | ✅ |
 | **판정 이유** (10-12) | `decisions.reason` 칸 추가(**DB 변경**: `backend/README.md` "DB 변경 기록"), 메시지 응답·판정 목록·로그에 `reason`. 코드 `accepted` `below_threshold` `ambiguous_intent` `too_short` `no_template` `context_filter` `weekday_conflict` `unknown_category` `no_cache` `regenerated`. 서비스 규칙(문맥 필터·요일·답장 틀 없음)이 모델 판정보다 우선. 화면: 추천 카드 "판정: …", 대시보드 표 | ✅ |
 | **업종 프로필** (10-12) | `backend/data/category_profiles.json`: 14업종 답장 가이드(말투·주의 사항, 병원은 진단 금지·응급 시 119) + 시연용 가게 정보(영업시간·출고 마감·택배사·배송비·교환 등). LLM 지시문에 해당 업종만 넣음(업종당 약 200~350토큰 추가). 캐시 답장 `{조직}`을 택배사로 채움 — 단 배송 이야기인 답장만(`{조직} 정품`처럼 브랜드인 경우가 있어서), 조사(로/으로·을/를 등)도 받침에 맞춤 | ✅ |
@@ -172,7 +172,7 @@ SHI_proj2/
 ├─ ml-pipeline/          ML 담당 코드 (Kedro·MLflow·웹 작업실) → ml-pipeline/README.md
 │  ├─ ML-model/          ML 전달본 (Git 제외, 2.2GB)
 │  └─ data/10_delivery/  백엔드가 읽는 모델 전달 폴더 (Git 제외)
-├─ docker-compose.yml    개발용 PostgreSQL
+├─ docker-compose.yml    개발용 PostgreSQL + 배포 형태(backend·frontend 컨테이너, F7)
 ├─ CLAUDE.md             프로젝트 규칙 (임시 구현 표 포함)
 ├─ .env.example          환경 변수 틀
 └─ README.md
@@ -226,9 +226,9 @@ SHI_proj2/
 | 4 | ~~절감률 계산식~~ | 불필요 | ✅ 10-12 완료. LLM 호출 평균 비용 기준 추정 (`store.py` `stats()`). 같은 날 DB를 초기화해 MockLLM 시절 가짜 비용을 지움 |
 | 5 | ~~모델 로딩 구조: `/readyz` 503, `/admin/reload`(토큰), `/api/model` 필드 추가~~ | 불필요 | ✅ 10-12 완료 (IT-B). 사용법은 `backend/README.md` "모델 교체" |
 | 6 | **B3 실제 모델 연결** → 임시 구현 표 2번 | ✅ 필요 | 🔄 10-12 ML 전달본 연결·샘플 검증 통과 (5-4 ③). 남은 것: 운영 승인, `mlflow` 방식 |
-| 7 | F7 빌드·nginx, B4 쿠버네티스 | 거의 불필요 | 모델 폴더(2.2GB) 볼륨, ML 라이브러리·`libgomp1`, startupProbe(로딩 약 20초), 메모리 한도 3GB 이상, 서버 2대 이상·순차 교체 |
+| 7 | ~~F7 빌드·nginx~~ ✅ 10-12 → 다음 **B4 쿠버네티스** | 거의 불필요 | F7 이미지(`semcache-backend:local`, `semcache-frontend:local`) 재사용. 모델 폴더(2.2GB) 볼륨, startupProbe(로딩 약 30초), 메모리 한도 3GB 이상, 서버 2대 이상·순차 교체, `/admin/reload`는 NodePort로만 |
 | 8 | ~~판정 이유(`reason`) 화면 표시~~ | 불필요 | ✅ 10-12 완료 (요일 불일치 규칙·업종 프로필도) |
-| 9 | 업종 프로필 효과 확인 (사장님 선택: 그대로 사용 / 수정 / 거절 비율, 호출당 비용 변화), 필요하면 설정 화면에서 가게 정보 편집 (DB 저장) | 불필요 | 측정 먼저 |
+| 9 | 업종 프로필 효과 확인 (사장님 선택 비율·호출당 비용), 설정 화면에서 가게 정보 편집 (DB 저장) | 불필요 | ⏸ 보류 (10-12 결정) |
 
 ### 5-2. ML 연결 진행 상황 (2026-10-12 갱신)
 
@@ -287,7 +287,7 @@ ML 쪽은 **학습 담당**(임베딩·캐시·분류기)과 **파이프라인 �
 5. ~~샘플 10건·`expected.json`~~ → 포함 (10-12)
 6. MLflow 주소·인증·저장 위치, 품질 기준, 승격·rollback 절차 (P-07~09·11) → **아직 미정**
 
-**ML 쪽에 전달·요청할 것** (10-12)
+**ML 쪽에 전달·요청할 것** (10-12) — 10-12 결정: 피드백 문서는 따로 보내지 않고, 요일 문제는 서비스 규칙(`time_guard.py`)으로 마무리한다. 아래는 기록용
 - 전달본 `verify_bundle.py` 버그: `main()` 안 변수 `concurrent`가 모듈 이름을 가려 동시 호출 검사 줄에서 항상 `UnboundLocalError` (샘플 검증은 그 전에 통과)
 - 답장 품질: "금요일 발송 가능한가요?" → "주문하신 건은 금일 출고됩니다"가 적중 (샘플에서도 accepted). 서비스 쪽 임시 규칙(요일 불일치 막기, `time_guard.py`)으로 막아 둠 (10-12). 모델에서 고쳐지면 규칙 삭제
 - 시연용 예시: 가구인테리어·병원·음식점·의류·패션은 예시 5건이 모두 미적중 → 업종별 적중 예시 요청
@@ -403,7 +403,8 @@ ML 쪽은 **학습 담당**(임베딩·캐시·분류기)과 **파이프라인 �
 - [x] **데이터 전달** (2026-10-08): ML 쪽 `data/`·`mlruns/`는 `.gitignore`로 Git에 오지 않는다 (용량·데이터 권리). 모델 묶음(`data/10_delivery/<버전>/`)·곡선 CSV(`data/08_reporting/backend/validation_threshold_curve_all.csv`) 등은 **드라이브로 옮겨** 같은 경로에 둔다
 - [x] **Airflow 사용 안 함** (2026-10-08): 재학습·모델 교체는 수동. 파이프라인 담당이 스크립트·curl로 `/admin/reload` 호출 (ML 답변 P-12의 "처음에는 수동 재학습"과 같음)
 - [x] **ML 문서 전달·답변**: 답변 요청서 → `ML_답변_2026-10-07.md` 받음 (10-08). `{숫자}`는 10번째 빈칸으로 지원하기로 함
-- [ ] **ML 답변 후속**: `ML_답변_2026-10-12`의 수정 제안·미정 항목 팀원 확인, 운영 승인 일정, 피드백 전달 (5-2)
+- [ ] **ML 답변 후속**: `ML_답변_2026-10-12`의 수정 제안·미정 항목 팀원 확인, 운영 승인 일정 (5-2). 피드백 문서는 보내지 않기로 함 (10-12)
+- [ ] **`mlflow` 방식** (선택): 백엔드가 MLflow에서 모델을 직접 내려받는 방식. MLflow 주소·인증·별칭(P-07~09)이 정해지면. 지금은 `local`(폴더 복사 + `/admin/reload`)로 충분
 - [x] **`.env.example`의 `MODEL_SOURCE` 예시 값**: `mock`으로 변경 (B2-1, 10-08). 코드 기본값은 `none`
 - [x] **실제 OpenAI 키 사용 시점**: 2026-10-12부터 이 PC에서 사용 중
 - [x] **가짜 비용이 섞인 DB 기록**: 2026-10-12 DB 초기화로 지움 (절감률 계산 시작과 함께)

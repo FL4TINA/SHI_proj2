@@ -17,7 +17,7 @@ ml-pipeline/     ML 담당 코드 (Kedro·MLflow·웹 작업실) → ml-pipeline
 docs/PROGRESS.md 진행 현황·인수인계 (임시 구현 목록 포함)
 docs/ARCHITECTURE.md 프로그램 구조와 흐름
 docs/prompts/    단계별 작업 안내 (B: 백엔드, F: 프론트엔드)
-docker-compose.yml 개발용 PostgreSQL
+docker-compose.yml 개발용 PostgreSQL + 배포 형태 실행(백엔드·화면 컨테이너)
 CLAUDE.md        프로젝트 규칙
 .env.example     환경 변수 틀 (복사해서 .env로 사용, .env는 커밋하지 않음)
 ```
@@ -67,6 +67,32 @@ docker compose exec postgres psql -U semcache -d semcache
 - 접속 값(사용자·비밀번호·DB 이름)은 `.env`의 `POSTGRES_*`를 쓴다. `.env`가 없으면 `semcache` / `change-me` / `semcache`.
 - 데이터는 Docker 볼륨(`pgdata`)에 저장된다. `docker compose down -v`는 **데이터까지 모두 지우므로** 주의한다.
 - 테이블 구조 변경·초기화는 [`backend/README.md`](backend/README.md)의 "DB 변경 기록", "DB 초기화"를 본다.
+
+## 배포 형태로 실행 (F7, Windows 터미널, 저장소 루트)
+
+DB·백엔드·화면을 모두 컨테이너로 띄운다. dev container 없이도 서비스가 돌아간다.
+
+```bash
+docker compose up -d --build
+```
+
+- 화면: **http://localhost** (nginx가 빌드한 화면 파일을 주고, `/api`만 백엔드로 넘긴다)
+- 백엔드 관리용: http://localhost:8001/readyz, `/docs`, `/admin/reload` (이 PC에서만 열린다. 화면 주소로는 `/admin`을 부를 수 없다)
+- 처음 빌드는 torch 등 약 1GB를 받아서 몇 분 걸린다. 백엔드는 켜진 뒤 약 30초 동안 모델을 읽는다 (`docker compose ps`에서 `healthy`가 되면 준비 완료)
+- 필요한 것: 루트 `.env`, ML 전달본(`ml-pipeline/ML-model/…/wheels/`의 판정 패키지, 없으면 백엔드 이미지 빌드 실패), 모델 전달 폴더(`ml-pipeline/data/10_delivery/`, 컨테이너에 읽기 전용으로 연결)
+- 개발할 때와 **같은 DB**를 쓴다. 개발 방식으로 돌아가려면 `docker compose stop backend frontend`
+- 메모리: 백엔드 컨테이너가 모델로 2~3GB를 쓴다. dev container의 백엔드까지 같이 켜면 모델이 두 번 올라간다
+
+### 개발 모드(`npm run dev`)와 빌드 결과의 차이
+
+| | 개발 모드 (dev container) | 빌드 결과 (배포 형태) |
+|---|---|---|
+| 화면 파일 | Vite가 요청마다 소스를 바로 변환해서 준다 | `npm run build`가 미리 하나로 묶고 줄인 파일(`dist/`)을 nginx가 그대로 준다 |
+| 코드 수정 | 저장하면 화면이 바로 바뀐다 | 다시 빌드해야 바뀐다 (`docker compose up -d --build frontend`) |
+| `/api` 넘기기 | `vite.config.js`의 프록시 → localhost:8000 | `frontend/nginx.conf` → backend:8000 (compose 서비스 이름) |
+| 크기·속도 | 파일이 많고 크다 (개발 도구 포함) | 압축(gzip)·캐시. 첫 화면 약 76KB(gzip), 그래프가 있는 시뮬레이션 화면은 그 탭을 열 때만 받는다 |
+| 오류 표시 | 화면에 자세한 오류 | 자세한 오류 없음 (React 개발 경고도 빠진다) |
+| 백엔드 | uvicorn `--reload` (코드 저장 시 재시작) | 이미지 안의 코드. 바꾸면 `docker compose up -d --build backend` |
 
 ## 실행 (컨테이너 터미널)
 

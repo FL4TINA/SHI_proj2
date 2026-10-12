@@ -301,6 +301,11 @@
   font-weight: 600;
 }
 
+/* 탭 화면 파일을 받는 동안 (App.jsx의 Suspense) */
+.page-loading {
+  padding: 24px;
+}
+
 /* 카드 상태 메시지: 기다리는 중 / 아직 없음 / 에러 */
 .card-status {
   color: var(--muted);

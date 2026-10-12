@@ -125,7 +125,7 @@ ML 전달본의 판정 패키지 `semcache_core`(1.0.0)가 전달 폴더(`MODEL_
    ```
    - torch는 `2.12.0+cpu`와 글자까지 같아야 한다. 다르면 "Install the documented CPU torch version"으로 로딩이 실패한다.
    - LightGBM은 시스템 라이브러리 `libgomp1`이 필요하다 (dev container Dockerfile에 들어 있음. 옛 컨테이너면 `apt-get install -y libgomp1`).
-   - dev container를 새로 빌드하면 3번을 다시 한다.
+   - dev container를 만들거나 다시 빌드할 때 `.devcontainer/post-create.sh`가 `ml-pipeline/ML-model/*/wheels/semcache_core-*.whl`을 찾으면 자동으로 설치한다 (없으면 건너뜀). 전달본을 컨테이너를 만든 뒤에 받았다면 위 명령을 직접 실행한다.
 4. `.env`에 `MODEL_SOURCE=local`, `MODEL_DIR`, `MODEL_VERSION`, `MODEL_REQUIRE_READY=true` (`.env.example` 참고). 임베딩 모델은 전달 폴더 `encoder/`만 쓰고 내려받지 않는다.
 
 ### 동작

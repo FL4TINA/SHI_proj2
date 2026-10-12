@@ -41,7 +41,6 @@ ML 모델이 아직 없고 배포 구성 전이라 아래는 임시 구현이다
 | 항목 | 지금 (임시) | 교체 후 | 위치 |
 |---|---|---|---|
 | 캐시 판정 | `local` = ML 전달본 `bge_top5_lgbm_20261012_cpu` (2026-10-12, 샘플 10건 검증 통과). 단 ML 쪽 **운영 승인 전**(`production_approved=false`: 사람 독립 평가·CPU 전체 품질·대상 서버 검증 남음). `mlflow`는 아직 없음 | 운영 승인된 묶음으로 교체, `mlflow` 방식 추가. mock은 개발·테스트용으로 남긴다 | `backend/app/verifier.py` |
-| docker-compose | postgres만 (백엔드는 dev container에서 uvicorn 직접 실행) | backend + postgres (+ mlflow) | 루트 `docker-compose.yml` |
 | 요일 불일치 막기 | 문의에 요일(월~일요일)이 있는데 답장 틀의 시점 단어(금일·오늘·내일 등)와 겹치지 않으면 그 답장 틀을 빼고, 모두 빠지면 LLM (2026-10-12, "금요일" 문의에 "금일 출고" 답장이 적중하던 문제) | 모델이 시점 차이를 구분하면 규칙 삭제 (ML 쪽에 전달함) | `backend/app/time_guard.py`, `pipeline.py` |
 
 - 임시 구현을 새로 추가하면 이 표에 한 줄 추가한다.
