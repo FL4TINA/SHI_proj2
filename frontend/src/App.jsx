@@ -12,6 +12,7 @@ import {
 import CategorySelect from './components/CategorySelect.jsx'
 import ChatPanel from './components/ChatPanel.jsx'
 import CustomerList from './components/CustomerList.jsx'
+import MobileViewSwitch from './components/MobileViewSwitch.jsx'
 import SuggestionCard from './components/SuggestionCard.jsx'
 import TabBar from './components/TabBar.jsx'
 // 채팅 외의 탭은 그 탭을 처음 열 때 불러온다 (화면별 나눠 불러오기).
@@ -54,6 +55,8 @@ function App() {
   const [pending, setPending] = useState(null)
   const [error, setError] = useState(null)
   const [notice, setNotice] = useState(null) // 답장을 보냈거나 거절한 뒤 카드에 보여줄 안내
+  // 휴대폰에서 채팅 탭의 어느 화면을 크게 보여줄지: 'customers' | 'chat' | 'suggestion' (넓은 화면에서는 쓰지 않는다)
+  const [mobileView, setMobileView] = useState('chat')
 
   // 화면이 처음 열릴 때 고객 목록을 불러와 가장 최근 고객을 고른다. 고객이 한 명도 없으면 한 명 만든다.
   // 개발 모드의 StrictMode는 이 effect를 일부러 두 번 실행하므로, 먼저 실행된 쪽의 결과는 ignore로 버린다.
@@ -100,6 +103,7 @@ function App() {
   // 고객을 고르면: 앞 고객의 화면을 비우고 id를 바꾼다. 불러오기는 아래 effect가 한다.
   // (화면 비우기는 "고르기"라는 사건의 일부라서 effect가 아니라 여기서 한다)
   function selectConversation(id) {
+    setMobileView('chat') // 휴대폰: 고객을 고르면 그 고객의 대화 화면으로
     setMessages([])
     setResult(null)
     setError(null)
@@ -159,6 +163,7 @@ function App() {
       setError(e.message)
     } finally {
       setPending(null)
+      setMobileView('suggestion') // 휴대폰: 답장 추천(또는 오류)이 오면 추천 화면으로
       refreshConversations()
     }
   }
@@ -172,6 +177,7 @@ function App() {
       setMessages((previous) => [...previous, { id: crypto.randomUUID(), role: 'owner', text }])
       setResult(null)
       setNotice('답장을 보냈습니다. 다음 고객 메시지를 기다리는 중입니다.')
+      setMobileView('chat') // 휴대폰: 보낸 답장이 보이는 대화 화면으로
       refreshConversations()
     } catch (e) {
       setError(e.message) // 추천은 그대로 두고 에러만 보여준다
@@ -202,6 +208,7 @@ function App() {
       await sendFeedback(result.decision_id, { action: 'reject' })
       setResult(null)
       setNotice('추천을 거절했습니다. 고객은 아직 답장을 받지 못했습니다.')
+      setMobileView('chat')
     } catch (e) {
       setError(e.message)
     } finally {
@@ -211,6 +218,7 @@ function App() {
 
   // 목록에서 지금 고른 고객 (이름 표시용). 상태를 따로 두지 않고 목록과 id로 계산한다
   const selectedCustomer = conversations.find((c) => c.conversation_id === conversationId)
+  const waitingCount = conversations.filter((c) => c.waiting).length
 
   return (
     <div className="app">
@@ -222,7 +230,16 @@ function App() {
 
       {/* 조건부 렌더링: 지금 탭의 화면만 그린다. 다른 탭으로 가면 그 화면은 사라졌다가(언마운트) 돌아오면 새로 만들어진다 */}
       {tab === 'chat' && (
-        <main className="workspace">
+        // data-mobile-view: 휴대폰에서는 이 값의 화면 하나만 보인다 (App.css). 세 화면을 모두 그려 두고 CSS로 숨기므로
+        // 화면을 바꿔도 입력하던 메시지나 고른 답장이 사라지지 않는다
+        <main className="workspace" data-mobile-view={mobileView}>
+          <MobileViewSwitch
+            value={mobileView}
+            onChange={setMobileView}
+            waitingCount={waitingCount}
+            hasSuggestion={result !== null}
+            pending={pending === 'send' || pending === 'regenerate'}
+          />
           <CustomerList
             conversations={conversations}
             selectedId={conversationId}

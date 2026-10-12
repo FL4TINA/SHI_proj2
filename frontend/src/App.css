@@ -519,39 +519,89 @@
 }
 
 /* ---------- 좁은 화면(태블릿·휴대폰): 좌우 대신 위아래로 ---------- */
+/* 휴대폰용 화면 전환 버튼 (MobileViewSwitch). 넓은 화면에서는 세 화면이 나란히 보이므로 숨긴다 */
+.mobile-switch {
+  display: none;
+}
+
 @media (max-width: 800px) {
   .app {
-    height: auto;
-    min-height: 100vh;
+    height: 100vh;
+    height: 100dvh; /* 휴대폰 주소창이 나타나고 사라져도 화면 높이에 딱 맞게 (지원하지 않는 브라우저는 위 100vh) */
   }
 
+  /* 채팅 탭: 전환 버튼 아래에 고객·대화·추천 중 하나만 남은 높이를 전부 써서 보여준다 */
   .workspace {
     flex-direction: column;
-    padding: 12px;
+    gap: 8px;
+    padding: 8px;
   }
 
-  .message-list {
-    max-height: 50vh;
+  .workspace[data-mobile-view='customers'] > :is(.chat-panel, .suggestion-card),
+  .workspace[data-mobile-view='chat'] > :is(.customer-list, .suggestion-card),
+  .workspace[data-mobile-view='suggestion'] > :is(.customer-list, .chat-panel) {
+    display: none;
   }
 
-  .suggestion-card {
-    flex-basis: auto;
-  }
-
-  /* 고객 목록: 위쪽 가로 한 줄로 바꾸고, 넘치면 옆으로 밀어서 본다 (탭 줄과 같은 방식) */
-  .customer-list {
-    flex-basis: auto;
+  .workspace > :is(.customer-list, .chat-panel, .suggestion-card) {
+    flex: 1; /* 보이는 화면이 남은 높이를 전부 */
+    min-height: 0;
   }
 
   .customer-items {
-    flex-direction: row;
-    overflow-x: auto;
-    overflow-y: hidden;
-    margin: 0;
+    overflow-y: auto; /* 고객이 많으면 목록 안에서만 스크롤 */
   }
 
-  .customer-items li {
-    flex: 0 0 180px; /* 고객 하나당 180px */
+  .mobile-switch {
+    display: flex;
+    gap: 4px;
+    padding: 4px;
+    background: var(--surface-muted);
+    border-radius: 10px;
+  }
+
+  .mobile-switch-button {
+    flex: 1; /* 세 버튼을 같은 너비로 */
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 0;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .mobile-switch-button--active {
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  }
+
+  .mobile-switch-badge {
+    min-width: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-size: 0.7rem;
+    line-height: 18px;
+  }
+
+  /* 예시 버튼: 여러 줄로 쌓이면 대화가 가려지므로 한 줄로 두고 옆으로 밀어서 본다 */
+  .example-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  .example-chip,
+  .example-label {
+    flex-shrink: 0;
+    white-space: nowrap;
   }
 }
 
