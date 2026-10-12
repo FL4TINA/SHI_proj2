@@ -63,6 +63,7 @@ class Decision:
     cost_krw: float
     latency_ms: int
     regenerated_from: int | None = None  # "다른 답장(AI)"으로 다시 만든 경우 원래 판정 id
+    reason: str | None = None  # 판정 이유 (pipeline.REASONS). 이전 기록은 None
 
 
 @dataclass
@@ -117,6 +118,7 @@ def _to_decision(row: DecisionRow) -> Decision:
         cost_krw=row.cost_krw,
         latency_ms=row.latency_ms,
         regenerated_from=row.regenerated_from,
+        reason=row.reason,
     )
 
 

@@ -79,6 +79,7 @@ class DecisionRow(Base):
     hit: Mapped[bool] = mapped_column(Boolean)
     similarity: Mapped[float | None] = mapped_column(Float)
     hit_prob: Mapped[float | None] = mapped_column(Float)
+    reason: Mapped[str | None] = mapped_column(String(30))  # 판정 이유 (pipeline.REASONS). 2026-10-12 추가, 이전 기록은 NULL
     # TODO(ML팀 연결): 군집 정보 형식({id, intent, rep_question})은 ML 팀과 합의 중이라 칸을 나누지 않고 JSON으로 둔다
     cluster: Mapped[dict | None] = mapped_column(JsonType)
     reference_templates: Mapped[list] = mapped_column(JsonType)  # 가까운 군집의 답장 틀 (LLM 참고용)

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getDecisions, getStats } from '../api.js'
-import { FEEDBACK_LABELS, formatScore, formatTime, formatWon } from '../format.js'
+import { FEEDBACK_LABELS, formatScore, formatTime, formatWon, reasonLabel } from '../format.js'
 
 // 대시보드: 숫자 카드(GET /api/stats) + 최근 판정 목록(GET /api/decisions)
 function DashboardPage() {
@@ -155,7 +155,8 @@ function DecisionTable({ decisions }) {
                 <span className={`badge ${d.source === 'cache' ? 'badge--cache' : 'badge--llm'}`}>
                   {d.source === 'cache' ? '캐시' : 'AI 생성'}
                 </span>
-                {d.regenerated_from !== null && <span className="cell-sub"> 다시 생성</span>}
+                {/* 판정 이유를 배지 옆에 작게 (다시 생성은 이유가 곧 "다시 생성") */}
+                {reasonLabel(d.reason, 'short') && <span className="cell-sub"> {reasonLabel(d.reason, 'short')}</span>}
               </td>
               <td className="num">{formatScore(d.similarity)}</td>
               <td className="num">{formatScore(d.hit_prob)}</td>

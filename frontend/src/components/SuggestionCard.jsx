@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { formatScore, percentBand } from '../format.js'
+import { formatScore, percentBand, reasonLabel } from '../format.js'
 import { findSlots, matchesTemplate } from '../slots.js'
 import SlotText from './SlotText.jsx'
 
@@ -122,9 +122,8 @@ function SuggestionResult({ result, busy, error, onUse, onRegenerate, onReject }
         </div>
       </dl>
 
-      {result.skipped_by_filter && (
-        <p className="suggestion-note">짧거나 앞 대화에 기대는 메시지라 캐시를 건너뛰었습니다.</p>
-      )}
+      {/* 판정 이유: 왜 캐시 답장인지 / 왜 AI 답장인지 (예전 기록은 이유가 없어 표시하지 않는다) */}
+      {reasonLabel(result.reason) && <p className="suggestion-note">판정: {reasonLabel(result.reason)}</p>}
 
       {editing ? (
         <form className="suggestion-editor" onSubmit={handleSubmitEdit}>

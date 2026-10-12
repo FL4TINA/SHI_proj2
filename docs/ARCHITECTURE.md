@@ -120,7 +120,9 @@ POST /api/conversations/{id}/messages  {text, category, threshold?}
  └─ 5-b) 그 밖 → LLM 호출 (가까운 캐시의 답장 틀을 "참고 답장"으로 넣음)
           → 답장 1개, 토큰 수·비용(원)·시간 기록
  ├─ 6) 판정 저장 (decisions), 로그 "decision" (+ LLM이면 "llm_call")
- └─ 응답: decision_id, source(cache|llm), suggestions[], similarity, hit_prob, cost_krw …
+ └─ 응답: decision_id, source(cache|llm), reason(판정 이유), suggestions[], similarity, hit_prob, cost_krw …
+    reason: accepted below_threshold ambiguous_intent too_short no_template context_filter weekday_conflict unknown_category no_cache regenerated
+    (서비스 규칙이 모델 판정보다 우선: 모델이 적중이어도 요일이 어긋나면 weekday_conflict)
 ```
 `threshold`를 안 보내면 기본값: 실제 모델이면 그 모델의 `thresholds.json` 값(**0.88**), 모델이 없으면(none/mock) `.env`의 `DEFAULT_THRESHOLD`(0.8175606002894978).
 
@@ -182,7 +184,7 @@ events (처리 이력 로그, 대화·판정 id를 참고로만 가짐)
 |---|---|
 | conversations | id, customer_name("고객 {id}"), category, created_at |
 | messages | id, conversation_id, role(customer/owner), text, created_at |
-| decisions | message_id, category, history(당시 대화), verifier, model_version, threshold, skipped_by_filter, hit, similarity, hit_prob, cluster(JSON), reference_templates, source, suggestions(JSON), llm_model, input/output_tokens, cost_krw, latency_ms, regenerated_from |
+| decisions | message_id, category, history(당시 대화), verifier, model_version, threshold, skipped_by_filter, hit, similarity, hit_prob, reason(판정 이유), cluster(JSON), reference_templates, source, suggestions(JSON), llm_model, input/output_tokens, cost_krw, latency_ms, regenerated_from |
 | feedback | decision_id(하나만), action, final_text |
 | events | type(conversation·message·decision·llm_call·regenerate·feedback·error), message, data(JSON) |
 

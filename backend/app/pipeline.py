@@ -14,6 +14,31 @@ SHORT_REPLIES = {"네", "넵", "예", "응", "ㅇㅇ", "아니요", "아뇨", "�
 DEMONSTRATIVE = re.compile(r"^(그|이|저)(거|걸|것|게|분|때)")
 MIN_LENGTH = 4
 
+# 판정 이유. 화면 문구는 frontend/src/format.js의 REASON_LABELS
+REASONS = {
+    "accepted": "캐시 적중",
+    "below_threshold": "적중 확률이 기준값보다 낮음",
+    "ambiguous_intent": "다른 뜻의 캐시와 점수 차이가 작음",
+    "too_short": "문의가 너무 짧음",
+    "no_template": "답장 틀 없음",
+    "context_filter": "앞 대화에 기대는 말 (문맥 필터)",
+    "weekday_conflict": "요일이 답장 틀과 맞지 않음",
+    "unknown_category": "캐시에 없는 업종",
+    "no_cache": "캐시 판정 안 함",
+    "regenerated": "다른 AI 답장 요청",
+}
+
+
+def decide_reason(skipped: bool, result, cache_hit: bool, time_conflicts: int) -> str:
+    """최종 판정 이유. 서비스 규칙(문맥 필터·요일·답장 틀 없음)이 모델 판정보다 우선한다."""
+    if skipped:
+        return "context_filter"
+    if cache_hit:
+        return "accepted"
+    if result.hit:  # 모델은 적중인데 보여줄 답장 틀이 남지 않았다
+        return "weekday_conflict" if time_conflicts else "no_template"
+    return result.reason or "below_threshold"
+
 
 def is_context_dependent(text: str) -> bool:
     stripped = re.sub(r"[\s.!?~]+$", "", text.strip())
@@ -61,6 +86,9 @@ def log_decision(store: ConversationStore, decision: Decision, *, model_hit: boo
     """
     if decision.skipped_by_filter:
         verdict = "문맥 필터로 캐시 판정 건너뜀 → AI 생성"
+    elif decision.reason in ("ambiguous_intent", "too_short", "unknown_category", "no_template", "no_cache"):
+        verdict = (f"캐시 미적중: {REASONS[decision.reason]} (유사도 {_score(decision.similarity)},"
+                   f" 확률 {_score(decision.hit_prob)}) → AI 생성")
     elif model_hit and not decision.hit and time_conflicts:
         verdict = (f"모델은 적중 (확률 {_score(decision.hit_prob)})이지만 요일이 답장 틀과 맞지 않아"
                    f" 답장 틀 {time_conflicts}개 제외 → AI 생성")
@@ -81,6 +109,7 @@ def log_decision(store: ConversationStore, decision: Decision, *, model_hit: boo
             threshold=decision.threshold,
             skipped_by_filter=decision.skipped_by_filter,
             verifier=decision.verifier,
+            reason=decision.reason,
             time_conflicts=time_conflicts,
         )
     else:
@@ -118,6 +147,7 @@ def decision_response(decision: Decision) -> dict:
         "cluster": decision.cluster,
         "threshold": decision.threshold,
         "skipped_by_filter": decision.skipped_by_filter,
+        "reason": decision.reason,
         "llm_model": decision.llm_model,
         "input_tokens": decision.input_tokens,
         "output_tokens": decision.output_tokens,
@@ -164,6 +194,7 @@ def handle_message(
         "hit_prob": result.hit_prob if result else None,
         "cluster": result.cluster if result else None,
         "reference_templates": references,
+        "reason": decide_reason(skipped, result, cache_hit, len(conflicts)),
     }
 
     if cache_hit:
@@ -205,6 +236,7 @@ def regenerate(original: Decision, store: ConversationStore, llm: LLMClient) -> 
         cluster=original.cluster,
         reference_templates=original.reference_templates,
         regenerated_from=original.id,
+        reason="regenerated",
         **_llm_fields(llm_result),
         latency_ms=_elapsed_ms(start),
     )

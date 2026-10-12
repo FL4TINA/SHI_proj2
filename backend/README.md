@@ -243,3 +243,9 @@ docker compose exec postgres psql -U semcache -d semcache -c "DROP SCHEMA app CA
 ```bash
 docker compose exec -T postgres psql -U semcache -d semcache -c "ALTER TABLE app.conversations ADD COLUMN IF NOT EXISTS customer_name varchar(50); UPDATE app.conversations SET customer_name = '고객 ' || id WHERE customer_name IS NULL; ALTER TABLE app.conversations ALTER COLUMN customer_name SET NOT NULL;"
 ```
+
+| 2026-10-12 | 판정 이유(`reason`) 추가. 이전 기록은 빈 값(화면에 표시 안 함) | 아래 |
+
+```bash
+docker compose exec -T postgres psql -U semcache -d semcache -c "ALTER TABLE app.decisions ADD COLUMN IF NOT EXISTS reason varchar(30);"
+```

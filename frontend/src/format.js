@@ -31,6 +31,25 @@ export function formatWon(value, digits = 2) {
   return value === null || value === undefined ? '—' : `${value.toFixed(digits)}원`
 }
 
+// 판정 이유 (백엔드 pipeline.REASONS의 코드). long: 추천 카드, short: 대시보드 표
+// 예전 기록이나 모르는 코드면 reasonLabel이 null을 돌려준다 → 화면에 표시하지 않는다
+export const REASON_LABELS = {
+  accepted: { short: '같은 질문', long: '저장된 캐시와 같은 질문으로 판단했습니다.' },
+  below_threshold: { short: '확률 미달', long: '비슷한 캐시가 있지만 적중 확률이 기준값보다 낮습니다.' },
+  ambiguous_intent: { short: '의도 애매', long: '뜻이 다른 캐시와 점수 차이가 작아 판단을 보류했습니다.' },
+  too_short: { short: '너무 짧음', long: '문의가 너무 짧아 캐시로 판단하지 않았습니다.' },
+  no_template: { short: '답장 틀 없음', long: '맞는 캐시에 쓸 수 있는 답장 틀이 없습니다.' },
+  context_filter: { short: '문맥 필터', long: '짧거나 앞 대화에 기대는 메시지라 캐시를 건너뛰었습니다.' },
+  weekday_conflict: { short: '요일 불일치', long: '문의의 요일과 캐시 답장의 날짜 표현이 맞지 않습니다.' },
+  unknown_category: { short: '업종 없음', long: '이 업종은 저장된 캐시가 없습니다.' },
+  no_cache: { short: '캐시 끔', long: '캐시 판정을 쓰지 않는 설정입니다.' },
+  regenerated: { short: '다시 생성', long: '사장님이 다른 AI 답장을 요청했습니다.' },
+}
+
+export function reasonLabel(reason, kind = 'long') {
+  return REASON_LABELS[reason]?.[kind] ?? null
+}
+
 // 사장님이 누른 버튼 (백엔드 feedback action)
 export const FEEDBACK_LABELS = {
   template_1: '캐시 답장 1 사용',

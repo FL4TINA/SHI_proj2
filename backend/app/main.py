@@ -47,6 +47,7 @@ class MessageOut(BaseModel):
     cluster: dict | None
     threshold: float
     skipped_by_filter: bool
+    reason: str | None  # 판정 이유 (pipeline.REASONS)
     llm_model: str | None
     input_tokens: int
     output_tokens: int
@@ -114,6 +115,7 @@ class DecisionSummary(BaseModel):
     similarity: float | None
     hit_prob: float | None
     skipped_by_filter: bool
+    reason: str | None  # 판정 이유 (pipeline.REASONS). 이전 기록은 None
     cost_krw: float
     latency_ms: int
     llm_model: str | None
@@ -327,6 +329,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "similarity": d.similarity,
                 "hit_prob": d.hit_prob,
                 "skipped_by_filter": d.skipped_by_filter,
+                "reason": d.reason,
                 "cost_krw": d.cost_krw,
                 "latency_ms": d.latency_ms,
                 "llm_model": d.llm_model,

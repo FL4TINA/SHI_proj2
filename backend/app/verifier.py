@@ -29,6 +29,8 @@ class VerifyResult:
     cluster: dict | None = None  # {id, intent, rep_question}
     templates: list[dict] = field(default_factory=list)  # [{text, slots}]
     policy: str | None = None  # 판정에 쓴 정책 (ML 답변 L-01: 처음에는 "all" 하나)
+    # 판정 이유 (pipeline.REASONS). 실제 모델은 패키지의 reason: accepted | below_threshold | ambiguous_intent | too_short | no_template
+    reason: str | None = None
 
 
 class Verifier(Protocol):
@@ -53,7 +55,7 @@ class NoCacheVerifier:
     model_name = bundle_version = embedding_revision = core_version = default_threshold = None
 
     def recommend(self, text, category, threshold) -> VerifyResult:
-        return VerifyResult(hit=False)
+        return VerifyResult(hit=False, reason="no_cache")
 
 
 # ---------- 가짜 판정기 (MODEL_SOURCE=mock) ----------
@@ -97,8 +99,10 @@ class MockVerifier:
         templates = [
             {"text": t, "slots": find_slots(t)} for t in (row["template_1"], row["template_2"]) if t.strip()
         ]
+        hit = hit_prob >= threshold
         return VerifyResult(
-            hit=hit_prob >= threshold,
+            hit=hit,
+            reason="accepted" if hit else "below_threshold",
             similarity=round(similarity, 4),
             hit_prob=round(hit_prob, 4),
             cluster={"id": int(row["cluster_id"]), "intent": row["intent"], "rep_question": row["rep_question"]},
@@ -144,7 +148,7 @@ class LocalVerifier:
     def recommend(self, text, category, threshold) -> VerifyResult:
         if category not in self.engine.categories:
             # 캐시에 없는 업종은 판정하지 않고 LLM으로 보낸다 (패키지는 모르는 업종을 오류로 처리한다)
-            return VerifyResult(hit=False, policy="all")
+            return VerifyResult(hit=False, policy="all", reason="unknown_category")
         r = self.engine.recommend(text, category, threshold=threshold)
         cluster = r["cluster"]  # 최종 재판정 후보 (코사인 1위 nearest_cluster와 다를 수 있다)
         # 미적중이어도 후보 캐시의 답장 틀을 돌려준다 (LLM 참고용). 빈 답장은 패키지가 이미 뺐다
@@ -156,6 +160,7 @@ class LocalVerifier:
             cluster={"id": int(cluster["id"]), "intent": cluster["intent"], "rep_question": cluster["rep_question"]},
             templates=templates,
             policy=r["policy"],
+            reason=r["reason"],
         )
 
 
