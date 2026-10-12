@@ -40,7 +40,7 @@ class Suggestion(BaseModel):
 class MessageOut(BaseModel):
     decision_id: int
     hit: bool
-    source: str  # "cache" | "llm"
+    source: str  # "cache" | "llm" | "fallback"(하루 LLM 비용 한도를 넘어 기본 안내 답장)
     suggestions: list[Suggestion]
     similarity: float | None
     hit_prob: float | None
@@ -179,6 +179,8 @@ class StatsOut(BaseModel):
     savings_rate: float | None  # 추정 절감액 ÷ 캐시 없었을 때 비용 (0~1)
     estimated_cost_without_cache_krw: float | None  # 실제 비용 + 추정 절감액
     estimated_savings_krw: float | None  # 캐시 적중 수 × LLM 호출 평균 비용
+    today_llm_cost_krw: float  # 오늘(한국 시간 0시부터) LLM 비용
+    daily_budget_krw: float  # 하루 LLM 비용 한도 (0이면 한도 없음)
 
 
 def _check_feedback(action: str, final_text: str | None, decision) -> str | None:
@@ -191,7 +193,7 @@ def _check_feedback(action: str, final_text: str | None, decision) -> str | None
         index = int(action.removeprefix("template_"))
         if decision.source != "cache" or index > len(decision.suggestions):
             return f"이 판정에는 캐시 답장 {index}번이 없습니다"
-    if action == "llm" and decision.source != "llm":
+    if action == "llm" and decision.source not in ("llm", "fallback"):  # 기본 안내 답장도 "AI 답장 사용"으로 기록
         return "이 판정은 AI 생성 답장이 아닙니다"
     return None
 
@@ -281,7 +283,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             decision = handle_message(
                 conversation_id, body.text, body.category, threshold,
-                app.state.store, verifier, app.state.llm,
+                app.state.store, verifier, app.state.llm, budget_krw=settings.llm_daily_budget_krw,
             )
         except LLMError as e:
             log_error(f"답장 생성 실패: {e}", conversation_id=conversation_id)
@@ -293,7 +295,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """'다른 답장(AI)': 같은 고객 메시지로 LLM 답장을 다시 만든다. 새 decision_id가 붙는다."""
         original = get_decision_or_404(decision_id)
         try:
-            decision = regenerate(original, app.state.store, app.state.llm)
+            decision = regenerate(original, app.state.store, app.state.llm, budget_krw=settings.llm_daily_budget_krw)
         except LLMError as e:
             log_error(f"다른 답장 생성 실패: {e}", conversation_id=original.conversation_id, decision_id=decision_id)
             raise HTTPException(status_code=502, detail=str(e)) from e
@@ -362,7 +364,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/stats", response_model=StatsOut)
     def stats() -> dict:
-        return app.state.store.stats()
+        return {**app.state.store.stats(), "daily_budget_krw": settings.llm_daily_budget_krw}
 
     @app.get("/api/simulation", response_model=SimulationOut)
     def simulation() -> dict:

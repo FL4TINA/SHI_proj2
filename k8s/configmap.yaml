@@ -1,0 +1,27 @@
+# 비밀이 아닌 설정 (Git에 올려도 되는 값). 비밀 값(OpenAI 키, DB 비밀번호, 관리자 토큰)은 Secret semcache-secrets (README 참고)
+# 값을 바꾼 뒤에는: kubectl apply -f k8s/configmap.yaml 후 kubectl -n semcache rollout restart deployment/backend
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: semcache-config
+  namespace: semcache
+data:
+  # LLM (단가는 100만 토큰당 USD, 환율은 예시 값. .env.example과 같다)
+  LLM_PROVIDER: openai
+  LLM_MODEL: gpt-4o
+  LLM_PRICE_IN_USD_PER_1M: "2.50"
+  LLM_PRICE_OUT_USD_PER_1M: "10.00"
+  USD_KRW: "1400"
+  LLM_DAILY_BUDGET_KRW: "2000"  # 하루 LLM 비용 한도(원). 넘으면 기본 안내 답장. 0이면 한도 없음
+  # 캐시 판정: 실제 모델. 전달 폴더는 backend.yaml에서 /models로 연결한다
+  MODEL_SOURCE: local
+  MODEL_DIR: /models
+  MODEL_VERSION: bge_top5_lgbm_20261012_cpu
+  MODEL_REQUIRE_READY: "true"
+  # 모델이 없을 때(none/mock)만 쓰는 기준값. 실제 모델은 전달 폴더의 thresholds.json(0.88)
+  DEFAULT_THRESHOLD: "0.8175606002894978"
+  # DB (postgres.yaml의 Service 이름)
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"
+  POSTGRES_USER: semcache
+  POSTGRES_DB: semcache

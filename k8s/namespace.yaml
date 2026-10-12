@@ -1,0 +1,5 @@
+# 이 서비스의 쿠버네티스 자원은 모두 semcache 네임스페이스에 둔다 (다른 것과 섞이지 않고, 한 번에 지울 수 있다)
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: semcache

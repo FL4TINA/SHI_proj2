@@ -115,6 +115,8 @@ git checkout intergrated
 | **IT-A** (10-12) | 시뮬레이션 곡선을 `ml-pipeline` 테스트 실행 결과로 교체, CSV BOM 처리 (IT-D에서 "모델에서 읽기"로 다시 바뀜) | ✅ |
 | **IT-B** (10-12) | 모델 로딩 구조: `ModelManager`, `/readyz` 503(처음 로딩 전·실패), `POST /admin/reload`(Bearer 토큰, 200/422/409/401, 실패 시 기존 모델 유지), `/api/model` 버전 필드, 로그 종류 `model_reload` | ✅ |
 | **IT-C** (10-12) | 실제 모델 첫 연결 (`MODEL_SOURCE=local`, `semcache_core` 0.3.1, 개발용 묶음). 기본 기준값을 모델 `thresholds.json`에서, `requirements-ml.txt`, dev container에 `libgomp1` | ✅ (IT-D로 교체) |
+| **공유 보호 장치** (10-12) | 하루 AI 비용 한도(`LLM_DAILY_BUDGET_KRW`, 기본 2,000원): 넘으면 LLM 대신 기본 안내 답장(`source: fallback`, 이유 `llm_budget_exceeded`, 비용 0, 다시 생성도), 대시보드 "오늘 AI 비용". 접속 비밀번호: nginx Basic Auth(`SITE_USER`·`SITE_PASSWORD`가 있을 때만, `frontend/basic-auth.sh`), 쿠버네티스 상태 확인은 비밀번호 없는 `/healthz`. Cloudflare 임시 터널로 공유 확인 | ✅ |
+| **B4 쿠버네티스** (10-12) | `k8s/`: namespace `semcache`, ConfigMap, Secret(`make-secret.ps1`이 `.env`에서 비밀 3개만 읽어 생성, 파일·Git에 남기지 않음), postgres StatefulSet+PVC, backend Deployment(1개, `maxUnavailable: 0`, DB 기다리는 init 컨테이너, startup/readiness `/readyz`·liveness `/healthz`, 메모리 2.5~3.5Gi, 모델 폴더 hostPath 읽기 전용, 관리용 NodePort 30801), frontend Deployment + LoadBalancer(http://localhost). 안내 문서와 다르게: mlflow·hf-cache 빼고(local 방식, 인코더가 묶음 안에) Service 이름은 `backend`(nginx.conf 그대로). 확인: 세 파드 Running, 재배포 시 새 파드 준비 후 옛 파드 종료, `/admin/reload` 2.2초. 처음 적용 때 backend가 DB보다 먼저 떠서 2번 재시작 → init 컨테이너로 해결 | ✅ |
 | **F7 빌드·배포 형태** (10-12) | `frontend/Dockerfile`(Node 빌드 → nginx), `frontend/nginx.conf`(`/api`만 backend:8000으로, `/admin`은 막음, js·css 1년 캐시·gzip), `backend/Dockerfile`(Python 3.13.16 + libgomp1 + ML 라이브러리 + 판정 패키지, 모델은 실행 때 `/models`로 연결), 루트 `.dockerignore`, compose에 `backend`(127.0.0.1:8001)·`frontend`(80). 화면별 나눠 불러오기(채팅 외 4개 탭 lazy)로 500KB 경고 해결: 첫 화면 239KB(gzip 76KB). 실행: `docker compose up -d --build` → http://localhost. 확인: 백엔드 healthy 28초, nginx 경유 API·SPA 새로고침·캐시 헤더·/admin 차단 | ✅ |
 | **고객 목록 구분** (10-12, 팀 의견) | 고객 목록에 업종·문의 구분 태그(배송/환불/구매/문의), 목록 위 필터 버튼(전체·배송·환불·구매·문의, 고객 수 표시). 가장 최근 고객 메시지 기준. 적중 확률 ≥ 0.5면 캐시 의도(intent)로, 아니면 문장 단어로, 둘 다 아니면 문의 (`backend/app/inquiry.py`). 업종은 가장 최근 판정의 업종. DB 변경 없음 | ✅ |
 | **판정 이유** (10-12) | `decisions.reason` 칸 추가(**DB 변경**: `backend/README.md` "DB 변경 기록"), 메시지 응답·판정 목록·로그에 `reason`. 코드 `accepted` `below_threshold` `ambiguous_intent` `too_short` `no_template` `context_filter` `weekday_conflict` `unknown_category` `no_cache` `regenerated`. 서비스 규칙(문맥 필터·요일·답장 틀 없음)이 모델 판정보다 우선. 화면: 추천 카드 "판정: …", 대시보드 표 | ✅ |
@@ -173,6 +175,7 @@ SHI_proj2/
 │  ├─ ML-model/          ML 전달본 (Git 제외, 2.2GB)
 │  └─ data/10_delivery/  백엔드가 읽는 모델 전달 폴더 (Git 제외)
 ├─ docker-compose.yml    개발용 PostgreSQL + 배포 형태(backend·frontend 컨테이너, F7)
+├─ k8s/                  쿠버네티스 매니페스트 (Docker Desktop, B4) → k8s/README.md
 ├─ CLAUDE.md             프로젝트 규칙 (임시 구현 표 포함)
 ├─ .env.example          환경 변수 틀
 └─ README.md
@@ -200,7 +203,7 @@ SHI_proj2/
 | POST | `/api/decisions/{id}/feedback` | `{action, final_text?}` · action: `template_1`/`template_2`(캐시 답장), `llm`, `edited`, `reject`. reject가 아니면 `final_text`가 사장님 답장으로 대화 기록에 들어감 |
 | POST | `/api/decisions/{id}/regenerate` | 다른 답장(AI). 메시지 API와 같은 형식, 새 `decision_id` |
 | GET | `/api/decisions?limit=20` | 최근 판정 목록 (피드백 포함) |
-| GET | `/api/stats` | 메시지·캐시 적중·LLM 호출·다시 생성·피드백 수, 실제 비용, 절감률·추정 절감액·캐시 없었을 때 비용 (추정 절감액 = 캐시 적중 수 × LLM 호출 평균 비용, 캐시 없었을 때 비용 = 실제 비용 + 추정 절감액, 절감률 = 추정 절감액 ÷ 캐시 없었을 때 비용. LLM 호출이 없으면 null) |
+| GET | `/api/stats` | 메시지·캐시 적중·LLM 호출·다시 생성·피드백 수, 실제 비용, 오늘 AI 비용·하루 한도(`today_llm_cost_krw`, `daily_budget_krw`), 절감률·추정 절감액·캐시 없었을 때 비용 (추정 절감액 = 캐시 적중 수 × LLM 호출 평균 비용, 캐시 없었을 때 비용 = 실제 비용 + 추정 절감액, 절감률 = 추정 절감액 ÷ 캐시 없었을 때 비용. LLM 호출이 없으면 null) |
 | GET | `/api/logs?limit=100&type=` | 처리 이력 로그 (최신순). type: `conversation` `message` `decision` `llm_call` `regenerate` `feedback` `model_reload` `error` |
 | GET | `/api/simulation` | 기준값별 처리 비율·정밀도 곡선 `{source, model_version, evaluated_on, default_threshold, rows}`. 실제 모델이면 그 모델의 곡선(`source: model`), 아니면 임시(`mock`) |
 | GET | `/api/examples?category=` | 예시 문의 `[{category, text, expected}]`. 실제 모델이면 그 모델의 예시 70건(14업종×5), 아니면 가짜 판정기 기준 임시 24건 |
@@ -226,7 +229,7 @@ SHI_proj2/
 | 4 | ~~절감률 계산식~~ | 불필요 | ✅ 10-12 완료. LLM 호출 평균 비용 기준 추정 (`store.py` `stats()`). 같은 날 DB를 초기화해 MockLLM 시절 가짜 비용을 지움 |
 | 5 | ~~모델 로딩 구조: `/readyz` 503, `/admin/reload`(토큰), `/api/model` 필드 추가~~ | 불필요 | ✅ 10-12 완료 (IT-B). 사용법은 `backend/README.md` "모델 교체" |
 | 6 | **B3 실제 모델 연결** → 임시 구현 표 2번 | ✅ 필요 | 🔄 10-12 ML 전달본 연결·샘플 검증 통과 (5-4 ③). 남은 것: 운영 승인, `mlflow` 방식 |
-| 7 | ~~F7 빌드·nginx~~ ✅ 10-12 → 다음 **B4 쿠버네티스** | 거의 불필요 | F7 이미지(`semcache-backend:local`, `semcache-frontend:local`) 재사용. 모델 폴더(2.2GB) 볼륨, startupProbe(로딩 약 30초), 메모리 한도 3GB 이상, 서버 2대 이상·순차 교체, `/admin/reload`는 NodePort로만 |
+| 7 | ~~F7 빌드·nginx, B4 쿠버네티스~~ | 거의 불필요 | ✅ 10-12 완료. 사용법은 `k8s/README.md`. 남은 것: 외부 공개(웹 공유) 시 OpenAI 월 한도·인증 |
 | 8 | ~~판정 이유(`reason`) 화면 표시~~ | 불필요 | ✅ 10-12 완료 (요일 불일치 규칙·업종 프로필도) |
 | 9 | 업종 프로필 효과 확인 (사장님 선택 비율·호출당 비용), 설정 화면에서 가게 정보 편집 (DB 저장) | 불필요 | ⏸ 보류 (10-12 결정) |
 
@@ -379,17 +382,24 @@ ML 쪽은 **학습 담당**(임베딩·캐시·분류기)과 **파이프라인 �
 
 ---
 
-## 7. 웹으로 공유하는 방법 (아직 안 함)
+## 7. 웹으로 공유하는 방법 (10-12)
 
-| | A. 내 PC를 잠깐 공개 (터널) | B. 인터넷 서버에 배포 |
+**지금 방식: Cloudflare 임시 터널** (내 PC의 http://localhost를 https 임시 주소로 공개, 계정 필요 없음)
+1. 처음 한 번: `winget install --id Cloudflare.cloudflared` (설치 후 터미널 창을 새로 연다)
+2. 서비스를 켠다: 쿠버네티스(`k8s/README.md`) 또는 compose(`docker compose up -d --build`). http://localhost 가 열리면 된다
+3. 아무 폴더의 cmd·PowerShell에서 `cloudflared tunnel --url http://localhost:80` → 나오는 `https://….trycloudflare.com` 주소를 공유
+4. 끝낼 때 그 창에서 `Ctrl+C`. 다시 열면 주소가 바뀐다. 공유 중에는 PC·Docker·그 창이 켜져 있어야 한다
+
+**공개 전 보호 장치** (10-12 모두 적용)
+| 장치 | 내용 | 설정 |
 |---|---|---|
-| 링크 | VS Code 포트 공개(`…devtunnels.ms`) 또는 Cloudflare 임시 터널 | Render 등 고정 주소 |
-| 유지 | 내 PC·VS Code·컨테이너가 켜져 있는 동안만 | 항상 (무료 플랜은 잠들었다 깨어남) |
-| 준비 | `vite.config.js`에 외부 주소 허용(`allowedHosts`) 한 줄 → VS Code **포트** 탭에서 5173을 **공용(Public)**으로 | 빌드 결과를 FastAPI가 같이 서빙 + 배포용 Dockerfile (F7을 앞당김) |
+| OpenAI 자동 충전 끄기 | 선불 잔액 이상은 절대 나가지 않는 최종 한도 | OpenAI 대시보드 (직접, 완료) |
+| 하루 AI 비용 한도 | 오늘(한국 시간) LLM 비용이 한도를 넘으면 그날은 OpenAI를 부르지 않고 기본 안내 답장("문의 주셔서 감사합니다. 확인 후 안내드리겠습니다."). 캐시 답장은 그대로. 대시보드 "오늘 AI 비용" | `.env`·configmap `LLM_DAILY_BUDGET_KRW` (기본 2000, 0이면 한도 없음) |
+| 접속 비밀번호 | nginx Basic Auth. 화면·`/api` 모두 아이디·비밀번호를 묻는다. 둘 다 있을 때만 켜짐 (개발 서버 5173에는 없음) | `.env`의 `SITE_USER`·`SITE_PASSWORD` → compose는 `docker compose up -d frontend`, 쿠버네티스는 `make-secret.ps1` 후 `rollout restart deployment/frontend` |
+| 관리용 주소 비공개 | 터널은 화면(80)만 연다. `/admin`은 nginx가 넘기지 않는다 | — |
 
-공개 전에 정할 것:
-- **OpenAI 요금 보호**: 링크를 가진 누구나 호출할 수 있다 → 목업(`OPENAI_API_KEY=`)으로 공개하거나, OpenAI 대시보드에 월 사용 한도를 낮게 걸고 믿을 만한 사람에게만 공유
-- 백엔드(8000)는 공개하지 않아도 된다 (화면 5173이 프록시로 대신 부름)
+- 모든 접속자가 같은 DB를 본다 (사용자 구분 없음). 시연 전에 쿠버네티스 DB를 비우려면 `k8s/README.md`
+- 고정 주소·상시 운영이 필요하면 클라우드 VM(메모리 4GB 이상, 모델 때문)에 compose로 올린다 (아직 안 함)
 
 ---
 
@@ -408,7 +418,8 @@ ML 쪽은 **학습 담당**(임베딩·캐시·분류기)과 **파이프라인 �
 - [x] **`.env.example`의 `MODEL_SOURCE` 예시 값**: `mock`으로 변경 (B2-1, 10-08). 코드 기본값은 `none`
 - [x] **실제 OpenAI 키 사용 시점**: 2026-10-12부터 이 PC에서 사용 중
 - [x] **가짜 비용이 섞인 DB 기록**: 2026-10-12 DB 초기화로 지움 (절감률 계산 시작과 함께)
-- [ ] **OpenAI 월 사용 한도** 설정 (OpenAI 대시보드)
+- [x] **OpenAI 요금 보호**: 자동 충전 끔(선불 잔액이 최종 한도) + 앱의 하루 AI 비용 한도 2,000원 (10-12)
+- [x] **웹 공유**: Cloudflare 임시 터널 + 접속 비밀번호 (10-12, 7장)
 - [x] **요일 불일치 규칙**: B안 (2026-10-12). 문의에 요일이 있을 때만 검사한다 — 상대 시점("어제 주문 → 오늘 출고")까지 검사하면 맞는 답장을 막기 때문 (ML 샘플 2번)
 - [ ] **웹 공유**: A(터널) / B(배포), 요금 처리(목업 / 실제 키 + 사용 한도)
 - [ ] (나중에) 시연용 고객 불러오기 버튼(고객 목록 B안), 고객 이름 바꾸기

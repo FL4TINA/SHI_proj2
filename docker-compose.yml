@@ -69,6 +69,10 @@ services:
   frontend:
     build: ./frontend
     image: semcache-frontend:local
+    environment:
+      # 접속 비밀번호. .env에 둘 다 있으면 켜지고, 없으면 비밀번호 없이 열린다 (frontend/basic-auth.sh)
+      SITE_USER: ${SITE_USER:-}
+      SITE_PASSWORD: ${SITE_PASSWORD:-}
     ports:
       - "80:80"
     depends_on:

@@ -5,7 +5,7 @@
 """
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import Engine, func, select
 from sqlalchemy.exc import IntegrityError
@@ -13,6 +13,8 @@ from sqlalchemy.orm import sessionmaker
 
 from .db import ConversationRow, DecisionRow, EventRow, FeedbackRow, MessageRow
 from .inquiry import classify
+
+KST = timezone(timedelta(hours=9))  # 하루 비용 한도의 "오늘"은 한국 시간 0시부터
 
 
 @dataclass
@@ -318,6 +320,16 @@ class ConversationStore:
             return [_to_event(r) for r in s.scalars(query).all()]
 
     # ---------- 통계 ----------
+    def today_llm_cost(self) -> float:
+        """오늘(한국 시간 0시부터) 실제 LLM 호출 비용 합계(원). 하루 한도 확인용."""
+        start = datetime.now(KST).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+        with self._session() as s:
+            return s.scalar(
+                select(func.coalesce(func.sum(DecisionRow.cost_krw), 0.0)).where(
+                    DecisionRow.source == "llm", DecisionRow.created_at >= start
+                )
+            )
+
     def stats(self) -> dict:
         original = DecisionRow.regenerated_from.is_(None)
         with self._session() as s:
@@ -349,4 +361,5 @@ class ConversationStore:
             "savings_rate": round(savings_rate, 4) if savings_rate is not None else None,
             "estimated_cost_without_cache_krw": round(without_cache, 4) if without_cache is not None else None,
             "estimated_savings_krw": round(savings, 4) if savings is not None else None,
+            "today_llm_cost_krw": round(self.today_llm_cost(), 4),
         }

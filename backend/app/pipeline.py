@@ -26,7 +26,29 @@ REASONS = {
     "unknown_category": "캐시에 없는 업종",
     "no_cache": "캐시 판정 안 함",
     "regenerated": "다른 AI 답장 요청",
+    "llm_budget_exceeded": "오늘 AI 비용 한도 도달",
 }
+
+# 하루 LLM 비용 한도를 넘었을 때 LLM 대신 주는 답장 초안. 사장님이 그대로 보내도 어색하지 않은 문장
+FALLBACK_REPLY = "문의 주셔서 감사합니다. 확인 후 안내드리겠습니다."
+
+
+def budget_exceeded(store: ConversationStore, budget_krw: float) -> bool:
+    """오늘 LLM 비용이 하루 한도 이상인가. 한도가 0 이하면 한도 없음."""
+    return budget_krw > 0 and store.today_llm_cost() >= budget_krw
+
+
+def _fallback_fields() -> dict:
+    """한도를 넘었을 때: LLM을 부르지 않으므로 비용 0. source는 "fallback"(기본 안내)."""
+    return {
+        "source": "fallback",
+        "suggestions": [{"text": FALLBACK_REPLY, "slots": []}],
+        "llm_model": None,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cost_krw": 0.0,
+        "reason": "llm_budget_exceeded",
+    }
 
 
 def decide_reason(skipped: bool, result, cache_hit: bool, time_conflicts: int) -> str:
@@ -84,7 +106,9 @@ def log_decision(store: ConversationStore, decision: Decision, *, model_hit: boo
 
     model_hit: 모델이 적중이라고 했는지, time_conflicts: 요일 불일치로 뺀 답장 틀 수.
     """
-    if decision.skipped_by_filter:
+    if decision.source == "fallback":
+        verdict = "오늘 AI 비용 한도에 도달해 LLM을 부르지 않음 → 기본 안내 답장"
+    elif decision.skipped_by_filter:
         verdict = "문맥 필터로 캐시 판정 건너뜀 → AI 생성"
     elif decision.reason in ("ambiguous_intent", "too_short", "unknown_category", "no_template", "no_cache"):
         verdict = (f"캐시 미적중: {REASONS[decision.reason]} (유사도 {_score(decision.similarity)},"
@@ -164,6 +188,7 @@ def handle_message(
     store: ConversationStore,
     verifier: Verifier,
     llm: LLMClient,
+    budget_krw: float = 0,
 ) -> Decision:
     start = time.perf_counter()
     history = store.recent_messages(conversation_id)
@@ -209,6 +234,8 @@ def handle_message(
             cost_krw=0.0,
             latency_ms=_elapsed_ms(start),
         )
+    elif budget_exceeded(store, budget_krw):
+        decision = store.add_decision(**{**common, **_fallback_fields()}, latency_ms=_elapsed_ms(start))
     else:
         llm_result = llm.generate(category, history, text, references)
         decision = store.add_decision(**common, **_llm_fields(llm_result), latency_ms=_elapsed_ms(start))
@@ -216,10 +243,14 @@ def handle_message(
     return decision
 
 
-def regenerate(original: Decision, store: ConversationStore, llm: LLMClient) -> Decision:
-    """같은 고객 메시지와 그때의 대화 맥락으로 LLM 답장을 다시 만든다 ("다른 답장(AI)")."""
+def regenerate(original: Decision, store: ConversationStore, llm: LLMClient, budget_krw: float = 0) -> Decision:
+    """같은 고객 메시지와 그때의 대화 맥락으로 LLM 답장을 다시 만든다 ("다른 답장(AI)"). 하루 한도를 넘었으면 기본 안내 답장."""
     start = time.perf_counter()
-    llm_result = llm.generate(original.category, original.history, original.text, original.reference_templates)
+    if budget_exceeded(store, budget_krw):
+        fields = _fallback_fields()
+    else:
+        llm_result = llm.generate(original.category, original.history, original.text, original.reference_templates)
+        fields = {**_llm_fields(llm_result), "reason": "regenerated"}
     decision = store.add_decision(
         conversation_id=original.conversation_id,
         message_id=original.message_id,
@@ -236,8 +267,7 @@ def regenerate(original: Decision, store: ConversationStore, llm: LLMClient) -> 
         cluster=original.cluster,
         reference_templates=original.reference_templates,
         regenerated_from=original.id,
-        reason="regenerated",
-        **_llm_fields(llm_result),
+        **fields,
         latency_ms=_elapsed_ms(start),
     )
     log_decision(store, decision)

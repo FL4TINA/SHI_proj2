@@ -18,6 +18,7 @@ docs/PROGRESS.md 진행 현황·인수인계 (임시 구현 목록 포함)
 docs/ARCHITECTURE.md 프로그램 구조와 흐름
 docs/prompts/    단계별 작업 안내 (B: 백엔드, F: 프론트엔드)
 docker-compose.yml 개발용 PostgreSQL + 배포 형태 실행(백엔드·화면 컨테이너)
+k8s/             쿠버네티스 매니페스트 (Docker Desktop) → k8s/README.md
 CLAUDE.md        프로젝트 규칙
 .env.example     환경 변수 틀 (복사해서 .env로 사용, .env는 커밋하지 않음)
 ```
@@ -67,6 +68,14 @@ docker compose exec postgres psql -U semcache -d semcache
 - 접속 값(사용자·비밀번호·DB 이름)은 `.env`의 `POSTGRES_*`를 쓴다. `.env`가 없으면 `semcache` / `change-me` / `semcache`.
 - 데이터는 Docker 볼륨(`pgdata`)에 저장된다. `docker compose down -v`는 **데이터까지 모두 지우므로** 주의한다.
 - 테이블 구조 변경·초기화는 [`backend/README.md`](backend/README.md)의 "DB 변경 기록", "DB 초기화"를 본다.
+
+## 웹으로 공유 (Cloudflare 임시 터널)
+
+서비스(쿠버네티스 또는 compose)를 켠 뒤 아무 폴더의 터미널에서 `cloudflared tunnel --url http://localhost:80` → 나오는 `https://….trycloudflare.com` 주소를 공유한다. 공유 전에 `.env`의 `SITE_USER`·`SITE_PASSWORD`(접속 비밀번호)를 채우고 반영한다. 하루 AI 비용 한도는 `LLM_DAILY_BUDGET_KRW`(기본 2,000원). 자세한 내용은 `docs/PROGRESS.md` 7장.
+
+## 쿠버네티스로 실행 (B4)
+
+Docker Desktop 쿠버네티스에 같은 이미지를 올린다. 준비·적용·확인·모델 교체는 [`k8s/README.md`](k8s/README.md). 화면은 http://localhost, 관리용은 http://localhost:30801. compose의 frontend와 포트 80이 겹치므로 둘 중 하나만 켠다.
 
 ## 배포 형태로 실행 (F7, Windows 터미널, 저장소 루트)
 
@@ -122,6 +131,7 @@ npm run dev
 | ML 연결 | 모델 로딩·교체(`/readyz`, `/admin/reload`), 실제 모델 `MODEL_SOURCE=local` (ML 전달본 2026-10-12) | 완료 (ML 쪽 운영 승인 전) |
 | 절감률 | 대시보드 절감률·추정 절감액 (LLM 평균 비용 기준) | 완료 |
 | 서비스 규칙·표시 | 요일 불일치 막기, 업종별 답장 가이드·가게 정보, 판정 이유 표시 | 완료 |
-| 다음 | 효과 확인(사장님 선택 비율), 빌드·배포(F7·B4) | 진행 예정 |
+| F7·B4 | 빌드·nginx·백엔드 컨테이너(docker compose), 쿠버네티스(k8s/) | 완료 |
+| 다음 | 웹 공유 시 OpenAI 월 한도·접속 제한, (선택) mlflow 방식 | 진행 예정 |
 
 단계별 안내는 `docs/prompts/README.md`를 본다.

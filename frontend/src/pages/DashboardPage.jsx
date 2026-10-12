@@ -86,6 +86,13 @@ function StatTiles({ stats }) {
       unit: '원',
       note: stats.avg_llm_cost_krw === null ? 'LLM 호출 없음' : `호출당 평균 ${formatWon(stats.avg_llm_cost_krw)}`,
     },
+    {
+      label: '오늘 AI 비용',
+      value: stats.today_llm_cost_krw.toFixed(2),
+      unit: '원',
+      // 한도를 넘으면 그날은 LLM 대신 기본 안내 답장 (백엔드 LLM_DAILY_BUDGET_KRW, 0이면 한도 없음)
+      note: stats.daily_budget_krw > 0 ? `하루 한도 ${formatWon(stats.daily_budget_krw, 0)}` : '하루 한도 없음',
+    },
     // 절감 추정: 캐시로 답한 메시지도 LLM을 불렀다면 호출당 평균 비용이 들었을 것으로 본다 (백엔드 /api/stats)
     // LLM 호출이 아직 없으면 평균을 몰라 null → '—'
     {
@@ -153,7 +160,7 @@ function DecisionTable({ decisions }) {
               <td className="cell-text">{d.text}</td>
               <td className="nowrap">
                 <span className={`badge ${d.source === 'cache' ? 'badge--cache' : 'badge--llm'}`}>
-                  {d.source === 'cache' ? '캐시' : 'AI 생성'}
+                  {{ cache: '캐시', fallback: '기본 안내' }[d.source] ?? 'AI 생성'}
                 </span>
                 {/* 판정 이유를 배지 옆에 작게 (다시 생성은 이유가 곧 "다시 생성") */}
                 {reasonLabel(d.reason, 'short') && <span className="cell-sub"> {reasonLabel(d.reason, 'short')}</span>}

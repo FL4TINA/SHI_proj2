@@ -100,7 +100,7 @@ curl -s localhost:8000/api/conversations/1
 | POST | `/api/decisions/{id}/regenerate` | 다른 답장(AI). 메시지 API와 같은 형식, 새 `decision_id` |
 | GET | `/api/decisions?limit=20` | 최근 판정 목록 (피드백 포함) |
 | GET | `/api/logs?limit=100&type=` | 처리 이력 로그 (최신순): 대화 생성·메시지·판정·LLM 호출·다시 생성·피드백·오류 |
-| GET | `/api/stats` | 메시지·캐시 적중·LLM 호출·다시 생성·피드백 수, 실제 비용, `savings_rate`·`estimated_savings_krw`·`estimated_cost_without_cache_krw` (추정 절감액 = 캐시 적중 수 × LLM 호출 평균 비용, 캐시 없었을 때 비용 = 실제 비용 + 추정 절감액, 절감률 = 추정 절감액 ÷ 캐시 없었을 때 비용. LLM 호출이 없으면 null) |
+| GET | `/api/stats` | 메시지·캐시 적중·LLM 호출·다시 생성·피드백 수, 실제 비용, `today_llm_cost_krw`·`daily_budget_krw`(하루 AI 비용 한도, 넘으면 LLM 대신 기본 안내 답장 `source: fallback`), `savings_rate`·`estimated_savings_krw`·`estimated_cost_without_cache_krw` (추정 절감액 = 캐시 적중 수 × LLM 호출 평균 비용, 캐시 없었을 때 비용 = 실제 비용 + 추정 절감액, 절감률 = 추정 절감액 ÷ 캐시 없었을 때 비용. LLM 호출이 없으면 null) |
 | GET | `/api/simulation` | 기준값별 처리 비율·정밀도 곡선 `{source, model_version, evaluated_on, default_threshold, rows}` (시뮬레이션 화면용). 실제 모델이면 전달 폴더 `validation/threshold_curve.csv`, 아니면 임시 곡선 |
 | GET | `/api/examples?category=` | 예시 문의 `[{category, text, expected}]` (`expected`: 지금 판정기 기준 hit/miss). 실제 모델이면 전달 폴더 `validation/category_examples.csv`, 아니면 임시 예시. 없는 업종 422 |
 | GET | `/api/categories` | 업종 14개 (AI-Hub 데이터 기준) |

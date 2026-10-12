@@ -39,6 +39,7 @@
 | 백엔드(8000)·프론트엔드(5173) | VS Code **dev container** 안 (Python 3.13 + Node.js 22) | 컨테이너 터미널에서 `uvicorn` / `npm run dev` |
 | PostgreSQL(5432) | Windows의 Docker (루트 `docker-compose.yml`) | Windows 터미널에서 `docker compose up -d postgres` |
 | 배포 형태 (F7) | Docker: postgres + backend(이미지 `backend/Dockerfile`, 127.0.0.1:8001) + frontend(nginx, 80) | `docker compose up -d --build` → http://localhost |
+| 쿠버네티스 (B4) | Docker Desktop 쿠버네티스, 네임스페이스 `semcache`: postgres(StatefulSet) + backend(관리용 NodePort 30801) + frontend(LoadBalancer 80). 이미지는 F7과 같음 | `k8s/README.md` → http://localhost |
 
 백엔드는 컨테이너 안에 있어서 DB를 `host.docker.internal:5432`로 찾아간다. API 키는 백엔드 `.env`에만 있고, 브라우저는 OpenAI를 직접 부르지 않는다.
 

@@ -13,5 +13,7 @@ RUN npm run build
 # ---------- ② 서빙 ----------
 FROM nginx:1.27.5-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
+# 켜질 때 SITE_USER·SITE_PASSWORD로 접속 비밀번호를 켜거나 끈다 (nginx 이미지가 /docker-entrypoint.d/를 먼저 실행한다)
+COPY --chmod=755 basic-auth.sh /docker-entrypoint.d/40-basic-auth.sh
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 80

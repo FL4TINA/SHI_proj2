@@ -44,6 +44,7 @@ export const REASON_LABELS = {
   unknown_category: { short: '업종 없음', long: '이 업종은 저장된 캐시가 없습니다.' },
   no_cache: { short: '캐시 끔', long: '캐시 판정을 쓰지 않는 설정입니다.' },
   regenerated: { short: '다시 생성', long: '사장님이 다른 AI 답장을 요청했습니다.' },
+  llm_budget_exceeded: { short: 'AI 한도', long: '오늘 AI 답장 비용 한도에 도달해 기본 안내 문구를 드립니다.' },
 }
 
 export function reasonLabel(reason, kind = 'long') {

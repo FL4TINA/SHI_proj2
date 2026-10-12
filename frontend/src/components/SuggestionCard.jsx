@@ -9,9 +9,10 @@ const PENDING_MESSAGES = {
 }
 
 function badgeFor(result) {
-  return result.source === 'cache'
-    ? { label: '캐시 · 비용 0원', className: 'badge badge--cache' }
-    : { label: `AI 생성 · 비용 ${result.cost_krw.toFixed(2)}원`, className: 'badge badge--llm' }
+  if (result.source === 'cache') return { label: '캐시 · 비용 0원', className: 'badge badge--cache' }
+  // 하루 AI 비용 한도를 넘어 LLM 대신 기본 안내 문구 (백엔드 pipeline.FALLBACK_REPLY)
+  if (result.source === 'fallback') return { label: '기본 안내 · 비용 0원', className: 'badge badge--llm' }
+  return { label: `AI 생성 · 비용 ${result.cost_krw.toFixed(2)}원`, className: 'badge badge--llm' }
 }
 
 // 오른쪽 답장 추천 카드.
