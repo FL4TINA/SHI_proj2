@@ -19,8 +19,7 @@ const STEP = 0.01
 
 const percent = (value) => `${(value * 100).toFixed(1)}%`
 
-// 곡선에서 기준값과 가장 가까운 행. 기본값(0.8175606002894978)처럼 0.01 격자 사이 값이면 가장 가까운 격자 행을 쓴다.
-// TODO(ML팀 연결): 실제 곡선 CSV에는 "선택된 기준값" 행이 따로 들어 있을 수 있다 (ML 답변 L-17). 그때는 정확히 일치하는 행이 잡힌다.
+// 곡선에서 기준값과 가장 가까운 행. 0.01 격자 사이 값이면 가장 가까운 격자 행을 쓴다.
 function nearestRow(rows, threshold) {
   return rows.reduce((best, row) =>
     Math.abs(row.threshold - threshold) < Math.abs(best.threshold - threshold) ? row : best,
@@ -31,7 +30,7 @@ function nearestRow(rows, threshold) {
 // 기준값은 설정 화면과 같은 Context 값이다. 여기서 바꾸면 설정·채팅에도 그대로 적용된다.
 function SimulationPage() {
   const { threshold, defaultThreshold, isDefault, setThreshold, resetThreshold } = useThreshold()
-  const [data, setData] = useState(null) // { source, default_threshold, rows }
+  const [data, setData] = useState(null) // { source, model_version, evaluated_on, default_threshold, rows }
   const [error, setError] = useState(null)
 
   useEffect(() => {
@@ -74,7 +73,7 @@ function SimulationPage() {
     <section className="page">
       <div className="page-header">
         <h2 className="page-title">시뮬레이션</h2>
-        {/* TODO(ML팀 연결): 실제 곡선을 받으면 source가 mock이 아니게 되어 이 표시가 사라진다 */}
+        {/* 실제 모델이 없으면(mock/none) 임시 곡선이다 */}
         {data.source === 'mock' && (
           <span className="badge badge--llm" title="ML 쪽 validation 곡선을 받으면 교체됩니다">
             임시 데이터
@@ -85,6 +84,11 @@ function SimulationPage() {
         기준값을 올리면 캐시로 답하는 문의(처리 비율)는 줄고, 그중 맞는 답장의 비율(정밀도)은 올라갑니다. 정밀도는 문의와 캐시의
         의도가 같은지를 기준으로 잰 값이며 답장 내용의 사실 정확도는 아닙니다.
       </p>
+      {data.evaluated_on && (
+        <p className="page-note">
+          모델 {data.model_version}의 과거 검증 자료({data.evaluated_on})로 잰 곡선입니다. 실제 운영 성능과 다를 수 있습니다.
+        </p>
+      )}
 
       <div className="simulation-chart">
         <ResponsiveContainer width="100%" height={320}>

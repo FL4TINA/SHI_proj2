@@ -80,7 +80,7 @@ function App() {
   }, []) // 빈 배열 = 처음 한 번만
 
   // 업종이 바뀔 때마다 그 업종의 예시 문의를 불러온다. 예시는 없어도 되는 기능이라 실패하면 버튼만 숨긴다.
-  // TODO(ML팀 연결): 지금은 가짜 판정기 기준 임시 예시(backend/data/mock_examples.csv). ML 쪽 예시를 받으면 백엔드 파일만 바꾼다
+  // 예시는 백엔드가 지금 쓰는 판정기에 맞춰 준다 (실제 모델이면 그 모델의 예시, mock이면 임시 예시)
   useEffect(() => {
     let ignore = false
     getExamples(category)

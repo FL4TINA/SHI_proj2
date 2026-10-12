@@ -14,6 +14,8 @@ data/**
 !data/**/.gitkeep
 .viz/
 dist/
+# ML 담당에게 받은 전달본 (BGE 가중치 2.2GB 포함, 드라이브로 옮긴다). 문서는 필요하면 docs/meeting/으로 복사해 커밋한다
+ML-model/
 logs/
 *.log
 

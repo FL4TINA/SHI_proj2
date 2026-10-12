@@ -9,6 +9,8 @@ if not TEST_DATABASE_URL.startswith("sqlite") and not TEST_DATABASE_URL.rstrip("
 
 # app.main은 import될 때 서버용 앱(app = create_app())도 만든다. 그때 .env의 PostgreSQL에 붙지 않도록 먼저 바꿔 둔다.
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
+# .env가 MODEL_SOURCE=local이어도 서버용 앱이 실제 모델(2GB)을 읽지 않게 한다. 실제 모델 테스트는 자기 앱을 따로 만든다
+os.environ["MODEL_SOURCE"] = "none"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

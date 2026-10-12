@@ -16,13 +16,14 @@
 ## 결정 사항
 2026-10-06 회의(docs/meeting/2026-10-06_스택_아키텍처.md)에서 정하고, 2026-10-07 ML 답변(docs/meeting/ML_답변_2026-10-07.md)으로 고쳤다.
 ML 답변은 ML 쪽 AI가 정리한 답변안이라, "제안 수용"·"수정 제안" 항목은 ML 팀원의 사람 확인이 남아 있다 (docs/PROGRESS.md 5-2).
+2026-10-12 ML 전달본(`ml-pipeline/ML-model/reply_helper_ml_20261012/`, Git 제외)과 그 안의 `docs/ML_답변_2026-10-12.md`로 판정 규칙이 다시 바뀌었다 (아래 반영).
 - 서비스 본체는 이 저장소의 React + FastAPI다. ML 팀원의 판정 로직은 Verifier로 연결하는 판정 엔진이다. ML 쪽이 판정 패키지 `semcache_core`(`load()` / `Engine.recommend()`)를 버전 고정 wheel로 제공하고, 백엔드는 특징 계산을 따로 만들지 않는다.
-- 판정은 정책 1개(`all`): 가장 가까운 캐시(658개)를 찾고 → LightGBM 확률 ≥ 기준값이면 캐시 적중. 유사도 필터(옛 0.8)는 쓰지 않는다. CatBoost·재랭커는 쓰지 않는다.
-- 기준값은 validation 선정값 **0.8175606002894978** (반올림하지 않는다, `DEFAULT_THRESHOLD`). 모델 연결 후에는 전달 폴더의 `thresholds.json`이 유일한 원천이고, 요청마다 보낸 `threshold`는 그 요청에만 적용한다. `SIMILARITY_THRESHOLD`는 없앴다.
+- 판정은 정책 1개(`all`): 가까운 캐시 5개(캐시 **595개**)를 찾고 → LightGBM(특징 43개)이 다시 판정 → 확률 ≥ 기준값 **그리고** 다른 의도 후보와 점수 차이 ≥ 0.10 이면 캐시 적중. 유사도 필터(옛 0.8)는 쓰지 않는다. CatBoost·재랭커는 쓰지 않는다. 판정 패키지는 `semcache_core` **1.0.0**.
+- 기준값은 전달 폴더의 `thresholds.json`이 유일한 원천이다: 지금 **0.88**, 다른 의도 점수 차이(`different_intent_margin`) **0.10** (ML 답변 2026-10-12 L-03). 요청마다 보낸 `threshold`는 그 요청에만 적용하고 margin은 바꾸지 않는다. `.env`의 `DEFAULT_THRESHOLD`(0.8175606002894978)는 모델이 없을 때(none/mock)만 쓴다. `SIMILARITY_THRESHOLD`는 없앴다.
 - 업종 14개: 가구인테리어, 건강, 기타, 디지털가전, 병원, 뷰티, 생활잡화, 슈퍼, 식품, 음식점, 의류, 출산육아, 카페, 패션 (데이터 category 값과 글자까지 같게).
 - 답장 빈칸은 개체명 9종 {가격} {수량} {크기} {장소} {조직} {사람} {시간} {날짜} {상품명}에 **{숫자}를 더한 10종**이다 (실제 캐시에 {숫자}가 391번 나와서 추가, 2026-10-08 반영). 백엔드 정의는 `backend/app/prompts.py`의 `SLOT_NAMES` 한 곳, 프론트엔드는 `frontend/src/slots.js`.
 - 캐시 답장 틀은 보통 2개지만 1개뿐이거나 두 개가 같은 캐시가 있다. 서비스 서버가 같은 답장을 하나로 합치고, 화면은 1개여도 정상 동작해야 한다.
-- ML 학습·서비스 환경은 Python 3.13이다. 판정 모델은 LightGBM 자체 형식(`.txt`)으로 받는다. 라이브러리 버전은 전달 묶음 `meta.json`의 학습 환경과 같아야 한다 (다르면 `semcache_core`가 로딩 거절). `backend/requirements-ml.txt`에 고정: torch 2.11.0+cpu, sentence-transformers 6.1.0, transformers 5.19.0, tokenizers 0.23.2, lightgbm 4.7.0 등 (2026-10-12, 옛 후보 2.12.0 아님).
+- ML 학습·서비스 환경은 Python 3.13이다. 판정 모델은 LightGBM 자체 형식(`.txt`)으로 받는다. 라이브러리 버전은 전달본의 검증 환경과 같아야 한다 (torch는 글자까지 같아야 로딩됨). `backend/requirements-ml.txt`에 고정: torch **2.12.0+cpu**, transformers 5.18.0, sentence-transformers 6.1.0, tokenizers 0.23.2, lightgbm 4.7.0, threadpoolctl 3.7.0 등 (2026-10-12 전달본 기준).
 
 ## 핵심 설계 규칙
 - 캐시 판정은 Verifier 인터페이스 뒤에 숨긴다. MODEL_SOURCE=none|mock|local|mlflow 로 구현을 고른다.
@@ -38,14 +39,12 @@ ML 모델이 아직 없고 배포 구성 전이라 아래는 임시 구현이다
 
 | 항목 | 지금 (임시) | 교체 후 | 위치 |
 |---|---|---|---|
-| 캐시 판정 | `local` 연결됨 (2026-10-12). 단 **개발용 묶음**: `ml-pipeline` 테스트 실행 결과(`run-2ac7f095…`, 캐시 599개, 기준값 0.8311920762062073), 샘플 10건 검증 없이 `MODEL_REQUIRE_READY=false`로 읽음. `mlflow`는 아직 없음 | ML 팀원이 확인한 정식 묶음(샘플 10건 검증 통과) + `MODEL_REQUIRE_READY=true`, `mlflow` 방식 추가. mock은 개발·테스트용으로 남긴다 | `backend/app/verifier.py` |
-| 예시 데이터 | 임시 CSV (`mock_examples.csv`) | ML 쪽 업종별 예시 문의 (교체 순서: `docs/PROGRESS.md` 5-4) | `backend/data/`, `/api/examples` |
+| 캐시 판정 | `local` = ML 전달본 `bge_top5_lgbm_20261012_cpu` (2026-10-12, 샘플 10건 검증 통과). 단 ML 쪽 **운영 승인 전**(`production_approved=false`: 사람 독립 평가·CPU 전체 품질·대상 서버 검증 남음). `mlflow`는 아직 없음 | 운영 승인된 묶음으로 교체, `mlflow` 방식 추가. mock은 개발·테스트용으로 남긴다 | `backend/app/verifier.py` |
 | 절감률·추정 절감액 | 계산하지 않음 (`/api/stats`에서 null) | 기능 완성 후 계산식 확정 | `/api/stats` |
-| 모델 로딩 상태 | `/readyz` 503, `/admin/reload`, `/api/model` 완성, `local` 실제 로딩 동작. reload 때 샘플 10건 검증은 아직 안 함 | 정식 묶음을 받으면 `MODEL_REQUIRE_READY=true` (패키지가 로딩 때 샘플 10건 검증) | `backend/app/model_manager.py`, `verifier.py` |
 | docker-compose | postgres만 (백엔드는 dev container에서 uvicorn 직접 실행) | backend + postgres (+ mlflow) | 루트 `docker-compose.yml` |
 
 - 임시 구현을 새로 추가하면 이 표에 한 줄 추가한다.
-- 시뮬레이션 곡선(`backend/data/validation_threshold_curve_all.csv`)은 2026-10-12에 `ml-pipeline/` 실행 결과로 교체했다. **ML 파이프라인이 아직 완성 전이라 재학습 후 다시 교체해야 할 수 있다** (순서: `docs/PROGRESS.md` 5-4 ①).
+- 시뮬레이션 곡선·예시 문의는 **지금 쓰는 모델의 전달 폴더**(`validation/threshold_curve.csv`, `category_examples.csv`)에서 읽는다 (2026-10-12). 모델을 바꾸면 기준값·곡선·예시가 함께 바뀐다. 모델이 없거나(none/mock) 파일이 없으면 `backend/data/mock_*.csv`(화면에 "임시 데이터").
 - 교체가 끝나면 이 표에서 해당 줄을 지운다.
 
 ## 작업 방식

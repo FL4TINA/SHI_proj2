@@ -1,4 +1,3 @@
-import csv
 import secrets
 from datetime import datetime
 from typing import Literal
@@ -13,7 +12,7 @@ from .model_manager import ModelManager, ReloadBusyError
 from .pipeline import decision_response, handle_message, regenerate
 from .settings import Settings, get_settings
 from .store import ConversationStore, FeedbackExistsError
-from .verifier import DATA_DIR, get_verifier, model_source
+from .verifier import DATA_DIR, get_verifier, model_source, read_csv
 
 # 업종 14개 (AI-Hub 「소상공인 고객 주문 질의-응답」의 category 값과 글자까지 같아야 한다)
 CATEGORIES = [
@@ -142,7 +141,9 @@ class SimulationRow(BaseModel):
 
 
 class SimulationOut(BaseModel):
-    source: str  # "mock"(임시 데이터) | ML 쪽 실제 곡선 이름
+    source: str  # "mock"(임시 데이터) | "model"(지금 쓰는 모델의 전달 폴더)
+    model_version: str | None  # 곡선을 가져온 모델 (임시 데이터면 None)
+    evaluated_on: str | None  # 곡선을 잰 자료 (예: historical_validation_GPU_FP16)
     default_threshold: float  # 지금 서버의 기본 기준값 (0.01 간격 격자에 없을 수 있다)
     rows: list[SimulationRow]
 
@@ -150,13 +151,11 @@ class SimulationOut(BaseModel):
 class ExampleOut(BaseModel):
     category: str
     text: str
-    expected: Literal["hit", "miss"]  # 가짜 판정기 기준 예상 결과
+    expected: Literal["hit", "miss"]  # 지금 판정기 기준 예상 결과 (실제 모델이면 그 모델, mock이면 가짜 판정기)
 
 
 def _read_csv(name: str) -> list[dict]:
-    # utf-8-sig: ML 쪽 CSV는 맨 앞에 BOM이 붙어 있어 그대로 읽으면 첫 열 이름이 깨진다
-    with (DATA_DIR / name).open(encoding="utf-8-sig", newline="") as f:
-        return list(csv.DictReader(f))
+    return read_csv(DATA_DIR / name)
 
 
 class ReloadIn(BaseModel):
@@ -362,22 +361,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/simulation", response_model=SimulationOut)
     def simulation() -> dict:
-        """기준값별 처리 비율·정밀도 곡선 (시뮬레이션 화면용)."""
-        # ML 쪽 validation 곡선 (출처: backend/data/validation_threshold_curve_all.meta.json).
-        # TODO(ML팀 연결): ML 파이프라인이 아직 완성 전이라 재학습하면 이 CSV를 다시 받아 바꿔야 할 수 있다
-        return {
-            "source": "ml-validation",
-            "default_threshold": default_threshold(),
-            "rows": _read_csv("validation_threshold_curve_all.csv"),
-        }
+        """기준값별 처리 비율·정밀도 곡선 (시뮬레이션 화면용). 실제 모델이면 그 모델의 곡선, 아니면 임시 곡선."""
+        verifier = app.state.models.verifier
+        curve = getattr(verifier, "curve", None)
+        if curve is None:
+            return {"source": "mock", "model_version": None, "evaluated_on": None,
+                    "default_threshold": default_threshold(verifier), "rows": _read_csv("mock_simulation.csv")}
+        return {"source": "model", "model_version": verifier.model_version, "evaluated_on": curve["evaluated_on"],
+                "default_threshold": default_threshold(verifier), "rows": curve["rows"]}
 
     @app.get("/api/examples", response_model=list[ExampleOut])
     def examples(category: str | None = None) -> list[dict]:
         """예시 문의 (채팅 화면 예시 버튼용). category를 주면 그 업종만."""
         if category is not None and category not in CATEGORIES:
             raise HTTPException(status_code=422, detail=f"없는 업종입니다: {category}")
-        # TODO(ML팀 연결): 임시 예시. ML 쪽 업종별 예시 문의를 받으면 교체
-        rows = _read_csv("mock_examples.csv")
+        # 실제 모델이면 그 모델의 예시(전달 폴더), 아니면 가짜 판정기 기준 임시 예시
+        rows = getattr(app.state.models.verifier, "examples", None)
+        if rows is None:
+            rows = _read_csv("mock_examples.csv")
         return [r for r in rows if category is None or r["category"] == category]
 
     @app.get("/api/categories")
@@ -397,7 +398,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "embedding_revision": verifier.embedding_revision if verifier else None,
             "core_version": verifier.core_version if verifier else None,
             "loaded_at": models.loaded_at.isoformat() if models.loaded_at else None,
-            # 설정 화면의 "기본값" (TODO(ML팀 연결): 실제 모델이면 thresholds.json 값)
+            # 설정 화면의 "기본값": 실제 모델이면 그 모델의 thresholds.json 값
             "default_threshold": default_threshold(),
             "llm_provider": app.state.llm.provider,
             "llm_model": app.state.llm.model,

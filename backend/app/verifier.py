@@ -1,7 +1,7 @@
 """캐시 판정. 구현은 MODEL_SOURCE 환경 변수로 고른다 (none | mock | local | mlflow)."""
 
 import csv
-import os
+import json
 import re
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
@@ -12,6 +12,12 @@ from .prompts import find_slots
 from .settings import Settings
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
+
+
+def read_csv(path: Path) -> list[dict]:
+    # utf-8-sig: ML 쪽 CSV는 맨 앞에 BOM이 붙어 있어 그대로 읽으면 첫 열 이름이 깨진다
+    with path.open(encoding="utf-8-sig", newline="") as f:
+        return list(csv.DictReader(f))
 
 
 @dataclass
@@ -27,7 +33,7 @@ class VerifyResult:
 class Verifier(Protocol):
     name: str  # 판정 방식 (none | mock | local | mlflow)
     model_version: str | None  # 실제 모델은 MLflow 등록 버전
-    # 전달 폴더 meta.json에서 읽는 값. 실제 모델이 아니면 None (TODO(ML팀 연결): B3에서 채운다)
+    # 전달 폴더 meta.json에서 읽는 값. 실제 모델이 아니면 None
     model_name: str | None
     bundle_version: str | None
     embedding_revision: str | None
@@ -111,13 +117,17 @@ class MockVerifier:
 
 MODEL_NAME = "shi-semantic-cache"  # MLflow 등록 모델 이름 (ML 답변 P-09)
 VERSION_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,119}")  # 폴더 이름으로 쓰므로 ../ 같은 경로를 막는다
-WARMUP = ("안녕하세요", "기타")  # 로딩 직후 한 번 돌려서 임베딩 모델까지 미리 읽는다
+WARMUP = ("안녕하세요", "기타")  # 검증 없이 읽을 때 한 번 돌려서 첫 요청이 느려지지 않게 한다
+
+# 임베딩 모델(BGE, 약 2.2GB)은 조건(fingerprint)이 같으면 교체 때도 다시 읽지 않고 같이 쓴다 (ML 답변 P-10)
+_shared_encoder = None
 
 
 class LocalVerifier:
-    """ML 쪽 판정 패키지 semcache_core로 전달 폴더(MODEL_DIR/<버전>)를 읽는 실제 판정기.
+    """ML 전달본의 판정 패키지 semcache_core(1.0.0)로 전달 폴더(MODEL_DIR/<버전>)를 읽는 실제 판정기.
 
-    판정 순서는 패키지 안에 있다 (bge-m3 임베딩 → 가장 가까운 캐시 → 특징 11개 → LightGBM 확률 ≥ 기준값).
+    판정 순서는 패키지 안에 있다: bge-m3 임베딩 → 가까운 캐시 5개 → LightGBM 재판정(특징 43개)
+    → 확률 ≥ 기준값(0.88) 그리고 다른 의도 후보와 점수 차이 ≥ 0.10 이면 적중.
     여기서는 결과를 서비스의 VerifyResult 형식으로 바꾸기만 한다.
     """
 
@@ -126,49 +136,74 @@ class LocalVerifier:
 
     def __init__(self, engine, version: str):
         self.engine = engine
-        meta = engine.metadata
+        meta = engine.meta
         self.model_version = version  # 폴더 이름 (나중에 MLflow를 쓰면 등록 버전)
         self.bundle_version = meta.get("model_version")  # 묶음을 만들 때 붙인 이름 (meta.json)
-        self.embedding_revision = meta.get("embedding_revision")
+        self.embedding_revision = (meta.get("encoder") or {}).get("revision")
         self.core_version = meta.get("core_version")
-        self.default_threshold = engine.threshold  # thresholds.json의 policies.all.verifier (반올림하지 않는다)
+        self.default_threshold = engine.rule["verifier"]  # thresholds.json의 policies.all.verifier (반올림하지 않는다)
+        # 시뮬레이션 곡선·예시 문의도 같은 전달 폴더에서 읽는다. 그래서 모델을 바꾸면 기준값·곡선·예시가 함께 바뀐다
+        validation = Path(engine.folder) / "validation"
+        self.curve = _read_curve(validation / "threshold_curve.csv")
+        self.examples = _read_examples(validation / "category_examples.csv")
 
     def recommend(self, text, category, threshold) -> VerifyResult:
+        if category not in self.engine.categories:
+            # 캐시에 없는 업종은 판정하지 않고 LLM으로 보낸다 (패키지는 모르는 업종을 오류로 처리한다)
+            return VerifyResult(hit=False, policy="all")
         r = self.engine.recommend(text, category, threshold=threshold)
-        # 미적중이어도 가장 가까운 캐시의 답장 틀을 돌려준다 (가짜 판정기와 같음, LLM 참고용). 같은 답장은 패키지가 이미 합쳤다
-        templates = [{"text": t, "slots": find_slots(t)} for t in r["templates"]]
-        cluster = r["cluster"]
+        cluster = r["cluster"]  # 최종 재판정 후보 (코사인 1위 nearest_cluster와 다를 수 있다)
+        # 미적중이어도 후보 캐시의 답장 틀을 돌려준다 (LLM 참고용). 빈 답장은 패키지가 이미 뺐다
+        templates = [{"text": t, "slots": find_slots(t)} for t in cluster["templates"]]
         return VerifyResult(
             hit=bool(r["hit"]),
             similarity=float(r["similarity"]),
-            hit_prob=float(r["hit_prob"]),
+            hit_prob=float(r["probability"]),
             cluster={"id": int(cluster["id"]), "intent": cluster["intent"], "rep_question": cluster["rep_question"]},
             templates=templates,
             policy=r["policy"],
         )
 
 
+def _read_curve(path: Path) -> dict | None:
+    """기준값별 처리 비율·정밀도 곡선. 없으면 None (화면은 임시 곡선을 쓴다)."""
+    if not path.is_file():
+        return None
+    rows = read_csv(path)
+    # evaluated_on: 곡선을 잰 자료 (지금은 과거 GPU validation. CPU 운영 성능이 아니라고 화면에 알린다)
+    return {"rows": rows, "evaluated_on": rows[0].get("evaluated_on") if rows else None}
+
+
+def _read_examples(path: Path) -> list[dict] | None:
+    """업종별 예시 문의. expected는 이 모델의 실제 판정 결과(JSON)에서 hit/miss만 꺼낸다."""
+    if not path.is_file():
+        return None
+    return [
+        {"category": r["category"], "text": r["text"], "expected": "hit" if json.loads(r["expected"])["hit"] else "miss"}
+        for r in read_csv(path)
+    ]
+
+
 def load_local_verifier(settings: Settings, version: str | None) -> LocalVerifier:
     """MODEL_DIR/<버전> 전달 폴더를 읽는다. 버전을 주지 않으면 MODEL_VERSION."""
+    global _shared_encoder
     version = version or settings.model_version
     if not version or not VERSION_PATTERN.fullmatch(version):
         raise ValueError(f"모델 버전(폴더 이름)이 없거나 잘못됐습니다: {version!r} (.env의 MODEL_VERSION 또는 reload의 version)")
     folder = Path(settings.model_dir) / version
     if not folder.is_dir():
         raise FileNotFoundError(f"전달 폴더가 없습니다: {folder}")
-    if settings.hf_home:
-        # 패키지가 임베딩 모델 위치를 환경 변수 HF_HOME에서 읽는다. 내려받지 않고 이 폴더에 있는 모델만 쓴다
-        os.environ["HF_HOME"] = settings.hf_home
     import semcache_core  # ML 라이브러리(torch 등)는 local을 쓸 때만 불러온다 (backend/requirements-ml.txt)
 
-    # TODO(ML팀 연결): 개발용 묶음은 공식 샘플 10건 검증이 없어 require_ready=False로 읽는다.
-    # 정식 묶음(meta.json readiness.deployable=true)을 받으면 settings.model_require_ready=True로 바꾼다
-    engine = semcache_core.load(str(folder), device="cpu", require_ready=settings.model_require_ready)
-    if engine.threshold is None:
-        raise ValueError("전달 폴더의 thresholds.json에 사용 가능한 기준값이 없습니다")
-    verifier = LocalVerifier(engine, version)
-    verifier.recommend(*WARMUP, threshold=verifier.default_threshold)
-    return verifier
+    meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
+    fingerprint = (meta.get("encoder") or {}).get("fingerprint")
+    shared = _shared_encoder if _shared_encoder is not None and _shared_encoder.fingerprint == fingerprint else None
+    # validate=True: 파일 해시 확인 후 validation/expected.json의 샘플 10건을 돌려서 기대 결과와 다르면 거절 (ML 답변 P-06)
+    engine = semcache_core.load(str(folder), encoder=shared, validate=settings.model_require_ready)
+    if not settings.model_require_ready:
+        engine.recommend(*WARMUP)
+    _shared_encoder = engine.encoder
+    return LocalVerifier(engine, version)
 
 
 SOURCES = ("none", "mock", "local", "mlflow")

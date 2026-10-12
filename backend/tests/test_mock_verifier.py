@@ -125,15 +125,13 @@ def test_unique_templates_keeps_order():
 
 
 def test_simulation_curve(client):
+    """실제 모델이 없으면(mock/none) 임시 곡선."""
     body = client.get("/api/simulation").json()
-    assert body["source"] == "ml-validation"
+    assert body["source"] == "mock" and body["model_version"] is None and body["evaluated_on"] is None
     assert body["default_threshold"] == THRESHOLD
     rows = body["rows"]
-    # 0.50~0.95 격자 46행 + 학습 때 고른 기준값 1행. 재학습으로 CSV를 바꾸면 행 수가 달라질 수 있다
-    assert len(rows) >= 46
+    assert len(rows) == 46
     assert rows[0]["threshold"] == 0.5 and rows[-1]["threshold"] == 0.95
-    thresholds = [row["threshold"] for row in rows]
-    assert thresholds == sorted(thresholds)
     for row in rows:
         assert row["llm_per_100"] == pytest.approx(100 - row["hit_rate"] * 100, abs=0.01)
     # 기준값이 오르면 처리 비율은 내려가고 정밀도는 올라간다

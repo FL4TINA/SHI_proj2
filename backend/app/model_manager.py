@@ -79,7 +79,7 @@ class ModelManager:
             previous = self.verifier.model_version if self.verifier else None
             started = time.perf_counter()
             try:
-                # TODO(ML팀 연결): 실제 모델은 바꿔 끼우기 전에 validation/ 샘플 10건 검증도 여기서 한다 (ML 답변 P-06)
+                # 실제 모델은 읽으면서 샘플 10건 검증까지 한다 (verifier.load_local_verifier, ML 답변 P-06)
                 verifier = self._loader(version)
             except Exception as e:
                 logger.exception("모델 교체 실패 (기존 모델 유지)")
