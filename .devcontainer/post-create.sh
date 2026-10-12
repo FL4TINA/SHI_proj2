@@ -9,7 +9,11 @@ if [ -f backend/requirements.txt ]; then
 fi
 
 # ML 전달본의 판정 패키지 wheel (드라이브로 받아 ml-pipeline/ML-model/<전달본>/wheels/에 둔다, Git 제외)
-wheel=$(ls ml-pipeline/ML-model/*/wheels/semcache_core-*.whl 2>/dev/null | sort | tail -n 1)
+# 2026-10-12 앙상블 전달본(…/semcache_contract_delivery/dist/)을 먼저 찾고, 없으면 예전 전달본(…/wheels/)
+wheel=$(ls ml-pipeline/ML-model/*/*/dist/semcache_core-*.whl 2>/dev/null | sort | tail -n 1)
+if [ -z "$wheel" ]; then
+  wheel=$(ls ml-pipeline/ML-model/*/wheels/semcache_core-*.whl 2>/dev/null | sort | tail -n 1)
+fi
 if [ -n "$wheel" ]; then
   echo "ML 전달본 발견: $wheel → 실제 모델 라이브러리 설치 (약 1GB)"
   pip install -r backend/requirements-ml.txt

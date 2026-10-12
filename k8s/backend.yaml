@@ -37,7 +37,7 @@ spec:
     type: RollingUpdate
     rollingUpdate:
       maxUnavailable: 0  # 다시 배포할 때 새 파드가 준비(모델 로딩)된 뒤에 옛 파드를 끈다 → 끊김 없음
-      maxSurge: 1        # 그동안은 잠깐 2개 (메모리도 잠깐 2배)
+      maxSurge: 1        # 그동안은 잠깐 2개 (메모리도 잠깐 2배, 약 6GB. Docker 메모리가 모자라면 새 파드가 Pending — k8s/README "메모리")
   selector:
     matchLabels:
       app: backend
@@ -66,7 +66,7 @@ spec:
             - name: models
               mountPath: /models
               readOnly: true
-          # 처음 켤 때 모델 로딩·샘플 검증(약 30초) 동안은 /readyz가 503 → 기다린다 (최대 5초 × 30 = 150초)
+          # 처음 켤 때 모델 로딩·샘플 검증(약 40~60초) 동안은 /readyz가 503 → 기다린다 (최대 5초 × 30 = 150초)
           startupProbe:
             httpGet: { path: /readyz, port: 8000 }
             periodSeconds: 5
@@ -81,8 +81,8 @@ spec:
             periodSeconds: 20
             failureThreshold: 3
           resources:
-            requests: { memory: 2560Mi, cpu: 500m }  # 실제 모델(BGE) 사용량 약 2~2.5GB
-            limits: { memory: 3584Mi }
+            requests: { memory: 3Gi, cpu: 500m }  # 실제 모델(BGE + E5 임베딩 2개) 사용량 약 3GB
+            limits: { memory: 5Gi }
       volumes:
         # 모델 전달 폴더 (Git 제외, 2.2GB). Docker Desktop은 Windows의 C: 드라이브를 /run/desktop/mnt/host/c 로 보여 준다.
         # 저장소 위치가 다르면 이 경로를 바꾼다 (README "모델 폴더 경로")

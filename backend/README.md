@@ -113,27 +113,29 @@ LLM 호출 실패(15초 타임아웃·1회 재시도 후) 502, 판정 모델을 
 
 ## 실제 모델 (`MODEL_SOURCE=local`)
 
-ML 전달본의 판정 패키지 `semcache_core`(1.0.0)가 전달 폴더(`MODEL_DIR/<MODEL_VERSION>`)를 읽는다. 판정 순서(bge-m3 임베딩 → 가까운 캐시 5개 → LightGBM 재판정 → 기준값 0.88·의도 점수 차이 0.10)는 패키지 안에 있고, 백엔드는 결과 형식만 바꾼다.
+ML 전달본의 판정 패키지 `semcache_core`(1.0.0+ensemble1)가 전달 폴더(`MODEL_DIR/<MODEL_VERSION>`)를 읽는다. 판정(BGE·E5 임베딩 → 가까운 캐시 → 앙상블 점수 ≥ 기준값 0.723)은 패키지 안에 있고, 백엔드는 결과 형식만 바꾼다.
 
 ### 처음 한 번 준비
-1. **ML 전달본**을 `ml-pipeline/ML-model/reply_helper_ml_20261012/`에 둔다 (드라이브로 전달, Git 제외, 2.2GB).
-2. **전달 폴더**: 전달본의 `bundle/`을 `ml-pipeline/data/10_delivery/<버전>/`으로 복사한다 (`meta.json`, `manifest.json`, `verifier_lgbm.txt`, `cache.parquet`, `cache_emb.npy`, `thresholds.json`, `encoder/`, `validation/`). 지금 버전 이름은 `bge_top5_lgbm_20261012_cpu`.
+1. **ML 전달본**을 `ml-pipeline/ML-model/precision95_delivery_20261012/`에 둔다 (드라이브로 전달, Git 제외). 서비스에 필요한 것은 그 안의 `semcache_contract_delivery/` 뿐이다.
+2. **전달 폴더**: `semcache_contract_delivery/model/`을 `ml-pipeline/data/10_delivery/precision95-20261012-point-selected-contract1/`으로 복사하고, 화면용 곡선 `semcache_contract_delivery/validation/threshold_curve.csv`(+ `.meta.json`)을 그 폴더의 `validation/`에 넣는다 (약 3.3GB, `encoders/`에 BGE·E5 포함).
 3. **라이브러리 설치** (dev container, 저장소 루트에서. torch CPU판 등 약 1GB)
    ```bash
    pip install -r backend/requirements-ml.txt
-   pip install --no-deps ml-pipeline/ML-model/reply_helper_ml_20261012/wheels/semcache_core-1.0.0-py3-none-any.whl
+   pip install --no-deps ml-pipeline/ML-model/precision95_delivery_20261012/semcache_contract_delivery/dist/semcache_core-1.0.0+ensemble1-py3-none-any.whl
    ```
-   - torch는 `2.12.0+cpu`와 글자까지 같아야 한다. 다르면 "Install the documented CPU torch version"으로 로딩이 실패한다.
-   - LightGBM은 시스템 라이브러리 `libgomp1`이 필요하다 (dev container Dockerfile에 들어 있음. 옛 컨테이너면 `apt-get install -y libgomp1`).
-   - dev container를 만들거나 다시 빌드할 때 `.devcontainer/post-create.sh`가 `ml-pipeline/ML-model/*/wheels/semcache_core-*.whl`을 찾으면 자동으로 설치한다 (없으면 건너뜀). 전달본을 컨테이너를 만든 뒤에 받았다면 위 명령을 직접 실행한다.
-4. `.env`에 `MODEL_SOURCE=local`, `MODEL_DIR`, `MODEL_VERSION`, `MODEL_REQUIRE_READY=true` (`.env.example` 참고). 임베딩 모델은 전달 폴더 `encoder/`만 쓰고 내려받지 않는다.
+   - 버전은 전달 폴더 `meta.json`과 같아야 한다. 다르면 "Model environment mismatch"로 로딩이 실패한다.
+   - LightGBM은 시스템 라이브러리 `libgomp1`이 필요하다 (dev container Dockerfile에 들어 있음).
+   - dev container를 만들거나 다시 빌드할 때 `.devcontainer/post-create.sh`가 전달본의 wheel을 찾으면 자동으로 설치한다 (없으면 건너뜀).
+4. `.env`에 `MODEL_SOURCE=local`, `MODEL_DIR`, `MODEL_VERSION=precision95-20261012-point-selected-contract1`, `MODEL_REQUIRE_READY=true` (`.env.example` 참고). 임베딩 모델은 전달 폴더 `encoders/`만 쓰고 내려받지 않는다.
 
 ### 동작
-- 서버 시작 후 약 18초 동안 모델을 따로 읽고 샘플 10건을 검증한다 (그동안 `/readyz`·메시지 API 503). 검증이 실패하면 `/readyz`가 이유와 함께 503.
-- 메시지 판정은 CPU에서 약 0.12초.
-- 캐시에 없는 업종이면 판정하지 않고 LLM으로 보낸다.
-- 시뮬레이션 곡선(`/api/simulation`)·예시 문의(`/api/examples`)도 같은 전달 폴더의 `validation/`에서 읽는다. 교체하면 함께 바뀐다.
-- 교체(`/admin/reload`) 때 임베딩 모델 조건(fingerprint)이 같으면 BGE를 다시 읽지 않고 같이 쓴다.
+- 서버 시작 후 약 40초 동안 모델을 따로 읽고 샘플 10건(`validation/expected.json`: 적중 여부·캐시 번호·점수 ±0.01)을 검증한다 (그동안 `/readyz`·메시지 API 503). 검증이 실패하면 `/readyz`가 이유와 함께 503. 첫 판정 몇 번은 수 초가 걸려서 이 검증이 미리 데우는 역할도 한다.
+- 메시지 판정은 CPU에서 약 0.1~0.4초. 메모리는 약 2~3GB.
+- 업종 14개가 아니면 판정하지 않고 LLM으로 보낸다.
+- 시뮬레이션 곡선은 전달 폴더 `validation/threshold_curve.csv`, 예시 문의는 업종별 예시 파일이 없어서 검증 샘플 10건(`expected.json`)을 쓴다. 교체하면 함께 바뀐다.
+- 판정 이유: 적중 accepted, 기준값 미달 below_threshold, 너무 짧음 too_short, 답장 틀 없음 no_template ("의도 애매"는 이 모델에 없음).
+- 패키지는 빈칸 9종만 알아서 `{숫자}`를 "모르는 빈칸"으로 남기지만, 백엔드가 10종으로 다시 찾는다.
+- 교체(`/admin/reload`) 때 임베딩 모델을 공유하지 않아 새 모델을 통째로 다시 읽는다 (약 40초, 그동안 메모리 약 2배).
 - 기본 기준값은 `.env`의 `DEFAULT_THRESHOLD`가 아니라 전달 폴더의 `thresholds.json` 값이다 (`GET /api/model`의 `default_threshold`).
 - `MODEL_REQUIRE_READY=false`: 샘플 검증을 건너뛴다 (검증 자료가 없는 묶음 시험용).
 - 실제 모델 테스트: `RUN_MODEL_TESTS=1 python -m pytest tests/test_local_verifier.py` (기본 테스트에서는 건너뜀).

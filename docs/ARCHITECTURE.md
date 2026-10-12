@@ -127,7 +127,7 @@ POST /api/conversations/{id}/messages  {text, category, threshold?}
     reason: accepted below_threshold ambiguous_intent too_short no_template context_filter weekday_conflict unknown_category no_cache regenerated
     (서비스 규칙이 모델 판정보다 우선: 모델이 적중이어도 요일이 어긋나면 weekday_conflict)
 ```
-`threshold`를 안 보내면 기본값: 실제 모델이면 그 모델의 `thresholds.json` 값(**0.88**), 모델이 없으면(none/mock) `.env`의 `DEFAULT_THRESHOLD`(0.8175606002894978).
+`threshold`를 안 보내면 기본값: 실제 모델이면 그 모델의 `thresholds.json` 값(**0.723**), 모델이 없으면(none/mock) `.env`의 `DEFAULT_THRESHOLD`(0.8175606002894978).
 
 ### 4-3. 추천 카드 버튼
 | 버튼 | API | 기록되는 것 | 대화에 |
@@ -149,10 +149,10 @@ POST /api/conversations/{id}/messages  {text, category, threshold?}
 |---|---|---|
 | `none` (코드 기본값) | 항상 미적중 → 모든 메시지가 LLM | ✅ |
 | `mock` | **가짜 판정기**: 가장 가까운 캐시(글자 비교) → 확률(시점 단어·숫자가 다르면 ×0.6) → 확률 ≥ 기준값이면 적중 | ✅ 개발·시연용 |
-| `local` | ML 판정 패키지 `semcache_core` 1.0.0 + 전달 폴더 `MODEL_DIR/<MODEL_VERSION>` | ✅ 10-12 (ML 전달본 `bge_top5_lgbm_20261012_cpu`, 운영 승인 전) |
+| `local` | ML 판정 패키지 `semcache_core` 1.0.0+ensemble1 + 전달 폴더 `MODEL_DIR/<MODEL_VERSION>` | ✅ 10-12 (ML 앙상블 전달본 `precision95-20261012-point-selected-contract1`, 정식 운영 승인 전) |
 | `mlflow` | 위와 같고, 모델을 MLflow에서 내려받음 | ⏳ MLflow 주소·인증 결정 후 |
 
-**실제 모델의 판정 (ML 전달본 10-12 기준)**: bge-m3(CPU FP32)로 문장 벡터 → 캐시 595개 중 가까운 5개 → LightGBM(특징 43개)이 각각 "같은 의도일 확률" 계산 → 가장 높은 후보의 확률 ≥ 0.88 **그리고** 다른 의도 후보와 점수 차이 ≥ 0.10 이면 적중. 유사도 필터는 없다. 판정 약 0.12초, 서버 시작 때 로딩·샘플 10건 검증 약 20초 (그동안 `/readyz` 503).
+**실제 모델의 판정 (ML 앙상블 전달본 10-12 기준)**: BGE·E5 임베딩 2개(CPU)로 캐시 647개 중 가까운 캐시를 찾고 → 앙상블(LightGBM 25% + 문자 TF-IDF/SGD 75%) 점수 ≥ 0.723 이면 적중. 유사도 필터는 없다. 선택 검증 정밀도 95.02%·처리 비율 33.23% (의도 일치 기준). 판정 약 0.1~0.4초, 서버 시작 때 로딩·샘플 10건 검증 약 40초 (그동안 `/readyz` 503).
 
 **모델 교체**: 파이프라인 담당이 새 전달 폴더를 `MODEL_DIR`에 넣고 스크립트·curl로 `POST /admin/reload {"version": "<폴더 이름>"}`를 부른다 (관리자 토큰 필요). 백엔드는 새 모델을 따로 읽고 샘플 10건으로 검증한 뒤에만 바꾸고, 실패하면 기존 모델을 유지한다(422). 같은 임베딩 조건이면 BGE를 다시 읽지 않는다. 시뮬레이션 곡선·예시 문의도 같은 전달 폴더에서 읽어 함께 바뀐다 (Airflow는 쓰지 않는다).
 
@@ -227,7 +227,7 @@ events (처리 이력 로그, 대화·판정 id를 참고로만 가짐)
 | `LLM_MODEL`, `LLM_PRICE_*`, `USD_KRW` | LLM 모델·단가·환율 | gpt-4o, 2.50, 10.00, 1400 |
 | `MODEL_SOURCE` | 판정기 (`none`·`mock`·`local`·`mlflow`) | local |
 | `DEFAULT_THRESHOLD` | 모델이 없을 때(none/mock)의 기준값. 실제 모델은 `thresholds.json` | 0.8175606002894978 |
-| `MODEL_DIR`, `MODEL_VERSION` | 실제 모델 전달 폴더 위치와 이름 | /workspace/ml-pipeline/data/10_delivery, bge_top5_lgbm_20261012_cpu |
+| `MODEL_DIR`, `MODEL_VERSION` | 실제 모델 전달 폴더 위치와 이름 | /workspace/ml-pipeline/data/10_delivery, precision95-20261012-point-selected-contract1 |
 | `MODEL_REQUIRE_READY` | 로딩·교체 때 샘플 10건 검증 | true |
 | `MODEL_ADMIN_TOKEN` | `/admin/reload` 관리자 토큰 (비우면 교체 불가) | — |
 | `POSTGRES_*` | DB 접속 (docker-compose와 같은 값) | semcache / change-me / semcache, host.docker.internal:5432 |

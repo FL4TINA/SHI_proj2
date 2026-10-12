@@ -16,7 +16,7 @@ COPY backend/requirements.txt backend/requirements-ml.txt ./
 RUN pip install --no-cache-dir -r requirements.txt -r requirements-ml.txt
 
 # ML 전달본의 판정 패키지 (다른 전달본을 쓰면 빌드할 때 --build-arg SEMCACHE_WHEEL=경로)
-ARG SEMCACHE_WHEEL=ml-pipeline/ML-model/reply_helper_ml_20261012/wheels/semcache_core-1.0.0-py3-none-any.whl
+ARG SEMCACHE_WHEEL=ml-pipeline/ML-model/precision95_delivery_20261012/semcache_contract_delivery/dist/semcache_core-1.0.0+ensemble1-py3-none-any.whl
 COPY ${SEMCACHE_WHEEL} /tmp/wheels/
 RUN pip install --no-cache-dir --no-deps /tmp/wheels/*.whl && rm -rf /tmp/wheels
 

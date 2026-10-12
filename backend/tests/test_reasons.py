@@ -67,10 +67,10 @@ def test_mock_verifier_reasons(settings):
 
 def test_unknown_category_on_real_model(settings):
     class Engine:  # 업종 확인에서 멈추므로 recommend는 부르지 않는다
-        rule = {"verifier": 0.88}
-        meta = {}
+        threshold = 0.723
+        model_version = "v1"
+        metadata = {}
         categories = ("식품",)
-        folder = "/nonexistent"
 
     client = _client(settings, LocalVerifier(Engine(), "v1"))
     assert _send(client, "언제 와요?", category="꽃집")["reason"] == "unknown_category"

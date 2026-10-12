@@ -1,6 +1,6 @@
 # 진행 현황 · 인수인계 문서
 
-> 마지막 갱신: 2026-10-12 (**실제 ML 모델 연결**: ML 전달본 `bge_top5_lgbm_20261012_cpu`, 모델 로딩·교체 구조, 곡선·예시를 모델에서 읽기, 실제 OpenAI 사용 시작) · 이전: 2026-10-08 (B2 가짜 판정기, F6 설정·시뮬레이션) · 작업 브랜치: **`intergrated`** (백엔드·프론트엔드·`ml-pipeline/` 통합)
+> 마지막 갱신: 2026-10-12 (**실제 ML 모델 연결**: ML 앙상블 전달본 `precision95-20261012-point-selected-contract1`(오후 교체, 오전에는 `bge_top5_lgbm_20261012_cpu`), 모델 로딩·교체 구조, 곡선·예시를 모델에서 읽기, 실제 OpenAI 사용 시작) · 이전: 2026-10-08 (B2 가짜 판정기, F6 설정·시뮬레이션) · 작업 브랜치: **`intergrated`** (백엔드·프론트엔드·`ml-pipeline/` 통합)
 >
 > 다른 PC에서 이어서 작업할 때 이 문서부터 읽는다. 프로젝트 규칙은 루트 [`CLAUDE.md`](../CLAUDE.md), 단계별 작업 안내는 [`docs/prompts/`](prompts/README.md).
 > ML 쪽 자료는 [`docs/meeting/`](meeting/) (회의 정리, 연결 합의서, 질문 목록)과 [`docs/답장도우미_모델_성능_비교_보고서.docx`](답장도우미_모델_성능_비교_보고서.docx). 10-12 ML 전달본과 그 답변(`docs/ML_답변_2026-10-12.md`, `docs/API_연결.md`)은 `ml-pipeline/ML-model/reply_helper_ml_20261012/` 안에 있다 (Git 제외, 드라이브로 전달). 진행 상황은 아래 5장.
@@ -15,7 +15,7 @@ API 주소와 응답 형식은 확정본이므로 프론트엔드는 그대로 �
 
 | # | 항목 | 지금 (임시) | 반드시 바꿀 것 | 위치 | 코드 표시 |
 |---|---|---|---|---|---|
-| 2 | **캐시 판정** | **`local` = ML 전달본 `bge_top5_lgbm_20261012_cpu`** (10-12, 5-4 ③). 샘플 10건 검증 통과, 단 ML 쪽 운영 승인 전 (`production_approved=false`). `mlflow` 없음. `none`/`mock`도 그대로 | 운영 승인된 묶음으로 교체, `mlflow` 방식. mock은 개발·테스트용으로 남김 | `backend/app/verifier.py` | `# TODO(ML팀 연결)` |
+| 2 | **캐시 판정** | **`local` = ML 앙상블 전달본 `precision95-20261012-point-selected-contract1`** (10-12 오후, 5-4 ③). 샘플 10건 검증 통과, 단 ML 쪽 통합 확인용(정식 운영 승인 전). `mlflow` 없음. `none`/`mock`도 그대로 | 운영 승인된 묶음으로 교체, `mlflow` 방식. mock은 개발·테스트용으로 남김 | `backend/app/verifier.py` | `# TODO(ML팀 연결)` |
 | 9 | **요일 불일치 막기** | 문의에 요일이 있는데 답장 틀의 시점 단어(금일·오늘·내일 등)와 겹치지 않으면 그 답장 틀을 빼고, 모두 빠지면 LLM (10-12, 8장 B안) | 모델이 시점 차이를 구분하면 규칙 삭제 | `backend/app/time_guard.py`, `pipeline.py` | 모듈 설명 |
 
 - 이 표는 `CLAUDE.md`의 "임시 구현" 표와 같은 내용이다. **교체를 끝내면 두 곳 모두에서 해당 줄을 지운다.**
@@ -25,8 +25,8 @@ API 주소와 응답 형식은 확정본이므로 프론트엔드는 그대로 �
 **⚠️ 지금 작업 PC 상태 (2026-10-12 확인)**
 - 루트 `.env` 있음: **실제 OpenAI 키** (`llm_provider: "openai"`, gpt-4o) + **`MODEL_SOURCE=local`** (실제 ML 모델). 캐시 미적중 메시지·다시 생성마다 **실제 요금**이 나간다
 - DB에는 MockLLM 시절(~10-08)의 **가짜 비용 기록과 실제 비용이 섞여 있다**. 대시보드 총비용을 그대로 믿지 말 것. 지울지는 8장에서 정한다 (방법: `backend/README.md` "DB 초기화")
-- 실제 모델 파일은 Git에 없다: `ml-pipeline/data/10_delivery/bge_top5_lgbm_20261012_cpu/` (전달본 `bundle/` 복사본, 2.2GB). ML 라이브러리(torch 2.12.0+cpu 등)는 dev container를 만들거나 다시 빌드할 때 `.devcontainer/post-create.sh`가 `ml-pipeline/ML-model/*/wheels/semcache_core-*.whl`을 찾으면 자동으로 설치한다 (없으면 건너뜀) (1장 6번)
-- 확인: http://localhost:8000/api/model 의 `verifier`(`local`/`mock`/`none`), `default_threshold`(실제 모델 0.88), `llm_provider`(`openai`/`mock`)
+- 실제 모델 파일은 Git에 없다: `ml-pipeline/data/10_delivery/precision95-20261012-point-selected-contract1/` (전달본 `semcache_contract_delivery/model/` 복사본, 3.3GB). ML 라이브러리(torch 2.12.0+cpu 등)는 dev container를 만들거나 다시 빌드할 때 `.devcontainer/post-create.sh`가 `ml-pipeline/ML-model/*/wheels/semcache_core-*.whl`을 찾으면 자동으로 설치한다 (없으면 건너뜀) (1장 6번)
+- 확인: http://localhost:8000/api/model 의 `verifier`(`local`/`mock`/`none`), `default_threshold`(실제 모델 0.723), `llm_provider`(`openai`/`mock`)
 
 ---
 
@@ -36,7 +36,7 @@ API 주소와 응답 형식은 확정본이므로 프론트엔드는 그대로 �
 - Docker Desktop (실행 중이어야 함)
 - VS Code + **Dev Containers** 확장 (`ms-vscode-remote.remote-containers`)
 - OpenAI API 키 (없어도 됨 → 목업 답장으로 동작)
-- 실제 모델을 쓰려면: ML 전달본 `reply_helper_ml_20261012/` (드라이브, 2.2GB). 없으면 `MODEL_SOURCE=mock`(가짜 판정기)으로 동작한다
+- 실제 모델을 쓰려면: ML 앙상블 전달본 `precision95_delivery_20261012/` (드라이브, 그중 `semcache_contract_delivery/`만 필요). 없으면 `MODEL_SOURCE=mock`(가짜 판정기)으로 동작한다
 
 ### 순서
 ```bash
@@ -81,7 +81,7 @@ git checkout intergrated
    cd /workspace/frontend && npm run lint   # 프론트 코드 검사 (oxlint)
    ```
 6. **실제 모델 준비** (선택, 자세한 순서는 `backend/README.md` "실제 모델")
-   - 전달본을 `ml-pipeline/ML-model/reply_helper_ml_20261012/`에 두고, `bundle/`을 `ml-pipeline/data/10_delivery/bge_top5_lgbm_20261012_cpu/`로 복사
+   - 전달본을 `ml-pipeline/ML-model/precision95_delivery_20261012/`에 두고, `semcache_contract_delivery/model/`을 `ml-pipeline/data/10_delivery/precision95-20261012-point-selected-contract1/`로 복사 + 곡선 파일 (`backend/README.md` "실제 모델")
    - 라이브러리: 전달본을 둔 뒤 컨테이너를 만들면(Reopen in Container / Rebuild) 자동 설치. 이미 만든 컨테이너면 `pip install -r backend/requirements-ml.txt` 후 `pip install --no-deps ml-pipeline/ML-model/reply_helper_ml_20261012/wheels/semcache_core-1.0.0-py3-none-any.whl`
    - `.env`의 `MODEL_SOURCE=local`, `MODEL_DIR`, `MODEL_VERSION`. 백엔드를 켜면 약 20초 뒤 `/readyz`가 `ready`
 7. **ML 파이프라인** (학습·MLflow를 볼 때만): Windows에서 `ml-pipeline/Start-Workbench.cmd` (코드를 안 바꿨으면 `-SkipBuild`). 작업실 http://localhost:8081/editor/workbench, MLflow http://localhost:5000. 백엔드 테스트에는 필요 없다
@@ -129,7 +129,7 @@ git checkout intergrated
 - ✅ 업종 선택이 답장 말투에 반영됨 (메시지마다 업종을 함께 보냄)
 - ✅ 추천 카드 버튼 4개, 빈칸 10종 색칠·편집, 대시보드, 처리 이력 로그
 - ✅ 왼쪽 고객 목록: 고객별 대화 전환, 새로고침해도 대화·처리 안 한 추천이 남음 (고객 메시지는 시연용으로 사장님 화면 입력창에 직접 입력). 업종·문의 구분(배송/환불/구매/문의) 태그와 필터 버튼
-- ✅ 설정(기준값, 기본값은 모델의 0.88), 시뮬레이션(모델의 과거 GPU validation 곡선), 업종별 예시 버튼(모델의 예시 70건)
+- ✅ 설정(기준값, 기본값은 모델의 0.723), 시뮬레이션(모델의 선택 검증 곡선), 예시 버튼(모델의 검증 샘플 10건) — 이전 모델의 예시 70건)
 - ✅ 좁은 화면(휴대폰)에서도 탭·표가 깨지지 않음 (탭 줄은 가로 스크롤)
 - ✅ 대시보드 절감률·추정 절감액 (LLM 호출 평균 비용 기준 추정, 5-1 4번)
 - ✅ 판정 이유: 추천 카드에 "판정: …"(왜 캐시 / 왜 AI 답장인지), 대시보드 최근 판정 표에 짧게
@@ -154,7 +154,7 @@ SHI_proj2/
 │  │  ├─ db.py           PostgreSQL 테이블 정의·연결
 │  │  └─ store.py        저장/조회 (db.py 테이블 사용)
 │  ├─ data/              가짜 판정기·화면용 임시 CSV (mock/none일 때)
-│  ├─ requirements-ml.txt 실제 모델용 라이브러리 (torch 2.12.0+cpu 등)
+│  ├─ requirements-ml.txt 실제 모델용 라이브러리 (torch 2.14.1+cpu 등)
 │  └─ tests/             pytest 96개 (실제 API 호출 없음, 기본 SQLite. RUN_MODEL_TESTS=1이면 실제 모델 1개 더)
 ├─ frontend/             React + Vite
 │  ├─ vite.config.js     /api → localhost:8000 프록시, 파일 감시 polling
@@ -249,7 +249,24 @@ ML 쪽은 **학습 담당**(임베딩·캐시·분류기)과 **파이프라인 �
 | [`meeting/ML_답변_2026-10-07.md`](meeting/ML_답변_2026-10-07.md) | **31개 질문 전부 답변**: 확정 5 / 제안 수용 13 / 수정 제안 8 / 미정 10. ML 쪽 AI(Codex)가 ML 저장소(`SemanticCache` 브랜치) 코드·산출물을 확인해 정리한 **답변안** — 팀원의 사람 확인 전. 첨부 3개(곡선 CSV·근거 JSON·pip freeze)는 이 저장소에 없음 | 받음 (10-08), 10-12 답변으로 대체 |
 | `ml-pipeline/ML-model/reply_helper_ml_20261012/docs/ML_답변_2026-10-12.md` (Git 제외) | **ML 전달본과 함께 온 새 답변** (31개): 확정 19 / 수정 제안 8 / 미정 4. 판정 규칙이 바뀜 (아래 표). `API_연결.md`, `openapi.json`, 근거 `evidence/` 동봉 | 받음 (10-12), 반영함 (IT-D) |
 
-**10-12 전달본으로 다시 바뀐 것** — `CLAUDE.md` "결정 사항"에 반영함. 아래 10-07 표보다 이것이 우선
+**10-12 오후 앙상블 전달본으로 다시 바뀐 것** (`precision95_delivery_20261012`) — `CLAUDE.md` "결정 사항"에 반영. 아래 오전 표보다 이것이 우선
+
+| 항목 | 오전 (`bge_top5_lgbm`) | 오후 (`precision95` 앙상블) |
+|---|---|---|
+| 판정 | BGE + LightGBM(특징 43개), 상위 5개 재판정 + 의도 차이 0.10 | **BGE·E5 임베딩 2개 + 앙상블**(LightGBM 25% + TF-IDF/SGD 75%) |
+| 기준값 | 0.88 | **0.723** |
+| 처리 비율 / 정밀도 | 25.6% / 95.5% (과거 GPU) | **33.23% / 95.02%** (선택 검증), 테스트 33.12% / 95.22%, 보조 검증 32.74% / 94.85% |
+| 캐시 | 595개 | **647개** (`{숫자}` 있는 캐시 168개, 답장 1개 18개) |
+| 패키지 | `semcache_core` 1.0.0 | **1.0.0+ensemble1** (이름이 같아 한 환경에 하나만. 옛 모델로 되돌리려면 패키지 재설치) |
+| 버전 | torch 2.12.0+cpu, transformers 5.18.0 | **torch 2.14.1+cpu, transformers 5.19.0**, scikit-learn 1.7.2, joblib 1.6.0 |
+| 로딩 · 메모리 | 약 18초 · 약 2GB | 약 30~40초 · 약 2~3GB (k8s 파드 실측 약 1.7GB) |
+| 예시·곡선 | 업종별 예시 70건, 과거 GPU 곡선 | 업종별 예시 **없음** → 검증 샘플 10건을 예시로, 곡선은 선택 검증 |
+| 상태 | — | 통합 확인용 (정식 운영 승인·사람 품질 평가 전) |
+
+- 확인: Linux(dev container)에서 샘플 10건 일치(±0.01), 실제 모델 통합 테스트 통과, 쿠버네티스 배포(무중단 교체 중 파드 2개도 7.6GB 안에서 동작)
+- 실측: "이 옷 세탁기 돌려도 되나요?"(의류) 0.741로 적중(오전 모델은 미적중), "금요일 발송 가능한가요?"는 모델이 "오늘 정상 출고" 답장을 적중 → **요일 규칙이 계속 필요**
+
+**10-12 오전 전달본으로 바뀐 것** — 아래 10-07 표보다 우선 (지금은 위 앙상블로 교체됨)
 
 | 항목 | 10-07 답변 | 10-12 전달본 |
 |---|---|---|

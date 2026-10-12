@@ -16,15 +16,15 @@
 ## 결정 사항
 2026-10-06 회의(docs/meeting/2026-10-06_스택_아키텍처.md)에서 정하고, 2026-10-07 ML 답변(docs/meeting/ML_답변_2026-10-07.md)으로 고쳤다.
 ML 답변은 ML 쪽 AI가 정리한 답변안이라, "제안 수용"·"수정 제안" 항목은 ML 팀원의 사람 확인이 남아 있다 (docs/PROGRESS.md 5-2).
-2026-10-12 ML 전달본(`ml-pipeline/ML-model/reply_helper_ml_20261012/`, Git 제외)과 그 안의 `docs/ML_답변_2026-10-12.md`로 판정 규칙이 다시 바뀌었다 (아래 반영).
+2026-10-12 ML 전달본으로 판정 규칙이 다시 바뀌었다. 오전 `reply_helper_ml_20261012`(BGE + LightGBM)에 이어 **오후 `precision95_delivery_20261012`(앙상블)로 교체** (`ml-pipeline/ML-model/`, Git 제외, 아래 반영).
 - 서비스 본체는 이 저장소의 React + FastAPI다. ML 팀원의 판정 로직은 Verifier로 연결하는 판정 엔진이다. ML 쪽이 판정 패키지 `semcache_core`(`load()` / `Engine.recommend()`)를 버전 고정 wheel로 제공하고, 백엔드는 특징 계산을 따로 만들지 않는다.
-- 판정은 정책 1개(`all`): 가까운 캐시 5개(캐시 **595개**)를 찾고 → LightGBM(특징 43개)이 다시 판정 → 확률 ≥ 기준값 **그리고** 다른 의도 후보와 점수 차이 ≥ 0.10 이면 캐시 적중. 유사도 필터(옛 0.8)는 쓰지 않는다. CatBoost·재랭커는 쓰지 않는다. 판정 패키지는 `semcache_core` **1.0.0**.
-- 기준값은 전달 폴더의 `thresholds.json`이 유일한 원천이다: 지금 **0.88**, 다른 의도 점수 차이(`different_intent_margin`) **0.10** (ML 답변 2026-10-12 L-03). 요청마다 보낸 `threshold`는 그 요청에만 적용하고 margin은 바꾸지 않는다. `.env`의 `DEFAULT_THRESHOLD`(0.8175606002894978)는 모델이 없을 때(none/mock)만 쓴다. `SIMILARITY_THRESHOLD`는 없앴다.
+- 판정은 정책 1개(`all`): BGE·E5 임베딩 2개로 가까운 캐시(캐시 **647개**)를 찾고 → **앙상블**(LightGBM 25% + 문자 TF-IDF/SGD 75%) 점수 ≥ 기준값이면 캐시 적중. 유사도 필터(옛 0.8)는 쓰지 않는다. 판정 패키지는 `semcache_core` **1.0.0+ensemble1** (`load(model_dir, device)` / `recommend(text, category, threshold)`). 예전 1.0.0과 이름이 같아 한 환경에 하나만 설치된다.
+- 기준값은 전달 폴더의 `thresholds.json`이 유일한 원천이다: 지금 **0.723** (선택 검증 정밀도 95.02%, 처리 비율 33.23%). 요청마다 보낸 `threshold`는 그 요청에만 적용한다. `.env`의 `DEFAULT_THRESHOLD`(0.8175606002894978)는 모델이 없을 때(none/mock)만 쓴다. `SIMILARITY_THRESHOLD`는 없앴다.
 - 업종 14개: 가구인테리어, 건강, 기타, 디지털가전, 병원, 뷰티, 생활잡화, 슈퍼, 식품, 음식점, 의류, 출산육아, 카페, 패션 (데이터 category 값과 글자까지 같게).
 - 답장 빈칸은 개체명 9종 {가격} {수량} {크기} {장소} {조직} {사람} {시간} {날짜} {상품명}에 **{숫자}를 더한 10종**이다 (실제 캐시에 {숫자}가 391번 나와서 추가, 2026-10-08 반영). 백엔드 정의는 `backend/app/prompts.py`의 `SLOT_NAMES` 한 곳, 프론트엔드는 `frontend/src/slots.js`.
 - 캐시 답장 틀은 보통 2개지만 1개뿐이거나 두 개가 같은 캐시가 있다. 서비스 서버가 같은 답장을 하나로 합치고, 화면은 1개여도 정상 동작해야 한다.
 - 업종별 답장 가이드·가게 정보는 `backend/data/category_profiles.json` 한 곳 (2026-10-12). LLM 지시문에 해당 업종 항목만 넣고, 가게 정보에 없는 사실은 지금처럼 빈칸으로 남긴다. 가게 정보는 **시연용 가상 값**(가게 이름 "시연용 ○○")이고, 설정 화면 편집은 아직 없다 (파일을 직접 고친다). 캐시 답장의 `{조직}` 빈칸은 답장 틀이 배송 이야기일 때만 택배사로 채운다 (`{조직}`이 브랜드로도 쓰이기 때문).
-- ML 학습·서비스 환경은 Python 3.13이다. 판정 모델은 LightGBM 자체 형식(`.txt`)으로 받는다. 라이브러리 버전은 전달본의 검증 환경과 같아야 한다 (torch는 글자까지 같아야 로딩됨). `backend/requirements-ml.txt`에 고정: torch **2.12.0+cpu**, transformers 5.18.0, sentence-transformers 6.1.0, tokenizers 0.23.2, lightgbm 4.7.0, threadpoolctl 3.7.0 등 (2026-10-12 전달본 기준).
+- ML 학습·서비스 환경은 Python 3.13이다. 판정 모델은 전달 폴더(`ensemble.joblib` + 지문)로 받는다. 라이브러리 버전은 전달본 `meta.json`과 같아야 한다 (다르면 로딩 거절). `backend/requirements-ml.txt`에 고정: torch **2.14.1+cpu**, transformers 5.19.0, sentence-transformers 6.1.0, scikit-learn 1.7.2, joblib 1.6.0, lightgbm 4.7.0 등 (2026-10-12 앙상블 전달본 기준).
 
 ## 핵심 설계 규칙
 - 캐시 판정은 Verifier 인터페이스 뒤에 숨긴다. MODEL_SOURCE=none|mock|local|mlflow 로 구현을 고른다.
@@ -40,7 +40,7 @@ ML 모델이 아직 없고 배포 구성 전이라 아래는 임시 구현이다
 
 | 항목 | 지금 (임시) | 교체 후 | 위치 |
 |---|---|---|---|
-| 캐시 판정 | `local` = ML 전달본 `bge_top5_lgbm_20261012_cpu` (2026-10-12, 샘플 10건 검증 통과). 단 ML 쪽 **운영 승인 전**(`production_approved=false`: 사람 독립 평가·CPU 전체 품질·대상 서버 검증 남음). `mlflow`는 아직 없음 | 운영 승인된 묶음으로 교체, `mlflow` 방식 추가. mock은 개발·테스트용으로 남긴다 | `backend/app/verifier.py` |
+| 캐시 판정 | `local` = ML 앙상블 전달본 `precision95-20261012-point-selected-contract1` (2026-10-12, 샘플 10건 검증 통과, Linux 포함). 단 ML 쪽 **통합 확인용**(정식 운영 승인·사람 품질 평가 전, 보조 검증 정밀도 94.85%). 업종별 예시가 없어 예시 버튼은 검증 샘플 10건. `mlflow`는 아직 없음 | 운영 승인된 묶음으로 교체, `mlflow` 방식 추가. mock은 개발·테스트용으로 남긴다 | `backend/app/verifier.py` |
 | 요일 불일치 막기 | 문의에 요일(월~일요일)이 있는데 답장 틀의 시점 단어(금일·오늘·내일 등)와 겹치지 않으면 그 답장 틀을 빼고, 모두 빠지면 LLM (2026-10-12, "금요일" 문의에 "금일 출고" 답장이 적중하던 문제) | 모델이 시점 차이를 구분하면 규칙 삭제 (ML 쪽에 전달함) | `backend/app/time_guard.py`, `pipeline.py` |
 
 - 임시 구현을 새로 추가하면 이 표에 한 줄 추가한다.
