@@ -23,6 +23,21 @@ def test_prompt_keeps_slot_braces_and_user_text():
     assert "고객: 안녕하세요" in messages[1]["content"]
 
 
+def test_prompt_history_keeps_last_two_turns_and_shortens_long_messages():
+    history = [{"role": "customer" if i % 2 == 0 else "owner", "text": f"메시지{i}"} for i in range(6)]
+    history[-1]["text"] = "가" * 150
+    long_message = "나" * 300
+    user = build_messages("식품", history, long_message, [])[1]["content"]
+    # 3턴(6개) 중 최근 2턴(4개)만
+    assert "메시지0" not in user and "메시지1" not in user
+    assert "메시지2" in user and "메시지4" in user
+    # 대화 속 긴 메시지는 앞 100자 + "…"
+    assert "사장님: " + "가" * 100 + "…" in user
+    assert "가" * 101 not in user
+    # 지금 고객 메시지는 자르지 않는다
+    assert long_message in user
+
+
 @pytest.mark.parametrize("text, expected", [
     ("네", True), ("넵!", True), ("그거요", True), ("그걸로 할게요", True),
     ("배송은 언제 되나요?", False), ("이번 주 토요일 예약 가능한가요?", False),

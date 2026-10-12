@@ -55,6 +55,15 @@ $message""")
 
 ROLE_NAMES = {"customer": "고객", "owner": "사장님"}
 
+# LLM 입력 토큰을 줄이려고 [최근 대화]는 최근 2턴(메시지 4개)만, 메시지마다 앞 100자까지만 넣는다 (2026-10-13).
+# DB의 history(판정 당시 대화 3턴)는 그대로 두고, LLM에 보낼 때만 줄인다. 지금 고객 메시지는 자르지 않는다
+HISTORY_TURNS = 2
+HISTORY_MAX_CHARS = 100
+
+
+def _shorten(text: str) -> str:
+    return text if len(text) <= HISTORY_MAX_CHARS else text[:HISTORY_MAX_CHARS] + "…"
+
 
 def _profile_section(category: str) -> str:
     """해당 업종의 가이드·가게 정보 (backend/data/category_profiles.json). 없는 업종이면 빈 글."""
@@ -63,7 +72,8 @@ def _profile_section(category: str) -> str:
 
 
 def build_messages(category: str, history: list[dict], message: str, reference_templates: list[str]) -> list[dict]:
-    history_text = "\n".join(f"{ROLE_NAMES.get(m['role'], m['role'])}: {m['text']}" for m in history) or "(없음)"
+    recent = history[-HISTORY_TURNS * 2:]
+    history_text = "\n".join(f"{ROLE_NAMES.get(m['role'], m['role'])}: {_shorten(m['text'])}" for m in recent) or "(없음)"
     references = "\n".join(f"- {t}" for t in reference_templates) or "(없음)"
     return [
         {"role": "system", "content": SYSTEM_PROMPT.substitute(category=category, profile=_profile_section(category))},
