@@ -215,7 +215,7 @@ function App() {
   return (
     <div className="app">
       <header className="app-header">
-        <h1 className="app-title">사장님 답장 도우미</h1>
+        <h1 className="app-title">TOCR management</h1>
         <TabBar tabs={TABS} value={tab} onChange={setTab} />
         {tab === 'chat' && <CategorySelect categories={CATEGORIES} value={category} onChange={setCategory} />}
       </header>
