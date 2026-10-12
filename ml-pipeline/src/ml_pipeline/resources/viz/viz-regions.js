@@ -1,4 +1,4 @@
-// Kedro Viz의 실제 SVG 노드 위치를 따라 다섯 단계의 큰 색상 상자를 표시한다.
+// Kedro Viz의 영역 상자·선 색상·선택한 작업의 연결 강조를 표시한다.
 /* Project-owned overlay: follow the actual Kedro SVG layout, including zoom/pan. */
 (() => {
   "use strict";
@@ -22,8 +22,76 @@
   ];
   const membership = new Map();
   let enabled = !overview, pending = false, previous = "";
-  let graphData=null;
+  let graphData=null,previousEdgeSelection="";
   const svgNS = "http://www.w3.org/2000/svg";
+  const edgeNodes=new Map(),edgeParents=new Map(),edgeStages=new Map();
+  // 자료가 여러 영역에서 쓰여도, 그 자료를 만든 작업의 색을 찾아 기억한다.
+  function setEdgeGraph(data){
+    edgeNodes.clear();edgeParents.clear();edgeStages.clear();
+    for(const node of data.nodes||[])edgeNodes.set(node.id,node);
+    for(const edge of data.edges||[]){
+      if(!edgeParents.has(edge.target))edgeParents.set(edge.target,[]);
+      edgeParents.get(edge.target).push(edge.source);
+    }
+  }
+  function edgeStage(id,fallback={},seen=new Set()){
+    const direct=stages.find(stage=>stage.id===id);if(direct)return direct.id;
+    if(edgeStages.has(id))return edgeStages.get(id);
+    if(seen.has(id))return null;seen.add(id);
+    const node=edgeNodes.get(id)||fallback,type=node.type;
+    if(type==="parameters")return null;
+    const full=node.full_name||node.fullName||"";
+    const named=stages.find(stage=>full.startsWith(stage.id+"."));
+    if(named)return named.id;
+    if(type==="data"){
+      const producers=new Set((edgeParents.get(id)||[]).map(parent=>edgeStage(parent,{},new Set(seen))).filter(Boolean));
+      if(producers.size){const result=producers.size===1?[...producers][0]:null;edgeStages.set(id,result);return result;}
+    }
+    const owners=(node.modular_pipelines||node.modularPipelines||[]).filter(id=>stages.some(stage=>stage.id===id));
+    const result=owners.length===1?owners[0]:null;edgeStages.set(id,result);return result;
+  }
+  function edgeAppearance(info){
+    const source=typeof info.source==="object"?info.source.id:info.source;
+    const node=edgeNodes.get(source)||info.sourceNode||{};
+    if(node.type==="parameters")return {key:"parameters",color:"#95a4b8",parameter:true};
+    const id=edgeStage(source,node),stage=stages.find(stage=>stage.id===id);
+    return {key:stage?String(stages.indexOf(stage)):"neutral",color:stage?.color||"#788ba3",parameter:false};
+  }
+  function toggleClass(node,name,on){if(node.classList.contains(name)!==on)node.classList.toggle(name,on);}
+  function edgeMarkers(svg){
+    let defs=svg.querySelector("defs.shi-viz-edge-markers");
+    if(!defs){defs=element("defs",{class:"shi-viz-edge-markers"});svg.insertBefore(defs,svg.firstChild);}
+    const original=svg.querySelector("marker#pipeline-arrowhead");if(!original)return false;
+    for(const [key,color] of [...stages.map((stage,index)=>[String(index),stage.color]),["parameters","#95a4b8"],["neutral","#788ba3"]]){
+      const id="shi-viz-arrow-"+key;if(defs.querySelector("#"+id))continue;
+      const marker=original.cloneNode(true);marker.setAttribute("id",id);marker.removeAttribute("class");
+      for(const path of marker.querySelectorAll("path,polygon"))path.style.setProperty("fill",color,"important");
+      defs.append(marker);
+    }
+    return true;
+  }
+  // 선과 화살촉은 같은 색. 클릭한 노드에 직접 연결된 선만 굵게 보여 준다.
+  function styleEdges(svg){
+    const selected=new Set([...svg.querySelectorAll(".pipeline-node--selected")].map(node=>node.getAttribute("data-id")));
+    const signature=[...selected].sort().join("|");
+    // 노드 설명 패널을 읽을 공간을 확보한다. 같은 선택에서 수동으로 펼친 도구는 다시 접지 않는다.
+    if(signature&&signature!==previousEdgeSelection){
+      const panel=document.querySelector(".shi-viz-legend"),fold=panel?.querySelector(".shi-viz-header button");
+      if(panel&&fold){toggleClass(panel,"shi-viz-legend--collapsed",true);fold.textContent="펼치기";fold.setAttribute("aria-expanded","false");fold.setAttribute("aria-label","흐름도 보기 도구 펼치기");}
+    }
+    previousEdgeSelection=signature;
+    const markersReady=edgeMarkers(svg);
+    for(const edge of svg.querySelectorAll(".pipeline-edge")){
+      const info=edge.__data__;if(!info?.source||!info?.target)continue;
+      const look=edgeAppearance(info),source=typeof info.source==="object"?info.source.id:info.source,target=typeof info.target==="object"?info.target.id:info.target;
+      const focus=selected.has(source)||selected.has(target),faded=selected.size>0&&!focus;
+      toggleClass(edge,"shi-viz-edge",true);toggleClass(edge,"shi-viz-edge--parameter",look.parameter);
+      toggleClass(edge,"shi-viz-edge--focus",focus);toggleClass(edge,"shi-viz-edge--faded",faded);
+      edge.style.setProperty("--shi-edge-color",look.color);
+      const marker="url(#shi-viz-arrow-"+look.key+")";
+      if(markersReady)for(const path of edge.querySelectorAll(":scope > path"))if(path.getAttribute("marker-end")!==marker)path.setAttribute("marker-end",marker);
+    }
+  }
   // 영역 표시용 SVG 도형 또는 글자 요소를 만든다.
   function element(name, attrs, text) {
     const node = document.createElementNS(svgNS, name);
@@ -55,7 +123,7 @@
     const header=document.createElement("div");header.className="shi-viz-header";
     const heading=document.createElement("strong");heading.textContent="흐름도 읽기";
     const fold=document.createElement("button");fold.textContent="접기";fold.setAttribute("aria-expanded","true");fold.setAttribute("aria-label","흐름도 보기 도구 접기");
-    fold.onclick=()=>{const collapsed=panel.classList.toggle("shi-viz-legend--collapsed");fold.textContent=collapsed?"펼치기":"접기";fold.setAttribute("aria-expanded",String(!collapsed));};header.append(heading,fold);panel.append(header);
+    fold.onclick=()=>{const collapsed=panel.classList.toggle("shi-viz-legend--collapsed");fold.textContent=collapsed?"펼치기":"접기";fold.setAttribute("aria-expanded",String(!collapsed));fold.setAttribute("aria-label",collapsed?"흐름도 보기 도구 펼치기":"흐름도 보기 도구 접기");};header.append(heading,fold);panel.append(header);
     const views=document.createElement("nav");views.className="shi-viz-views";views.setAttribute("aria-label","표시 수준");
     views.append(viewLink("① 큰 단계",false,"nodes"),viewLink("② 작업 노드",true,"nodes"),viewLink("③ 자료·설정",true,"nodes,datasets,parameters"));panel.append(views);
     const hint=document.createElement("p");hint.className="shi-viz-help";hint.textContent=overview?"큰 단계로 순서를 보고, 아래에서 필요한 영역만 펼치세요.":"작업을 클릭하면 Preview에서 역할·입력·출력을 볼 수 있습니다.";panel.append(hint);
@@ -66,6 +134,8 @@
       link.replaceChildren(swatch,document.createTextNode(stage.label));list.append(link);
     }
     panel.append(list);
+    const edgeHelp=document.createElement("p");edgeHelp.className="shi-viz-help shi-viz-edge-help";
+    edgeHelp.textContent="선 색 = 출발 영역 · 회색 점선 = 설정\n노드 클릭: 연결은 굵게, 나머지는 흐리게";panel.append(edgeHelp);
     const all=viewLink("전체 순서로 돌아가기",false,"nodes","__default__");all.className="shi-viz-all";panel.append(all);
     const button=document.createElement("button");button.textContent=enabled?"색상 상자 숨기기":"색상 상자 보이기";button.setAttribute("aria-pressed",String(enabled));
     button.onclick=()=>{enabled=!enabled;button.textContent=enabled?"색상 상자 숨기기":"색상 상자 보이기";button.setAttribute("aria-pressed",String(enabled));previous="";schedule();};panel.append(button);document.body.append(panel);
@@ -84,6 +154,7 @@
     if (panel) panel.hidden = !nodes || !workflowPage;
     if (!parent || !workflowPage) return;
     legend();
+    styleEdges(nodes.closest("svg"));
     const groups = new Map(stages.map(stage => [stage.id, []]));
     // 노드별 좌표를 상자를 그릴 부모 좌표로 바꾼다. 화면 이동·확대 배율도 함께 고려한다.
     const inverse = parent.getCTM()?.inverse();
@@ -142,17 +213,23 @@
   }
   // Viz가 노드를 펼치거나 위치를 바꾸면 상자를 다시 그린다. 상자 자신의 변경은 무시한다.
   const observer = new MutationObserver(changes => {
-    if (changes.some(change => !change.target.closest?.(".shi-viz-regions, .shi-viz-legend"))) schedule();
+    if(changes.some(change=>{
+      if(change.target.closest?.(".shi-viz-regions, .shi-viz-legend, .shi-viz-edge-markers"))return false;
+      // 우리가 넣은 선 클래스/화살촉 변경은 무시한다. Kedro가 다시 그린 화살촉은 재색칠한다.
+      if(change.type==="attributes"&&change.attributeName==="class"&&change.target.classList?.contains("shi-viz-edge"))return false;
+      if(change.attributeName==="marker-end")return !change.target.getAttribute("marker-end")?.startsWith("url(#shi-viz-arrow-");
+      return true;
+    }))schedule();
   });
   observer.observe(document.body, { subtree: true, childList: true, attributes: true,
-    attributeFilter: ["transform", "class", "data-id", "data-node-fullname"] });
+    attributeFilter: ["transform", "class", "data-id", "data-node-fullname", "marker-end"] });
   window.addEventListener("resize", schedule);
   // Kedro 그래프 정보를 읽어 각 노드가 어느 단계에 속하는지 알아 둔다.
   fetch("/api/main").then(response => {
     if (!response.ok) throw new Error("Cannot read Kedro Viz graph");
     return response.json();
   }).then(data => {
-    graphData=data;legend();
+    graphData=data;setEdgeGraph(data);legend();
     for (const node of data.nodes) {
       const owners = (node.modular_pipelines || []).filter(id => stages.some(stage => stage.id === id));
       if (owners.length === 1) membership.set(node.id, owners[0]);

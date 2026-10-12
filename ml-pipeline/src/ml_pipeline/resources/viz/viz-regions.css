@@ -19,3 +19,10 @@
 .shi-viz-stage rect{stroke:var(--shi-stage-color);fill:color-mix(in srgb,var(--shi-stage-color) 12%,#181c24);stroke-width:1.5px;vector-effect:non-scaling-stroke}.shi-viz-stage text{fill:var(--shi-stage-color)}
 .shi-viz-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}.shi-viz-header strong{font-size:15px}.shi-viz-header button{font-size:11px;padding:3px 8px}.shi-viz-legend--collapsed{width:185px}.shi-viz-legend--collapsed>.shi-viz-header{margin:0}.shi-viz-legend--collapsed>:not(.shi-viz-header){display:none}
 .kui-theme--light .shi-viz-stage rect{fill:color-mix(in srgb,var(--shi-stage-color) 12%,white)}
+
+/* 선과 화살촉은 출발 영역 색. 설정은 점선으로 색 없이도 구별한다. */
+.pipeline-edge.shi-viz-edge>path{stroke:var(--shi-edge-color)!important;stroke-width:1.8px;vector-effect:non-scaling-stroke}
+.pipeline-edge.shi-viz-edge--parameter>path{stroke-dasharray:5 4;stroke-width:1.3px}
+.pipeline-edge.shi-viz-edge--focus{opacity:1!important}.pipeline-edge.shi-viz-edge--focus>path{stroke-width:3.5px!important}
+.pipeline-edge.shi-viz-edge--faded{opacity:.13!important}
+.shi-viz-edge-help{white-space:pre-line;border-top:1px solid #526077;padding-top:10px;margin-bottom:8px}
