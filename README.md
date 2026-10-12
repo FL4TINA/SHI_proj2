@@ -73,9 +73,103 @@ docker compose exec postgres psql -U semcache -d semcache
 
 서비스(쿠버네티스 또는 compose)를 켠 뒤 아무 폴더의 터미널에서 `cloudflared tunnel --url http://localhost:80` → 나오는 `https://….trycloudflare.com` 주소를 공유한다. 공유 전에 `.env`의 `SITE_USER`·`SITE_PASSWORD`(접속 비밀번호)를 채우고 반영한다. 하루 AI 비용 한도는 `LLM_DAILY_BUDGET_KRW`(기본 2,000원). 자세한 내용은 `docs/PROGRESS.md` 7장.
 
+## Git에 없는 파일 (다른 PC에서 실행할 때 따로 준비)
+
+모델과 비밀 값은 Git에 올리지 않는다. 아래 파일을 **같은 경로**에 두어야 실제 모델로 실행된다 (팀 드라이브로 전달, 공개 저장소에 올리지 않는다).
+
+| 무엇 | 경로 (저장소 기준) | 크기 | 없으면 |
+|---|---|---|---|
+| **모델 폴더** | `ml-pipeline/data/10_delivery/precision95-20261012-point-selected-contract1/` | 3.3GB | 실제 모델을 못 읽는다 (`/readyz` 503). `.env`의 `MODEL_SOURCE=mock`이면 가짜 판정기로 실행 |
+| **판정 패키지 wheel** | `ml-pipeline/ML-model/precision95_delivery_20261012/semcache_contract_delivery/dist/semcache_core-1.0.0+ensemble1-py3-none-any.whl` | 16KB | 백엔드 Docker 이미지 빌드 실패, dev container에 ML 라이브러리가 설치되지 않음 |
+| **`.env`** | 저장소 루트 | 작음 | `.env.example`을 복사해서 값을 채운다 (아래 표) |
+
+- 모델 폴더는 ML 전달본의 `semcache_contract_delivery/model/`에 화면용 곡선(`semcache_contract_delivery/validation/threshold_curve.csv`, `.meta.json`)을 `validation/` 안에 더한 것이다. 이미 준비된 PC의 폴더를 **통째로** 복사하면 된다.
+- wheel은 `semcache_contract_delivery/` 폴더째 옮겨도 된다 (문서·검증 자료 포함, 수십 KB).
+- dev container를 만들기 **전에** wheel을 넣어 두면 ML 라이브러리(torch 등 약 1GB)가 자동으로 설치된다 (`.devcontainer/post-create.sh`).
+
+`.env`에 채울 값 (`.env.example`에 예시와 설명이 있다):
+
+| 이름 | 뜻 | 비밀 |
+|---|---|---|
+| `OPENAI_API_KEY` | OpenAI 키. 비우면 목업 답장(MockLLM) | ✅ |
+| `POSTGRES_PASSWORD` | DB 비밀번호 (`POSTGRES_USER`·`POSTGRES_DB`·`POSTGRES_HOST`·`POSTGRES_PORT`도 함께) | ✅ |
+| `MODEL_ADMIN_TOKEN` | 모델 교체(`/admin/reload`) 관리자 토큰. 비우면 교체 불가 | ✅ |
+| `SITE_USER`, `SITE_PASSWORD` | 화면 접속 비밀번호 (배포 형태·쿠버네티스의 nginx). 비우면 비밀번호 없이 열림. 웹으로 공유할 때는 꼭 채운다 | ✅ |
+| `MODEL_SOURCE` | `local`(실제 모델) / `mock`(가짜 판정기) / `none` | |
+| `MODEL_DIR`, `MODEL_VERSION` | 모델 폴더 위치와 이름 (dev container 기준 `/workspace/ml-pipeline/data/10_delivery`, `precision95-20261012-point-selected-contract1`) | |
+| `MODEL_REQUIRE_READY` | 로딩 때 샘플 10건 검증 (`true` 권장) | |
+| `LLM_MODEL`, `LLM_PRICE_*`, `USD_KRW` | LLM 모델·단가·환율 | |
+| `LLM_DAILY_BUDGET_KRW` | 하루 AI 비용 한도(원). 넘으면 기본 안내 답장. 0이면 한도 없음 | |
+| `DEFAULT_THRESHOLD` | 모델이 없을 때(none/mock)만 쓰는 기준값 | |
+
+- `.env`는 Git에 올리지 않고, 메신저·드라이브로 보내지 않는다. PC마다 직접 만든다.
+- 쿠버네티스는 `.env`에서 **비밀 값 5개**(`OPENAI_API_KEY`, `POSTGRES_PASSWORD`, `MODEL_ADMIN_TOKEN`, `SITE_USER`, `SITE_PASSWORD`)만 Secret으로 읽고, 나머지 설정은 `k8s/configmap.yaml`을 쓴다.
+
 ## 쿠버네티스로 실행 (B4)
 
-Docker Desktop 쿠버네티스에 같은 이미지를 올린다. 준비·적용·확인·모델 교체는 [`k8s/README.md`](k8s/README.md). 화면은 http://localhost, 관리용은 http://localhost:30801. compose의 frontend와 포트 80이 겹치므로 둘 중 하나만 켠다.
+Docker Desktop 쿠버네티스에 같은 이미지를 올린다. 화면은 **http://localhost**, 관리용은 http://localhost:30801. 모든 명령은 **Windows PowerShell, 저장소 루트**에서 실행한다. 자세한 설명·문제 해결은 [`k8s/README.md`](k8s/README.md).
+
+준비: Docker Desktop → Settings → Kubernetes → Enable Kubernetes (클러스터 종류 **Kubeadm**), 위 "Git에 없는 파일" 세 가지. 저장소가 `C:\Users\samsung\SHI_proj2\SHI_proj2`가 아니면 `k8s/backend.yaml`의 모델 폴더 경로(`hostPath`)를 고친다.
+
+**처음 배포할 때 (또는 모두 지운 뒤)**
+
+```bash
+docker compose build backend frontend
+```
+```bash
+kubectl apply -f k8s/namespace.yaml -f k8s/configmap.yaml
+```
+```bash
+powershell -ExecutionPolicy Bypass -File k8s\make-secret.ps1
+```
+```bash
+kubectl apply -f k8s/postgres.yaml -f k8s/backend.yaml -f k8s/frontend.yaml
+```
+
+**켜기 (배포해 둔 상태에서 껐던 경우)**
+
+```bash
+kubectl -n semcache scale deployment/backend deployment/frontend statefulset/postgres --replicas=1
+```
+
+**상태 확인** (세 파드가 `1/1 Running`이면 준비 완료. 백엔드는 모델 로딩으로 약 40초)
+
+```bash
+kubectl -n semcache get pods
+```
+
+**끄기** (DB 기록은 남는다)
+
+```bash
+kubectl -n semcache scale deployment/backend deployment/frontend statefulset/postgres --replicas=0
+```
+
+**코드를 바꾼 뒤 반영**
+
+```bash
+docker compose build backend frontend
+```
+```bash
+kubectl -n semcache rollout restart deployment/backend deployment/frontend
+```
+
+**`.env`의 비밀 값을 바꾼 뒤 반영**
+
+```bash
+powershell -ExecutionPolicy Bypass -File k8s\make-secret.ps1
+```
+```bash
+kubectl -n semcache rollout restart deployment/backend deployment/frontend
+```
+
+**외부 공유 (Cloudflare 임시 터널, 아무 폴더에서)**
+
+```bash
+cloudflared tunnel --url http://localhost:80
+```
+
+- compose의 frontend와 포트 80이 겹친다. 쿠버네티스를 쓸 때는 `docker compose stop backend frontend`로 꺼 둔다.
+- 쿠버네티스 안의 DB는 compose DB와 **따로**다 (기록이 공유되지 않는다).
 
 ## 배포 형태로 실행 (F7, Windows 터미널, 저장소 루트)
 
@@ -87,8 +181,8 @@ docker compose up -d --build
 
 - 화면: **http://localhost** (nginx가 빌드한 화면 파일을 주고, `/api`만 백엔드로 넘긴다)
 - 백엔드 관리용: http://localhost:8001/readyz, `/docs`, `/admin/reload` (이 PC에서만 열린다. 화면 주소로는 `/admin`을 부를 수 없다)
-- 처음 빌드는 torch 등 약 1GB를 받아서 몇 분 걸린다. 백엔드는 켜진 뒤 약 30초 동안 모델을 읽는다 (`docker compose ps`에서 `healthy`가 되면 준비 완료)
-- 필요한 것: 루트 `.env`, ML 전달본(`ml-pipeline/ML-model/…/wheels/`의 판정 패키지, 없으면 백엔드 이미지 빌드 실패), 모델 전달 폴더(`ml-pipeline/data/10_delivery/`, 컨테이너에 읽기 전용으로 연결)
+- 처음 빌드는 torch 등 약 1GB를 받아서 몇 분 걸린다. 백엔드는 켜진 뒤 약 40초 동안 모델을 읽는다 (`docker compose ps`에서 `healthy`가 되면 준비 완료)
+- 필요한 것: 위 "Git에 없는 파일" 세 가지 (`.env`, 판정 패키지 wheel, 모델 폴더 — 모델 폴더는 컨테이너에 읽기 전용으로 연결)
 - 개발할 때와 **같은 DB**를 쓴다. 개발 방식으로 돌아가려면 `docker compose stop backend frontend`
 - 메모리: 백엔드 컨테이너가 모델로 2~3GB를 쓴다. dev container의 백엔드까지 같이 켜면 모델이 두 번 올라간다
 
@@ -132,6 +226,7 @@ npm run dev
 | 절감률 | 대시보드 절감률·추정 절감액 (LLM 평균 비용 기준) | 완료 |
 | 서비스 규칙·표시 | 요일 불일치 막기, 업종별 답장 가이드·가게 정보, 판정 이유 표시 | 완료 |
 | F7·B4 | 빌드·nginx·백엔드 컨테이너(docker compose), 쿠버네티스(k8s/) | 완료 |
-| 다음 | 웹 공유 시 OpenAI 월 한도·접속 제한, (선택) mlflow 방식 | 진행 예정 |
+| 공유·모바일 | Cloudflare 임시 터널, 접속 비밀번호, 하루 AI 비용 한도, 모바일 화면 전환 | 완료 |
+| 다음 | LLM 토큰 비용 줄이기, 고정 주소(이름 있는 터널), (선택) mlflow 방식 | 진행 예정 |
 
 단계별 안내는 `docs/prompts/README.md`를 본다.
