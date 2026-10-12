@@ -1,9 +1,9 @@
 # 진행 현황 · 인수인계 문서
 
-> 마지막 갱신: 2026-10-12 (모델 로딩 구조, **ML 전달본 `bge_top5_lgbm_20261012_cpu` 연결 (샘플 10건 검증 통과, 운영 승인 전)**) · 이전: 2026-10-07 (DB 연결, 고객 목록 화면, ML 연결 합의 진행) · 작업 브랜치: **`BackEnd`** (백엔드·프론트엔드 모두 이 브랜치에서 작업)
+> 마지막 갱신: 2026-10-12 (**실제 ML 모델 연결**: ML 전달본 `bge_top5_lgbm_20261012_cpu`, 모델 로딩·교체 구조, 곡선·예시를 모델에서 읽기, 실제 OpenAI 사용 시작) · 이전: 2026-10-08 (B2 가짜 판정기, F6 설정·시뮬레이션) · 작업 브랜치: **`intergrated`** (백엔드·프론트엔드·`ml-pipeline/` 통합)
 >
 > 다른 PC에서 이어서 작업할 때 이 문서부터 읽는다. 프로젝트 규칙은 루트 [`CLAUDE.md`](../CLAUDE.md), 단계별 작업 안내는 [`docs/prompts/`](prompts/README.md).
-> ML 쪽 자료는 [`docs/meeting/`](meeting/) (회의 정리, 연결 합의서, 질문 목록)과 [`docs/답장도우미_모델_성능_비교_보고서.docx`](답장도우미_모델_성능_비교_보고서.docx). 진행 상황은 아래 5장.
+> ML 쪽 자료는 [`docs/meeting/`](meeting/) (회의 정리, 연결 합의서, 질문 목록)과 [`docs/답장도우미_모델_성능_비교_보고서.docx`](답장도우미_모델_성능_비교_보고서.docx). 10-12 ML 전달본과 그 답변(`docs/ML_답변_2026-10-12.md`, `docs/API_연결.md`)은 `ml-pipeline/ML-model/reply_helper_ml_20261012/` 안에 있다 (Git 제외, 드라이브로 전달). 진행 상황은 아래 5장.
 
 ---
 
@@ -23,13 +23,11 @@ API 주소와 응답 형식은 확정본이므로 프론트엔드는 그대로 �
 - 남은 임시 코드 찾기: `grep -rn "TODO(" backend/app frontend/src`
 - **시뮬레이션 곡선·예시 문의**는 지금 쓰는 모델의 전달 폴더에서 읽는다 (10-12, 5-4 ①②). 모델이 없으면(none/mock) `backend/data/mock_*.csv`. 지금 곡선은 ML 쪽 **과거 GPU validation** 곡선이라 화면에 "실제 운영 성능과 다를 수 있음" 안내가 나온다.
 
-**교체 전까지 생기는 현상 (버그 아님)**
-- 캐시 적중 화면은 **`MODEL_SOURCE=mock`(가짜 판정기)**으로만 볼 수 있다. 가짜 판정기는 글자 비교라 대표 문의와 거의 같은 문장만 적중한다 (`backend/README.md` "가짜 판정기").
-
-**⚠️ 지금 작업 PC 상태 (2026-10-07 확인)**
-- 루트에 **`.env`가 없다** → `OPENAI_API_KEY`가 비어 있어 **목업 LLM(MockLLM)**으로 동작 중 (`GET /api/model`의 `llm_provider: "mock"`). 실제 OpenAI는 한 번도 호출되지 않았다.
-- 그래서 화면·대시보드·DB에 기록된 **LLM 비용은 모두 가짜 토큰 수로 계산한 값**이다 (실제 청구 0원).
-- 실제 키로 바꾸기 전에 가짜 비용 기록을 지울지 정한다 (8장). 지우는 방법은 `backend/README.md`의 "DB 초기화".
+**⚠️ 지금 작업 PC 상태 (2026-10-12 확인)**
+- 루트 `.env` 있음: **실제 OpenAI 키** (`llm_provider: "openai"`, gpt-4o) + **`MODEL_SOURCE=local`** (실제 ML 모델). 캐시 미적중 메시지·다시 생성마다 **실제 요금**이 나간다
+- DB에는 MockLLM 시절(~10-08)의 **가짜 비용 기록과 실제 비용이 섞여 있다**. 대시보드 총비용을 그대로 믿지 말 것. 지울지는 8장에서 정한다 (방법: `backend/README.md` "DB 초기화")
+- 실제 모델 파일은 Git에 없다: `ml-pipeline/data/10_delivery/bge_top5_lgbm_20261012_cpu/` (전달본 `bundle/` 복사본, 2.2GB). dev container에 ML 라이브러리(torch 2.12.0+cpu 등)를 직접 설치해 둔 상태라 **컨테이너를 새로 빌드하면 다시 설치**해야 한다 (1장 6번)
+- 확인: http://localhost:8000/api/model 의 `verifier`(`local`/`mock`/`none`), `default_threshold`(실제 모델 0.88), `llm_provider`(`openai`/`mock`)
 
 ---
 
@@ -39,12 +37,13 @@ API 주소와 응답 형식은 확정본이므로 프론트엔드는 그대로 �
 - Docker Desktop (실행 중이어야 함)
 - VS Code + **Dev Containers** 확장 (`ms-vscode-remote.remote-containers`)
 - OpenAI API 키 (없어도 됨 → 목업 답장으로 동작)
+- 실제 모델을 쓰려면: ML 전달본 `reply_helper_ml_20261012/` (드라이브, 2.2GB). 없으면 `MODEL_SOURCE=mock`(가짜 판정기)으로 동작한다
 
 ### 순서
 ```bash
 git clone https://github.com/FL4TINA/SHI_proj2.git
 cd SHI_proj2
-git checkout BackEnd
+git checkout intergrated
 ```
 
 1. VS Code로 폴더를 열고 `Ctrl+Shift+P` → **Dev Containers: Reopen in Container**
@@ -55,6 +54,7 @@ git checkout BackEnd
    cp .env.example .env
    ```
    `OPENAI_API_KEY=` 뒤에 키를 붙여 넣는다 (따옴표·공백 없이). 비워 두면 목업 답장.
+   실제 모델이 없으면 `MODEL_SOURCE=mock`으로 바꾼다 (`.env.example` 기본값은 `local` 설정 예시).
 3. PostgreSQL 켜기: **Windows 터미널(PowerShell)**에서 저장소 루트로 가서 실행 (dev container 안에서는 docker 명령이 없다)
    ```bash
    docker compose up -d postgres
@@ -77,9 +77,15 @@ git checkout BackEnd
    ```
 5. 테스트
    ```bash
-   cd /workspace/backend && pytest          # 백엔드 (실제 API 호출 없음, SQLite 메모리 DB 사용)
+   cd /workspace/backend && pytest          # 백엔드 (실제 API·실제 모델 호출 없음, SQLite 메모리 DB 사용)
+   cd /workspace/backend && RUN_MODEL_TESTS=1 pytest   # 실제 모델 통합 테스트까지 (약 20초, 6번 준비 필요)
    cd /workspace/frontend && npm run lint   # 프론트 코드 검사 (oxlint)
    ```
+6. **실제 모델 준비** (선택, 자세한 순서는 `backend/README.md` "실제 모델")
+   - 전달본을 `ml-pipeline/ML-model/reply_helper_ml_20261012/`에 두고, `bundle/`을 `ml-pipeline/data/10_delivery/bge_top5_lgbm_20261012_cpu/`로 복사
+   - dev container에서 `pip install -r backend/requirements-ml.txt` 후 `pip install --no-deps ml-pipeline/ML-model/reply_helper_ml_20261012/wheels/semcache_core-1.0.0-py3-none-any.whl`
+   - `.env`의 `MODEL_SOURCE=local`, `MODEL_DIR`, `MODEL_VERSION`. 백엔드를 켜면 약 20초 뒤 `/readyz`가 `ready`
+7. **ML 파이프라인** (학습·MLflow를 볼 때만): Windows에서 `ml-pipeline/Start-Workbench.cmd` (코드를 안 바꿨으면 `-SkipBuild`). 작업실 http://localhost:8081/editor/workbench, MLflow http://localhost:5000. 백엔드 테스트에는 필요 없다
 
 ---
 
@@ -106,16 +112,22 @@ git checkout BackEnd
 | **F6-a** (10-08) | 설정 화면: 캐시 적중 기준값 슬라이더(0.50~0.95), "기본값으로", 기본값이 아니면 경고. 기준값은 Context(`threshold.js`·`ThresholdProvider.jsx`) 전역 상태로 모든 화면이 공유하고 메시지마다 함께 보냄. 기본값은 `/api/model`의 `default_threshold`, 고른 값은 브라우저(localStorage)에 저장 | ✅ |
 | **F6-b** (10-08) | 시뮬레이션 화면: Recharts 선 그래프(처리 비율·정밀도, 기본값·지금 기준값 세로선), 기준값 슬라이더(설정과 같은 Context), 100건당 맞는/틀린 캐시·LLM 호출. 임시 데이터면 "임시 데이터" 표시. `recharts` 3.10.1·`react-is` 19.3.0 추가 | ✅ (임시 곡선) |
 | **F6-c** (10-08) | 채팅 화면 예시 버튼: 고정 2개(금일/금요일) → `/api/examples`의 업종별 예시 (업종을 바꾸면 버튼도 바뀜, 불러오기 실패 시 버튼만 숨김) | ✅ |
+| **ML 통합** (10-08) | `ml-pipeline/`(Kedro·MLflow·웹 작업실, ML 담당 코드)을 이 저장소에 합침 (`intergrated` 브랜치) | ✅ |
+| **IT-A** (10-12) | 시뮬레이션 곡선을 `ml-pipeline` 테스트 실행 결과로 교체, CSV BOM 처리 (IT-D에서 "모델에서 읽기"로 다시 바뀜) | ✅ |
+| **IT-B** (10-12) | 모델 로딩 구조: `ModelManager`, `/readyz` 503(처음 로딩 전·실패), `POST /admin/reload`(Bearer 토큰, 200/422/409/401, 실패 시 기존 모델 유지), `/api/model` 버전 필드, 로그 종류 `model_reload` | ✅ |
+| **IT-C** (10-12) | 실제 모델 첫 연결 (`MODEL_SOURCE=local`, `semcache_core` 0.3.1, 개발용 묶음). 기본 기준값을 모델 `thresholds.json`에서, `requirements-ml.txt`, dev container에 `libgomp1` | ✅ (IT-D로 교체) |
+| **IT-D** (10-12) | **ML 전달본 연결** (`semcache_core` 1.0.0, `bge_top5_lgbm_20261012_cpu`): 상위 5개 재판정, 기준값 0.88 + 의도 점수 차이 0.10, 샘플 10건 검증(Linux 통과), 교체 시 BGE 공유. 곡선·예시를 모델 전달 폴더에서 읽기, 시뮬레이션 "과거 검증 자료" 안내. 테스트 96개 | ✅ |
 
 ### 화면에서 지금 되는 것 / 안 되는 것
-- ✅ 메시지 전송 → AI 답장 초안, 비용, 응답 시간 표시
+- ✅ 메시지 전송 → **실제 ML 모델 판정** → 적중이면 캐시 답장(비용 0원), 미적중이면 실제 OpenAI 답장. 확률·유사도·비용·응답 시간 표시
 - ✅ 업종 선택이 답장 말투에 반영됨 (메시지마다 업종을 함께 보냄)
-- ✅ 추천 카드 버튼 4개, 빈칸 색칠·편집, 대시보드, 처리 이력 로그
+- ✅ 추천 카드 버튼 4개, 빈칸 10종 색칠·편집, 대시보드, 처리 이력 로그
 - ✅ 왼쪽 고객 목록: 고객별 대화 전환, 새로고침해도 대화·처리 안 한 추천이 남음 (고객 메시지는 시연용으로 사장님 화면 입력창에 직접 입력)
+- ✅ 설정(기준값, 기본값은 모델의 0.88), 시뮬레이션(모델의 과거 GPU validation 곡선), 업종별 예시 버튼(모델의 예시 70건)
 - ✅ 좁은 화면(휴대폰)에서도 탭·표가 깨지지 않음 (탭 줄은 가로 스크롤)
-- ❌ 시뮬레이션 그래프, 설정(기준값) → F6
-- ❌ 캐시 적중 화면(답장 2개 고르기, 유사도·확률 값) → B2(가짜 판정기) 후 `MODEL_SOURCE=mock`으로 보임, 실제 모델은 B3 후
-- ❌ 실제 OpenAI 답장 → 이 PC에 `.env`가 없어 목업 답장 (위 "지금 작업 PC 상태")
+- ❌ 절감률·추정 절감액 (대시보드, 5-1 4번)
+- ❌ 판정 이유(기준값 미달 / 의도 애매 / 너무 짧음) 표시: 모델은 `reason`을 주지만 아직 화면·DB에 넘기지 않는다
+- ⚠️ 예시 버튼: 가구인테리어·병원·음식점·의류·패션은 예시 5건이 모두 미적중이라 버튼으로는 적중 장면이 안 나온다 (모델 문제 아님, 5-4 ②)
 
 ---
 
@@ -130,27 +142,32 @@ SHI_proj2/
 │  │  ├─ settings.py     루트 .env 읽기
 │  │  ├─ llm.py          LLMClient (OpenAILLM / MockLLM), 비용 계산
 │  │  ├─ prompts.py      답장 프롬프트 ({날짜} 빈칸 보존)
-│  │  ├─ verifier.py     캐시 판정 인터페이스      ⚠️ 임시: NoCacheVerifier / MockVerifier
+│  │  ├─ verifier.py     캐시 판정: NoCacheVerifier / MockVerifier / LocalVerifier(실제 모델, semcache_core)
+│  │  ├─ model_manager.py 모델 로딩 상태·무중단 교체 (/readyz, /admin/reload)
 │  │  ├─ pipeline.py     문맥 필터 → 판정 → LLM → 기록
 │  │  ├─ db.py           PostgreSQL 테이블 정의·연결
 │  │  └─ store.py        저장/조회 (db.py 테이블 사용)
-│  ├─ data/              가짜 판정기·화면용 임시 CSV   ⚠️ 임시
-│  └─ tests/             pytest 72개 (실제 API 호출 없음, 기본 SQLite)
+│  ├─ data/              가짜 판정기·화면용 임시 CSV (mock/none일 때)
+│  ├─ requirements-ml.txt 실제 모델용 라이브러리 (torch 2.12.0+cpu 등)
+│  └─ tests/             pytest 96개 (실제 API 호출 없음, 기본 SQLite. RUN_MODEL_TESTS=1이면 실제 모델 1개 더)
 ├─ frontend/             React + Vite
 │  ├─ vite.config.js     /api → localhost:8000 프록시, 파일 감시 polling
 │  └─ src/
 │     ├─ App.jsx         현재 탭, 업종·대화·추천 결과·기다리는 상태를 가진 부모
 │     ├─ api.js          백엔드 호출 모음 (fetch)
-│     ├─ slots.js        빈칸 9종 정규식 (백엔드 SLOT_NAMES와 같은 목록)
+│     ├─ slots.js        빈칸 10종 정규식 (백엔드 SLOT_NAMES와 같은 목록)
 │     ├─ format.js       시각·점수·원화·버튼 이름 표시 형식
 │     ├─ components/     TabBar, CategorySelect, CustomerList, ChatPanel, SuggestionCard, SlotText
-│     └─ pages/          DashboardPage, LogPage, PlaceholderPage(시뮬레이션·설정 자리)
+│     └─ pages/          DashboardPage, LogPage, SimulationPage, SettingsPage
 ├─ docs/
 │  ├─ PROGRESS.md        이 문서
 │  ├─ ARCHITECTURE.md    프로그램 구조와 흐름 (그림·흐름·테이블·API 한눈에)
 │  ├─ meeting/           회의 정리·ML 연결 합의 문서 (5장 표)
 │  ├─ prompts/           단계별 작업 안내 (B1~B4, F0~F7)
 │  └─ 답장도우미_모델_성능_비교_보고서.docx   학습 담당 보고서 (10-07)
+├─ ml-pipeline/          ML 담당 코드 (Kedro·MLflow·웹 작업실) → ml-pipeline/README.md
+│  ├─ ML-model/          ML 전달본 (Git 제외, 2.2GB)
+│  └─ data/10_delivery/  백엔드가 읽는 모델 전달 폴더 (Git 제외)
 ├─ docker-compose.yml    개발용 PostgreSQL
 ├─ CLAUDE.md             프로젝트 규칙 (임시 구현 표 포함)
 ├─ .env.example          환경 변수 틀
@@ -161,7 +178,7 @@ SHI_proj2/
 ```
 브라우저(5173) ─/api/...─▶ Vite 프록시 ─▶ FastAPI(8000)
                                           ├─ 문맥 필터 ("네", "그거요" 등은 캐시 건너뜀)
-                                          ├─ Verifier (⚠️ 지금은 항상 미적중)
+                                          ├─ Verifier (MODEL_SOURCE=local: BGE 임베딩 → 캐시 5개 → LightGBM, 약 0.12초)
                                           ├─ 미적중 → OpenAI (키 없으면 MockLLM)
                                           └─ 판정 기록 → PostgreSQL (docker-compose)
 ```
@@ -201,13 +218,14 @@ SHI_proj2/
 |---|---|---|---|
 | 1 | ~~B2 가짜 판정기 (B2-1 백엔드, B2-2 프론트엔드)~~ | 불필요 | ✅ 10-08 완료. 다음은 F6-a |
 | 2 | ~~F6-a 설정 화면 (기준값 전역 상태, Context)~~ | 불필요 | ✅ 10-08 완료. 다음은 F6-b |
-| 3 | ~~F6-b 시뮬레이션 그래프 (Recharts)~~ | 데이터만 | ✅ 10-08 완료. 10-12 ML 파이프라인 곡선으로 교체 (5-4 ①, 파이프라인 완성 후 재교체 가능) |
-| 4 | 절감률 계산식 → 임시 구현 표 4번 | 불필요 | B2로 캐시 적중이 생기면 계산 가능 |
-| 5 | ~~모델 로딩 구조: `/readyz` 503, `/admin/reload`(토큰), `/api/model` 필드 추가~~ | 불필요 | ✅ 10-12 완료 (가짜 판정기로 테스트). 사용법은 `backend/README.md` "모델 교체" |
+| 3 | ~~F6-b 시뮬레이션 그래프 (Recharts)~~ | 데이터만 | ✅ 10-08 완료. 10-12부터 곡선은 지금 모델의 전달 폴더에서 읽음 (5-4 ①) |
+| 4 | **절감률 계산식** → 임시 구현 표 4번 | 불필요 | **다음 작업 후보.** 실제 캐시 적중·실제 LLM 비용이 쌓이므로 계산 가능 |
+| 5 | ~~모델 로딩 구조: `/readyz` 503, `/admin/reload`(토큰), `/api/model` 필드 추가~~ | 불필요 | ✅ 10-12 완료 (IT-B). 사용법은 `backend/README.md` "모델 교체" |
 | 6 | **B3 실제 모델 연결** → 임시 구현 표 2번 | ✅ 필요 | 🔄 10-12 ML 전달본 연결·샘플 검증 통과 (5-4 ③). 남은 것: 운영 승인, `mlflow` 방식 |
-| 7 | F7 빌드·nginx, B4 쿠버네티스 | 거의 불필요 | 모델 파일 볼륨·startupProbe·메모리 한도 추가 |
+| 7 | F7 빌드·nginx, B4 쿠버네티스 | 거의 불필요 | 모델 폴더(2.2GB) 볼륨, ML 라이브러리·`libgomp1`, startupProbe(로딩 약 20초), 메모리 한도 3GB 이상, 서버 2대 이상·순차 교체 |
+| 8 | 판정 이유(`reason`) 화면 표시, 요일 불일치 규칙 (8장 결정 후) | 불필요 | 작음~중간 |
 
-### 5-2. ML 연결 진행 상황 (2026-10-08 갱신)
+### 5-2. ML 연결 진행 상황 (2026-10-12 갱신)
 
 ML 쪽은 **학습 담당**(임베딩·캐시·분류기)과 **파이프라인 담당**(MLflow·배포·재학습)이 나뉘어 있다.
 
@@ -220,9 +238,24 @@ ML 쪽은 **학습 담당**(임베딩·캐시·분류기)과 **파이프라인 �
 | [`meeting/ML_연결_합의_모델.md`](meeting/ML_연결_합의_모델.md) | 학습 담당에게 보내는 질문 목록 (서비스 구성, 판정 함수 형식, 판정 패키지, 캐시 데이터, CPU 임베딩, 버전, 검증 샘플, 화면용 데이터) | 답변 받음 (L-01~L-19) |
 | [`meeting/작업 취합 파일.md`](meeting/작업%20취합%20파일.md) | ML 쪽이 위 두 문서를 자기 저장소 작업 기준에 반영한 적용본. **접수 확인이며 답변은 아님** (빈 답변 칸 그대로). 새로 알게 된 것: 기존 GPU 실험 torch 2.6.0+cu126. 링크는 ML 저장소 기준이라 여기서는 일부 깨짐 | 받음 (10-07) |
 | [`meeting/ML_답변_요청.md`](meeting/ML_답변_요청.md) | 남은 질문을 한 파일로 모은 답변 요청서. ML 쪽이 **답변 md 파일**을 만들어 보내도록 요청 | 전달함 |
-| [`meeting/ML_답변_2026-10-07.md`](meeting/ML_답변_2026-10-07.md) | **31개 질문 전부 답변**: 확정 5 / 제안 수용 13 / 수정 제안 8 / 미정 10. ML 쪽 AI(Codex)가 ML 저장소(`SemanticCache` 브랜치) 코드·산출물을 확인해 정리한 **답변안** — 팀원의 사람 확인 전. 첨부 3개(곡선 CSV·근거 JSON·pip freeze)는 이 저장소에 없음 | 받음 (10-08), 반영 중 |
+| [`meeting/ML_답변_2026-10-07.md`](meeting/ML_답변_2026-10-07.md) | **31개 질문 전부 답변**: 확정 5 / 제안 수용 13 / 수정 제안 8 / 미정 10. ML 쪽 AI(Codex)가 ML 저장소(`SemanticCache` 브랜치) 코드·산출물을 확인해 정리한 **답변안** — 팀원의 사람 확인 전. 첨부 3개(곡선 CSV·근거 JSON·pip freeze)는 이 저장소에 없음 | 받음 (10-08), 10-12 답변으로 대체 |
+| `ml-pipeline/ML-model/reply_helper_ml_20261012/docs/ML_답변_2026-10-12.md` (Git 제외) | **ML 전달본과 함께 온 새 답변** (31개): 확정 19 / 수정 제안 8 / 미정 4. 판정 규칙이 바뀜 (아래 표). `API_연결.md`, `openapi.json`, 근거 `evidence/` 동봉 | 받음 (10-12), 반영함 (IT-D) |
 
-**ML 답변으로 정해진 것 (회의 10-06 대비)** — `CLAUDE.md` "결정 사항"에 반영함
+**10-12 전달본으로 다시 바뀐 것** — `CLAUDE.md` "결정 사항"에 반영함. 아래 10-07 표보다 이것이 우선
+
+| 항목 | 10-07 답변 | 10-12 전달본 |
+|---|---|---|
+| 판정 | 가장 가까운 캐시 1개 + LightGBM(특징 11개) | **가까운 캐시 5개를 LightGBM이 재판정(특징 43개)**, 확률 ≥ 기준값 **그리고** 다른 의도 점수 차이 ≥ 0.10 |
+| 기준값 | 0.8175606002894978 | **0.88** + `different_intent_margin` **0.10** (`thresholds.json`) |
+| 캐시 | 658개 | **595개** (cluster_id 0~594, 답장 2개 576 / 1개 16 / 0개 3) |
+| 판정 패키지 | 없음 | `semcache_core` **1.0.0** wheel, `load(folder, validate=True)` |
+| 임베딩 | HF 캐시 | 전달 폴더 안 `encoder/` (BGE FP32 가중치 포함) |
+| 버전 | torch 2.12.0+cpu 후보 | **torch 2.12.0+cpu**, transformers 5.18.0 확정 (글자까지 일치해야 로딩) |
+| 샘플 검증 | 없음 | `validation/sample_10.csv`·`expected.json` (허용 오차 1e-6). Linux에서도 통과 확인 |
+| 성능 (ML 발표) | validation 0.9500 / 0.2701 | 과거 GPU test 정밀도 95.57%·처리 25.43%, CPU 표본 200건 94.62%. CPU 판정 p50 125ms |
+| 운영 승인 | — | **아직** (`production_approved=false`: 사람 독립 평가·CPU 전체 품질·대상 서버 검증 남음) |
+
+**ML 답변으로 정해진 것 (회의 10-06 대비, 10-07 기준)**
 
 | 항목 | 회의(10-06) | 지금 (ML 답변 10-07) |
 |---|---|---|
@@ -241,18 +274,19 @@ ML 쪽은 **학습 담당**(임베딩·캐시·분류기)과 **파이프라인 �
 | 모델 파일 가져오기 | — | `local`: 파이프라인이 폴더 전달 / `mlflow`: 서비스 서버가 지정 버전 다운로드 (P-04) |
 | reload·승격 | — | 동기 reload 200/422/409/401 수용. 타임아웃 180초는 실측 후 확정, 배포 잠금·버전 재확인·실패 복구 추가 (P-05·07·08) |
 
-**B3(실제 모델 연결) 전에 남은 것** — 모두 ML 쪽 작업 (답변 맨 끝 "실제 연결 전 남은 항목")
-1. `semcache_core` 패키지 제공, 특징·모델 버전 호환 검증 (L-06)
-2. 전달용 캐시 컬럼 변환, 답장 틀 문제 처리 (L-07·08)
-3. CPU FP32 질의와 기존 캐시의 적중·cluster 일치 확인, CPU 시간·메모리 실측 (L-13·14)
-4. 496 iteration `.txt`와 기준값·해시를 담은 전달 묶음 만들기 (P-01)
-5. 샘플 10건·`expected.json` (L-16)
-6. MLflow 주소·인증·저장 위치, 품질 기준, 승격·rollback 절차 (P-09·11·08)
+**B3(실제 모델 연결) 전에 남은 것** — 10-12 전달본으로 대부분 해결
+1. ~~`semcache_core` 패키지~~ → 1.0.0 wheel (10-12)
+2. ~~캐시 컬럼 변환, 답장 틀 문제~~ → 전달본에서 처리 (10-12)
+3. ~~CPU 질의·적중 일치, 시간·메모리 실측~~ → CPU/GPU 230건 판정 일치(cluster 229/230), p50 125ms, RSS 2.18GiB (10-12)
+4. ~~전달 묶음~~ → `bundle/` (10-12)
+5. ~~샘플 10건·`expected.json`~~ → 포함 (10-12)
+6. MLflow 주소·인증·저장 위치, 품질 기준, 승격·rollback 절차 (P-07~09·11) → **아직 미정**
 
-**ML 쪽에 다시 요청할 것**
-- 첨부 3개를 이 저장소로 보내 주기: `validation_threshold_curve_all_2026-10-07.csv`(F6 시뮬레이션에 바로 쓸 실제 곡선, 46행), `ML_답변_근거_2026-10-07.json`, `pip_freeze_audit_cpu_2026-10-07.txt`
-  - 곡선 CSV는 10-12에 이 저장소 `ml-pipeline/` 실행 결과로 대신 채웠다 (5-4 ①). 파이프라인이 완성되면 그 결과로 다시 받는다.
-- "제안 수용"·"수정 제안" 항목을 팀원이 직접 확인해 주기 (답변 8행: 담당자 승인을 확인한 문서가 아님)
+**ML 쪽에 전달·요청할 것** (10-12)
+- 전달본 `verify_bundle.py` 버그: `main()` 안 변수 `concurrent`가 모듈 이름을 가려 동시 호출 검사 줄에서 항상 `UnboundLocalError` (샘플 검증은 그 전에 통과)
+- 답장 품질: "금요일 발송 가능한가요?" → "주문하신 건은 금일 출고됩니다"가 적중 (샘플에서도 accepted). 서비스 쪽 임시 규칙(요일 불일치 시 LLM)을 검토 중 (8장)
+- 시연용 예시: 가구인테리어·병원·음식점·의류·패션은 예시 5건이 모두 미적중 → 업종별 적중 예시 요청
+- 운영 승인 일정, `ML_답변_2026-10-12`의 수정 제안 8개·미정 4개(P-07~09 MLflow, P-08 재시작 시 활성 버전) 팀원 확인
 
 ### 5-4. 교체 체크리스트 (임시 → 실제, 받는 대로 처리)
 
@@ -319,7 +353,10 @@ ML 쪽은 **학습 담당**(임베딩·캐시·분류기)과 **파이프라인 �
 
 ## 6. 알아둘 점
 
-- **OpenAI 요금**: `.env`에 키가 있으면 메시지·다시 생성마다 실제 호출(1건 약 1~2원). 확인용으로는 `OPENAI_API_KEY=`를 앞에 붙여 목업으로 띄운다.
+- **OpenAI 요금**: `.env`에 키가 있으면 캐시 미적중 메시지·다시 생성마다 실제 호출(1건 약 1~2원). 확인용으로는 `OPENAI_API_KEY=`를 앞에 붙여 목업으로 띄운다.
+- **실제 모델 로딩**: 백엔드를 켜면 약 20초 동안 모델을 읽고 샘플 10건을 검증한다. 그동안 `/readyz`·메시지 API는 503 (버그 아님). 실패하면 `/readyz`의 `reason`에 이유가 나온다
+- **메모리**: 실제 모델은 백엔드 프로세스에서 2~3GB를 쓴다. ML 파이프라인 작업실(GPU 작업자)까지 같이 켜면 Docker Desktop 메모리가 부족할 수 있다
+- **테스트와 `.env`**: 테스트는 `.env`가 `MODEL_SOURCE=local`이어도 `none`으로 덮어써서 실제 모델을 읽지 않는다 (`tests/conftest.py`)
 - **지금 어떤 LLM이 도는지 확인**: http://localhost:8000/api/model 의 `llm_provider` (`openai` / `mock`). `.env`가 없거나 키가 비면 `mock`이고, 화면의 비용도 가짜 값이다.
 - **`.env`를 바꾼 뒤에는 백엔드를 다시 켠다**: `--reload`는 `.py` 파일 변경만 감지한다.
 - **DB 구조 변경(다른 PC)**: 이미 DB를 만든 PC는 `backend/README.md`의 "DB 변경 기록" SQL을 실행한다 (2026-10-07 `customer_name` 추가).
@@ -361,15 +398,17 @@ ML 쪽은 **학습 담당**(임베딩·캐시·분류기)과 **파이프라인 �
 - [x] **데이터 전달** (2026-10-08): ML 쪽 `data/`·`mlruns/`는 `.gitignore`로 Git에 오지 않는다 (용량·데이터 권리). 모델 묶음(`data/10_delivery/<버전>/`)·곡선 CSV(`data/08_reporting/backend/validation_threshold_curve_all.csv`) 등은 **드라이브로 옮겨** 같은 경로에 둔다
 - [x] **Airflow 사용 안 함** (2026-10-08): 재학습·모델 교체는 수동. 파이프라인 담당이 스크립트·curl로 `/admin/reload` 호출 (ML 답변 P-12의 "처음에는 수동 재학습"과 같음)
 - [x] **ML 문서 전달·답변**: 답변 요청서 → `ML_답변_2026-10-07.md` 받음 (10-08). `{숫자}`는 10번째 빈칸으로 지원하기로 함
-- [ ] **ML 답변 후속**: 첨부 3개 받기, 팀원의 사람 확인 받기 (5-2)
+- [ ] **ML 답변 후속**: `ML_답변_2026-10-12`의 수정 제안·미정 항목 팀원 확인, 운영 승인 일정, 피드백 전달 (5-2)
 - [x] **`.env.example`의 `MODEL_SOURCE` 예시 값**: `mock`으로 변경 (B2-1, 10-08). 코드 기본값은 `none`
-- [ ] **실제 OpenAI 키 사용 시점**과, 그 전에 가짜 비용이 섞인 DB 기록을 지울지
+- [x] **실제 OpenAI 키 사용 시점**: 2026-10-12부터 이 PC에서 사용 중
+- [ ] **가짜 비용이 섞인 DB 기록**(MockLLM 시절)을 지울지, OpenAI 월 사용 한도 설정
+- [ ] **요일 불일치 규칙**: "금요일" 문의에 "금일" 답장이 나오는 문제. A안(요일이 있으면 전부 LLM) / B안(문의와 답장 틀의 시점 단어가 어긋날 때만 LLM, 추천)
 - [ ] **웹 공유**: A(터널) / B(배포), 요금 처리(목업 / 실제 키 + 사용 한도)
 - [ ] (나중에) 시연용 고객 불러오기 버튼(고객 목록 B안), 고객 이름 바꾸기
 
 ---
 
-## 9. 작업 기록 (`BackEnd` 브랜치 커밋 순서)
+## 9. 작업 기록 (커밋 순서, `BackEnd` → 10-08부터 `intergrated`)
 
 | 커밋 | 내용 |
 |---|---|
@@ -391,5 +430,14 @@ ML 쪽은 **학습 담당**(임베딩·캐시·분류기)과 **파이프라인 �
 | `7c2f416` 미팅 | 성능 비교 보고서(docx), 파이프라인 담당 합의서, 검토 의견, 학습 담당 질문 목록 |
 | `b953417` EX-1 | 고객 목록 API (`GET /api/conversations`, `GET /api/conversations/{id}`), `customer_name` |
 | `2d1ebd0` EX-2 | 고객 목록 화면 (`CustomerList`, 고객별 대화 불러오기, 3단 배치) |
+| `6521123` · `6b19e9c` | 진행상황 저장, 미팅2 (ML 답변 요청·답변 문서) |
+| `dbb0dba` B2 | 가짜 판정기, 시뮬레이션·예시 API, `{숫자}` 빈칸, 같은 답장 합치기 |
+| `e79c391` UI 개선 · `2d044c1` f6 | 추천 카드·표시 형식 개선, F6 설정·시뮬레이션 화면 |
+| `c1c2305` · `38dc827` · `15a5378` · `ca82ea7` · `79fca8b` · `f8fa1c7` | ML 파이프라인 코드(`ml-pipeline/`) 합치기 (`intergrated` 브랜치) |
+| `3b29506` | `semcache_core` 오류 수정 (ML 쪽) |
+| `15d352b` IT-A | 시뮬레이션 곡선 교체 (ML 파이프라인 결과) |
+| `f22c4e2` IT-B | 모델 로딩 구조 (`/readyz`, `/admin/reload`, `/api/model`) |
+| `0af05a5` IT-C | 실제 모델 첫 연결 (개발용 묶음, `semcache_core` 0.3.1) |
+| `916757e` IT-D | ML 전달본 연결 (`semcache_core` 1.0.0), 곡선·예시를 모델에서 읽기 |
 
 참고: 중간에 다른 프로젝트의 HAPT 데이터(80MB)가 실수로 커밋·푸시되어, 로컬 reset + 강제 푸시로 원격 기록에서 제거했다. 터미널 푸시가 "Repository not found"로 실패하면 Windows 자격 증명 관리자의 `git:https://github.com` 항목을 지우고 다시 로그인한다.

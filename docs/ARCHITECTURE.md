@@ -22,7 +22,7 @@
 │ FastAPI 백엔드 (http://localhost:8000)                             │
 │   main.py (API) → pipeline.py (처리 흐름)                           │
 │       ├─ 문맥 필터                                                  │
-│       ├─ Verifier (캐시 판정)  none | mock | (local | mlflow: B3)   │
+│       ├─ Verifier (캐시 판정)  none | mock | local(실제 모델)       │
 │       ├─ LLMClient            OpenAI | MockLLM(키 없을 때)          │
 │       └─ store.py (저장)                                            │
 └───────────────┬───────────────────────────────┬───────────────────┘
@@ -51,14 +51,15 @@ SHI_proj2/
 │  ├─ app/
 │  │  ├─ main.py       API 주소 정의 (요청·응답 형식 검사)
 │  │  ├─ pipeline.py   메시지 처리 흐름: 문맥 필터 → 판정 → 같은 답장 합치기 → (LLM) → 기록
-│  │  ├─ verifier.py   캐시 판정기: NoCacheVerifier(항상 미적중), MockVerifier(가짜)
+│  │  ├─ verifier.py   캐시 판정기: NoCacheVerifier(항상 미적중), MockVerifier(가짜), LocalVerifier(실제 모델)
+│  │  ├─ model_manager.py 모델 로딩 상태·무중단 교체
 │  │  ├─ llm.py        LLM: OpenAILLM, MockLLM, 비용(원) 계산
 │  │  ├─ prompts.py    답장 프롬프트, 빈칸 10종(SLOT_NAMES)·빈칸 찾기
 │  │  ├─ store.py      저장·조회 (대화·메시지·판정·피드백·로그·통계)
 │  │  ├─ db.py         PostgreSQL 테이블 정의, 연결, 테이블 만들기
 │  │  └─ settings.py   루트 .env 읽기
-│  ├─ data/            가짜 판정기 캐시 20개, 임시 시뮬레이션 곡선, 예시 문의 (CSV)
-│  └─ tests/           pytest 72개 (기본 SQLite, 실제 API 호출 없음)
+│  ├─ data/            가짜 판정기 캐시 20개, 임시 시뮬레이션 곡선, 예시 문의 (CSV, mock/none일 때)
+│  └─ tests/           pytest 96개 (기본 SQLite, 실제 API·실제 모델 호출 없음)
 ├─ frontend/src/
 │  ├─ App.jsx          상태를 가진 부모: 탭, 업종, 고객 목록, 선택 고객, 대화, 추천, 기다림
 │  ├─ api.js           백엔드 호출 함수 모음
@@ -119,7 +120,7 @@ POST /api/conversations/{id}/messages  {text, category, threshold?}
  ├─ 6) 판정 저장 (decisions), 로그 "decision" (+ LLM이면 "llm_call")
  └─ 응답: decision_id, source(cache|llm), suggestions[], similarity, hit_prob, cost_krw …
 ```
-`threshold`를 안 보내면 기본값 **0.8175606002894978** (ML validation 선정값).
+`threshold`를 안 보내면 기본값: 실제 모델이면 그 모델의 `thresholds.json` 값(**0.88**), 모델이 없으면(none/mock) `.env`의 `DEFAULT_THRESHOLD`(0.8175606002894978).
 
 ### 4-3. 추천 카드 버튼
 | 버튼 | API | 기록되는 것 | 대화에 |
@@ -141,12 +142,12 @@ POST /api/conversations/{id}/messages  {text, category, threshold?}
 |---|---|---|
 | `none` (코드 기본값) | 항상 미적중 → 모든 메시지가 LLM | ✅ |
 | `mock` | **가짜 판정기**: 가장 가까운 캐시(글자 비교) → 확률(시점 단어·숫자가 다르면 ×0.6) → 확률 ≥ 기준값이면 적중 | ✅ 개발·시연용 |
-| `local` | ML 판정 패키지 `semcache_core` + 모델 폴더 | ⏳ B3 (ML 쪽 패키지 대기) |
-| `mlflow` | 위와 같고, 모델을 MLflow에서 내려받음 | ⏳ B3 이후 |
+| `local` | ML 판정 패키지 `semcache_core` 1.0.0 + 전달 폴더 `MODEL_DIR/<MODEL_VERSION>` | ✅ 10-12 (ML 전달본 `bge_top5_lgbm_20261012_cpu`, 운영 승인 전) |
+| `mlflow` | 위와 같고, 모델을 MLflow에서 내려받음 | ⏳ MLflow 주소·인증 결정 후 |
 
-**실제 모델의 판정 (ML 답변 10-07 기준)**: bge-m3로 문장 벡터 → 캐시 658개 중 가장 가까운 것 → LightGBM(특징 33개)이 "같은 질문일 확률" 계산 → 기준값 이상이면 적중. 유사도 필터는 없다.
+**실제 모델의 판정 (ML 전달본 10-12 기준)**: bge-m3(CPU FP32)로 문장 벡터 → 캐시 595개 중 가까운 5개 → LightGBM(특징 43개)이 각각 "같은 의도일 확률" 계산 → 가장 높은 후보의 확률 ≥ 0.88 **그리고** 다른 의도 후보와 점수 차이 ≥ 0.10 이면 적중. 유사도 필터는 없다. 판정 약 0.12초, 서버 시작 때 로딩·샘플 10건 검증 약 20초 (그동안 `/readyz` 503).
 
-**모델 교체 (B3 이후 예정)**: Kedro로 학습한 모델 묶음을 파이프라인 담당이 전달·등록하고, 스크립트·curl로 `POST /admin/reload`를 부른다. 백엔드는 새 모델을 따로 읽고 샘플로 검증한 뒤에만 바꾼다 (Airflow는 쓰지 않는다).
+**모델 교체**: 파이프라인 담당이 새 전달 폴더를 `MODEL_DIR`에 넣고 스크립트·curl로 `POST /admin/reload {"version": "<폴더 이름>"}`를 부른다 (관리자 토큰 필요). 백엔드는 새 모델을 따로 읽고 샘플 10건으로 검증한 뒤에만 바꾸고, 실패하면 기존 모델을 유지한다(422). 같은 임베딩 조건이면 BGE를 다시 읽지 않는다. 시뮬레이션 곡선·예시 문의도 같은 전달 폴더에서 읽어 함께 바뀐다 (Airflow는 쓰지 않는다).
 
 ---
 
@@ -200,11 +201,12 @@ events (처리 이력 로그, 대화·판정 id를 참고로만 가짐)
 | GET | `/api/decisions` | 최근 판정 |
 | GET | `/api/stats` | 통계 (절감률은 아직 null) |
 | GET | `/api/logs` | 처리 이력 |
-| GET | `/api/simulation` | 기준값별 곡선 (임시 데이터) |
-| GET | `/api/examples` | 예시 문의 (임시 데이터) |
+| GET | `/api/simulation` | 기준값별 곡선 (실제 모델이면 그 모델의 곡선, 아니면 임시) |
+| GET | `/api/examples` | 예시 문의 (실제 모델이면 그 모델의 예시, 아니면 임시) |
 | GET | `/api/categories` | 업종 14개 |
-| GET | `/api/model` | 판정기·LLM 종류 |
-| GET | `/healthz`, `/readyz` | 살아 있음 / 준비됨 (DB가 꺼지면 503) |
+| GET | `/api/model` | 판정기·모델 버전·기본 기준값·LLM 종류 |
+| GET | `/healthz`, `/readyz` | 살아 있음 / 준비됨 (DB가 꺼졌거나 처음 모델 로딩 전·실패면 503) |
+| POST | `/admin/reload` | 모델 교체 (관리자 토큰, 화면에서는 못 부름) |
 
 요청·응답 예시는 [`../backend/README.md`](../backend/README.md).
 
@@ -216,8 +218,11 @@ events (처리 이력 로그, 대화·판정 id를 참고로만 가짐)
 |---|---|---|
 | `OPENAI_API_KEY` | 비우면 MockLLM | — |
 | `LLM_MODEL`, `LLM_PRICE_*`, `USD_KRW` | LLM 모델·단가·환율 | gpt-4o, 2.50, 10.00, 1400 |
-| `MODEL_SOURCE` | 판정기 (`none`·`mock`·`local`·`mlflow`) | mock |
-| `DEFAULT_THRESHOLD` | 캐시 적중 기준값 | 0.8175606002894978 |
+| `MODEL_SOURCE` | 판정기 (`none`·`mock`·`local`·`mlflow`) | local |
+| `DEFAULT_THRESHOLD` | 모델이 없을 때(none/mock)의 기준값. 실제 모델은 `thresholds.json` | 0.8175606002894978 |
+| `MODEL_DIR`, `MODEL_VERSION` | 실제 모델 전달 폴더 위치와 이름 | /workspace/ml-pipeline/data/10_delivery, bge_top5_lgbm_20261012_cpu |
+| `MODEL_REQUIRE_READY` | 로딩·교체 때 샘플 10건 검증 | true |
+| `MODEL_ADMIN_TOKEN` | `/admin/reload` 관리자 토큰 (비우면 교체 불가) | — |
 | `POSTGRES_*` | DB 접속 (docker-compose와 같은 값) | semcache / change-me / semcache, host.docker.internal:5432 |
 
 `.env`는 git에 올리지 않는다. 바꾼 뒤에는 백엔드를 다시 켠다.
@@ -228,9 +233,7 @@ events (처리 이력 로그, 대화·판정 id를 참고로만 가짐)
 
 | 항목 | 지금 | 나중에 |
 |---|---|---|
-| 캐시 판정 | `none` / `mock` | ML 모델 (`local` / `mlflow`, B3) |
-| 시뮬레이션·예시 데이터 | 임시 CSV | ML 쪽 실제 곡선·예시 |
+| 캐시 판정 | `local` = ML 전달본 (운영 승인 전), `mlflow` 없음 | 운영 승인된 모델, `mlflow` 방식 |
 | 절감률·추정 절감액 | null | 계산식 확정 후 |
-| `/readyz` | DB만 확인 | 모델 로딩 전 503 |
 | 배포 | dev container에서 직접 실행, DB만 Docker | backend·frontend 컨테이너, 쿠버네티스 (F7·B4) |
 | 고객 메시지 | 사장님 화면에서 직접 입력 (시연용) | 실제 메신저 연동은 범위 밖 |

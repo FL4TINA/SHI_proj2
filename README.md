@@ -5,7 +5,7 @@
 캐시 적중 판정 모델은 ML 팀원이 만들고, 이 저장소의 백엔드·프론트엔드가 그 모델을 연결해 쓴다.
 
 > **처음이거나 다른 PC에서 이어서 작업한다면 [`docs/PROGRESS.md`](docs/PROGRESS.md)부터 읽는다.**
-> 진행 현황, 시작 방법, 그리고 **나중에 반드시 교체해야 하는 임시 구현(캐시 판정 없음 등)** 목록이 있다.
+> 진행 현황, 시작 방법, 그리고 **나중에 반드시 교체해야 하는 임시 구현** 목록이 있다.
 
 ## 폴더 구조
 
@@ -13,6 +13,7 @@
 .devcontainer/   개발 컨테이너 (Python 3.13 + Node.js 22)
 backend/         FastAPI 백엔드 → backend/README.md
 frontend/        React + Vite 프론트엔드
+ml-pipeline/     ML 담당 코드 (Kedro·MLflow·웹 작업실) → ml-pipeline/README.md
 docs/PROGRESS.md 진행 현황·인수인계 (임시 구현 목록 포함)
 docs/ARCHITECTURE.md 프로그램 구조와 흐름
 docs/prompts/    단계별 작업 안내 (B: 백엔드, F: 프론트엔드)
@@ -90,8 +91,9 @@ npm run dev
 | B1 | 캐시 없는 챗봇 (LLM 답장, 피드백·다시 생성·통계 API), PostgreSQL 저장소 | 완료 |
 | F0~F3 | 프론트엔드 프로젝트, 채팅 화면, 백엔드 연결 | 완료 |
 | F4~F5 | 추천 카드 버튼, 탭·대시보드·처리 이력 로그, 왼쪽 고객 목록(메신저식) | 완료 |
-| B2 | 가짜 판정기(`MODEL_SOURCE=mock`), 시뮬레이션·예시 API | 다음 차례 |
-| F6~ | 설정·시뮬레이션 화면, 빌드·배포 | 진행 예정 |
-| ML 연결 | 캐시 판정 임시 구현 교체 | 합의 진행 중 (`docs/meeting/`), 학습·파이프라인 담당 답변 대기 |
+| B2 | 가짜 판정기(`MODEL_SOURCE=mock`), 시뮬레이션·예시 API | 완료 |
+| F6 | 설정·시뮬레이션 화면, 업종별 예시 버튼 | 완료 |
+| ML 연결 | 모델 로딩·교체(`/readyz`, `/admin/reload`), 실제 모델 `MODEL_SOURCE=local` (ML 전달본 2026-10-12) | 완료 (ML 쪽 운영 승인 전) |
+| 다음 | 절감률 계산, 판정 이유 표시, 빌드·배포(F7·B4) | 진행 예정 |
 
 단계별 안내는 `docs/prompts/README.md`를 본다.
