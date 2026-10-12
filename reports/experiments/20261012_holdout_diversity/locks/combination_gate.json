@@ -1,0 +1,39 @@
+{
+ "C1_kNN": {
+  "setting": "k=50",
+  "pass": true,
+  "reasons": [],
+  "tune_AP": 0.906826,
+  "pearson_vs_LGBM": 0.850783
+ },
+ "C2_char_tfidf_lr": {
+  "setting": "C=1.0",
+  "pass": true,
+  "reasons": [],
+  "tune_AP": 0.887287,
+  "pearson_vs_LGBM": 0.869932
+ },
+ "C3_embpair_lr": {
+  "setting": "C=0.1",
+  "pass": true,
+  "reasons": [],
+  "tune_AP": 0.888548,
+  "pearson_vs_LGBM": 0.872423
+ },
+ "C4_mlp": {
+  "setting": "hidden=64",
+  "pass": true,
+  "reasons": [],
+  "tune_AP": 0.873956,
+  "pearson_vs_LGBM": 0.937912
+ },
+ "C5_linsvm_cal": {
+  "setting": "C=0.1",
+  "pass": false,
+  "reasons": [
+   "C3와 상관 0.9990 >= 0.98"
+  ],
+  "tune_AP": 0.887305,
+  "pearson_vs_LGBM": 0.873755
+ }
+}

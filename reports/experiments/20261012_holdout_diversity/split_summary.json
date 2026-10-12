@@ -1,0 +1,28 @@
+{
+ "counts": {
+  "cache_build": 200000,
+  "fit": 179972,
+  "stop": 20028,
+  "tune": 97845,
+  "audit": 41619,
+  "test": 140899,
+  "holdout": 100000
+ },
+ "consults": {
+  "audit": 40982,
+  "cache_build": 185318,
+  "fit": 179675,
+  "holdout": 99824,
+  "stop": 19994,
+  "test": 137322,
+  "tune": 95451
+ },
+ "checks": {
+  "holdout_rows": 100000,
+  "holdout_consults": 99824,
+  "qa_id_overlap_with_other_roles": 0,
+  "consult_overlap_with_other_roles": 0,
+  "holdout_text_equal_cache_rep": 0,
+  "fit_stop_consult_overlap_with_builds": 0
+ }
+}

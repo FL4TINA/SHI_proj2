@@ -49,3 +49,6 @@ experiments/E10_fact_flag_rule/sample_judged.csv
 experiments/E11_candidate_threshold/new_hits_sample.csv
 experiments/E13_joined_questions/examples.csv
 experiments/E15_pipeline/.stamps.json
+
+# CatBoost 자동 학습 로그
+**/catboost_info/

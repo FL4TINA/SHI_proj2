@@ -23,6 +23,7 @@
 | [E12 PCA 차원](E12_pca_dim/결과.md) | 50차원은 맞는 값인가 | 30~200차원 차이 0.3%p 이내. 대신 설정 선택 규칙의 문제 발견 → E06 | 유지 |
 | [E13 이어 붙인 질문](E13_joined_questions/결과.md) | 여러 문장 질문을 마지막 문장만 쓰면 | 결과 같음 (해당 데이터 0.2%) | 유지 |
 | [E14 캐시 갱신](E14_cache_update/결과.md) | 증분 갱신 vs 전체 재구축 | 50만 건에서 증분이 30% 빠르고 적중 20.3% vs 19.9%, 대신 군집 순도가 회차마다 떨어짐 (정밀도 94.6% vs 95.2%) | 운영 시나리오 근거 |
+| [E16 모델 앙상블](E16_ensemble/결과.md) | 여러 모델을 섞으면 더 좋아지나 | 스태킹 19.06% vs LightGBM 18.97% (+0.09%p, 잡음 수준). 모델 예측이 거의 같고 상한이 약 21% | 유지 (LightGBM 하나) |
 | [E15 파이프라인](E15_pipeline/결과.md) | 고칠 때마다 36분 재실행을 줄일 수 있나 | 바뀐 단계만 다시 돌리는 실행기: 자주 하는 수정에서 75~100% 절약 | 도구 제공 |
 
 ## 발표에 쓸 만한 핵심 세 가지
@@ -48,3 +49,6 @@ chat_cache/.venv/Scripts/python.exe -X utf8 experiments/E04_noise_injection/run.
 - E07·E13은 먼저 `experiments/_common/extract_raw.py`로 원천 대화 정보를 뽑아야 한다 (약 6분).
 - E03·E06·E08·E09·E10·E11의 판정은 Claude가 직접 읽고 매긴 값이 스크립트나 CSV에 기록되어 있다.
 - 판정에 쓴 원문 표본 파일(`judge_input.txt`, `*_sample*.csv`, `compare_top30.csv` 등)은 AI-Hub 원문 문장이 많아 GitHub에 올리지 않았다. 로컬에서 `run.py`를 다시 돌리면 생긴다 (판정 결과 요약은 각 결과.md와 `summary.csv`에 있다).
+
+## 후속 실험
+- [2026-10-12 다양성 앙상블 새 holdout 확인](../reports/experiments/20261012_holdout_diversity/README.md): 2026-10-08 앙상블·튜닝 실험의 후속. LightGBM + k-NN·문자 TF-IDF·임베딩 쌍·MLP 동일 가중치 결합이 새 holdout 10만 건에서 정밀도 95.39%, 처리 비율 +4.91%p (A 대비).

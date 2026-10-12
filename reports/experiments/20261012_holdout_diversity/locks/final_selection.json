@@ -1,0 +1,287 @@
+{
+ "written": "2026-10-12 09:18:26",
+ "passed_models": [
+  "C1_kNN",
+  "C2_char_tfidf_lr",
+  "C3_embpair_lr",
+  "C4_mlp"
+ ],
+ "C_star": "C: LightGBM + 통과 모델 전체 동일 가중치",
+ "candidates": {
+  "A": {
+   "group": "A",
+   "retrieval": "bge",
+   "components": {
+    "LightGBM": 1.0
+   },
+   "threshold": 0.84,
+   "threshold_source": "보고서 고정",
+   "tune": {
+    "threshold": 0.84,
+    "recs": 23002,
+    "precision": 0.952135,
+    "coverage": 0.235086
+   }
+  },
+  "B": {
+   "group": "B",
+   "retrieval": "bge_e5",
+   "components": {
+    "B_lgbm": 0.5,
+    "B_cat": 0.5
+   },
+   "threshold": 0.84,
+   "threshold_source": "보고서 고정",
+   "tune": {
+    "threshold": 0.84,
+    "recs": 23280,
+    "precision": 0.95189,
+    "coverage": 0.237927
+   }
+  },
+  "A_재현보정": {
+   "group": "참고",
+   "retrieval": "bge",
+   "components": {
+    "LightGBM": 1.0
+   },
+   "threshold": 0.84,
+   "threshold_source": "tune 재선택(참고)",
+   "tune": {
+    "threshold": 0.84,
+    "recs": 23002,
+    "precision": 0.952135,
+    "coverage": 0.235086
+   }
+  },
+  "B_재현보정": {
+   "group": "참고",
+   "retrieval": "bge_e5",
+   "components": {
+    "B_lgbm": 0.5,
+    "B_cat": 0.5
+   },
+   "threshold": 0.84,
+   "threshold_source": "tune 재선택(참고)",
+   "tune": {
+    "threshold": 0.84,
+    "recs": 23280,
+    "precision": 0.95189,
+    "coverage": 0.237927
+   }
+  },
+  "C: LightGBM 0.75 + C1_kNN 0.25": {
+   "group": "C",
+   "retrieval": "bge",
+   "components": {
+    "LightGBM": 0.75,
+    "C1_kNN": 0.25
+   },
+   "threshold": 0.79,
+   "threshold_source": "tune 선택",
+   "tune": {
+    "threshold": 0.79,
+    "recs": 25878,
+    "precision": 0.951078,
+    "coverage": 0.26448
+   }
+  },
+  "C: LightGBM 0.5 + C1_kNN 0.5": {
+   "group": "C",
+   "retrieval": "bge",
+   "components": {
+    "LightGBM": 0.5,
+    "C1_kNN": 0.5
+   },
+   "threshold": 0.78,
+   "threshold_source": "tune 선택",
+   "tune": {
+    "threshold": 0.78,
+    "recs": 26722,
+    "precision": 0.950116,
+    "coverage": 0.273105
+   }
+  },
+  "C: LightGBM 0.25 + C1_kNN 0.75": {
+   "group": "C",
+   "retrieval": "bge",
+   "components": {
+    "LightGBM": 0.25,
+    "C1_kNN": 0.75
+   },
+   "threshold": 0.81,
+   "threshold_source": "tune 선택",
+   "tune": {
+    "threshold": 0.81,
+    "recs": 26126,
+    "precision": 0.951581,
+    "coverage": 0.267014
+   }
+  },
+  "C: LightGBM 0.75 + C2_char_tfidf_lr 0.25": {
+   "group": "C",
+   "retrieval": "bge",
+   "components": {
+    "LightGBM": 0.75,
+    "C2_char_tfidf_lr": 0.25
+   },
+   "threshold": 0.81,
+   "threshold_source": "tune 선택",
+   "tune": {
+    "threshold": 0.81,
+    "recs": 24379,
+    "precision": 0.9525,
+    "coverage": 0.249159
+   }
+  },
+  "C: LightGBM 0.5 + C2_char_tfidf_lr 0.5": {
+   "group": "C",
+   "retrieval": "bge",
+   "components": {
+    "LightGBM": 0.5,
+    "C2_char_tfidf_lr": 0.5
+   },
+   "threshold": 0.8,
+   "threshold_source": "tune 선택",
+   "tune": {
+    "threshold": 0.8,
+    "recs": 24555,
+    "precision": 0.952311,
+    "coverage": 0.250958
+   }
+  },
+  "C: LightGBM 0.25 + C2_char_tfidf_lr 0.75": {
+   "group": "C",
+   "retrieval": "bge",
+   "components": {
+    "LightGBM": 0.25,
+    "C2_char_tfidf_lr": 0.75
+   },
+   "threshold": 0.81,
+   "threshold_source": "tune 선택",
+   "tune": {
+    "threshold": 0.81,
+    "recs": 23762,
+    "precision": 0.952445,
+    "coverage": 0.242853
+   }
+  },
+  "C: LightGBM 0.75 + C3_embpair_lr 0.25": {
+   "group": "C",
+   "retrieval": "bge",
+   "components": {
+    "LightGBM": 0.75,
+    "C3_embpair_lr": 0.25
+   },
+   "threshold": 0.81,
+   "threshold_source": "tune 선택",
+   "tune": {
+    "threshold": 0.81,
+    "recs": 24730,
+    "precision": 0.950263,
+    "coverage": 0.252747
+   }
+  },
+  "C: LightGBM 0.5 + C3_embpair_lr 0.5": {
+   "group": "C",
+   "retrieval": "bge",
+   "components": {
+    "LightGBM": 0.5,
+    "C3_embpair_lr": 0.5
+   },
+   "threshold": 0.82,
+   "threshold_source": "tune 선택",
+   "tune": {
+    "threshold": 0.82,
+    "recs": 24261,
+    "precision": 0.952681,
+    "coverage": 0.247953
+   }
+  },
+  "C: LightGBM 0.25 + C3_embpair_lr 0.75": {
+   "group": "C",
+   "retrieval": "bge",
+   "components": {
+    "LightGBM": 0.25,
+    "C3_embpair_lr": 0.75
+   },
+   "threshold": 0.84,
+   "threshold_source": "tune 선택",
+   "tune": {
+    "threshold": 0.84,
+    "recs": 23749,
+    "precision": 0.953135,
+    "coverage": 0.242721
+   }
+  },
+  "C: LightGBM 0.75 + C4_mlp 0.25": {
+   "group": "C",
+   "retrieval": "bge",
+   "components": {
+    "LightGBM": 0.75,
+    "C4_mlp": 0.25
+   },
+   "threshold": 0.83,
+   "threshold_source": "tune 선택",
+   "tune": {
+    "threshold": 0.83,
+    "recs": 23133,
+    "precision": 0.951541,
+    "coverage": 0.236425
+   }
+  },
+  "C: LightGBM 0.5 + C4_mlp 0.5": {
+   "group": "C",
+   "retrieval": "bge",
+   "components": {
+    "LightGBM": 0.5,
+    "C4_mlp": 0.5
+   },
+   "threshold": 0.83,
+   "threshold_source": "tune 선택",
+   "tune": {
+    "threshold": 0.83,
+    "recs": 22794,
+    "precision": 0.951522,
+    "coverage": 0.23296
+   }
+  },
+  "C: LightGBM 0.25 + C4_mlp 0.75": {
+   "group": "C",
+   "retrieval": "bge",
+   "components": {
+    "LightGBM": 0.25,
+    "C4_mlp": 0.75
+   },
+   "threshold": 0.84,
+   "threshold_source": "tune 선택",
+   "tune": {
+    "threshold": 0.84,
+    "recs": 21970,
+    "precision": 0.952481,
+    "coverage": 0.224539
+   }
+  },
+  "C: LightGBM + 통과 모델 전체 동일 가중치": {
+   "group": "C",
+   "retrieval": "bge",
+   "components": {
+    "LightGBM": 0.2,
+    "C1_kNN": 0.2,
+    "C2_char_tfidf_lr": 0.2,
+    "C3_embpair_lr": 0.2,
+    "C4_mlp": 0.2
+   },
+   "threshold": 0.75,
+   "threshold_source": "tune 선택",
+   "tune": {
+    "threshold": 0.75,
+    "recs": 27577,
+    "precision": 0.950974,
+    "coverage": 0.281844
+   }
+  }
+ },
+ "protocol_sha256": "02c47e2389822a0df6697da847270b6510b6dc320a8b8e03aaff72bce35a2595",
+ "gate_sha256": "b513c19bb902b951c07301b1728357ca1c78994fafbfb32ac32096283f8e67b5"
+}
