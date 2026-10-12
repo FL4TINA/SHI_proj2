@@ -8,12 +8,14 @@ from ml_pipeline.pipelines.cache_building import create_pipeline as cache_pipeli
 from ml_pipeline.pipelines.data_processing import create_pipeline as processing_pipeline
 from ml_pipeline.pipelines.evaluation import create_pipeline as evaluation_pipeline
 from ml_pipeline.pipelines.analysis_reporting import (create_pipeline as research_pipeline, create_eda_pipeline, create_comparison_pipeline, create_report_pipeline)
+from ml_pipeline.pipelines.parameter_sweep import create_pipeline as sweep_pipeline
 from ml_pipeline.pipelines.verifier_training import create_pipeline as verifier_pipeline
 
 
 def register_pipelines() -> dict[str, Pipeline]:
     """실행할 수 있는 파이프라인 이름과 연결도를 등록한다.
     
+    parameter_sweep: 같은 T/val 후보로 숫자 하나를 점차 바꿔 모든 값의 성능을 비교한다.
     data_processing: 원천 대화를 전처리한 표로 만든다.
     cache_building: 문장을 임베딩하고 재사용할 문의·답변 캐시를 만든다.
     verifier_training: 의도가 맞는 재사용 후보를 구별하는 모델을 학습한다.
@@ -45,6 +47,7 @@ def register_pipelines() -> dict[str, Pipeline]:
     pipelines["model_comparison"] = create_comparison_pipeline()
     # 캐시/후보는 그대로 쓰면서 단일 모델·앙상블·캐스케이드를 같은 시험지로 비교한다.
     pipelines["architecture_comparison"] = pipelines["fast_training"] + pipelines["model_comparison"]
+    pipelines["parameter_sweep"] = sweep_pipeline()
     pipelines["reporting"] = create_report_pipeline()
     pipelines["research"] = research_pipeline()
     # 전체 실행은 보고서까지 완성한다. model_training은 기존 핵심 학습 흐름을 유지한다.

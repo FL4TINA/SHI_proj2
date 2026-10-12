@@ -1,7 +1,7 @@
 """웹에서는 모델 파일 목록만 확인한다. 다운로드와 큰 파일 지문 계산은 학습 실행기가 맡는다."""
 from pathlib import Path
 import re
-from semcache_core.model_assets import cached_snapshot, validate_folder, prepare_local_config
+from semcache_core.model_assets import cached_snapshot, validate_folder, prepare_local_config, download_snapshot
 
 STORE = Path("data/06_models/embedding_models")
 
@@ -14,38 +14,63 @@ def local_folder(project, identifier):
     path = store / identifier
     if not path.resolve().is_relative_to(store):
         raise ValueError("모델 자료함 밖의 폴더는 선택할 수 없습니다.")
+    # Hugging Face 캐시 전체 폴더는 실제 모델이 snapshots/<커밋> 아래에 있다.
+    if not (path / "config.json").is_file() and (path / "snapshots").is_dir():
+        snapshots = path / "snapshots"
+        selected = None
+        ref = path / "refs/main"
+        if ref.is_file():
+            commit = ref.read_text(encoding="utf-8").strip()
+            if re.fullmatch(r"[a-fA-F0-9]{40}", commit):
+                selected = snapshots / commit
+        if selected is None:
+            candidates = [folder for folder in snapshots.iterdir() if folder.is_dir() and re.fullmatch(r"[a-fA-F0-9]{40}", folder.name)]
+            if len(candidates) != 1:
+                raise ValueError("캐시에 여러 버전이 있습니다. refs/main을 유지하거나 사용할 snapshot을 별도 모델 폴더로 복사하세요.")
+            selected = candidates[0]
+        if not selected.resolve().is_relative_to(path.resolve()):
+            raise ValueError("모델 자료함 밖의 snapshot은 선택할 수 없습니다.")
+        path = selected
     validate_folder(path)
     return path
 
 
 def model_status(project, config):
     """완성된 캐시와 사용자 모델 폴더를 표시한다. 모델 가중치는 읽거나 내려받지 않는다."""
-    store = Path(project) / STORE
+    project = Path(project).resolve()
+    store = project / STORE
     models = []
     if store.is_dir():
         for path in sorted(store.iterdir()):
             if not path.is_dir() or path.name.startswith('.'): continue
             try:
-                local_folder(project, path.name)
-                models.append({"id": path.name, "ready": True})
+                resolved = local_folder(project, path.name)
+                models.append({"id": path.name, "ready": True, "path": resolved.relative_to(Path(project)).as_posix()})
             except (ValueError, OSError, TypeError) as error:
                 models.append({"id": path.name, "ready": False, "error": str(error)})
+    configured_id = None
+    if config.get("source_mode") == "local" and config.get("local_model_dir"):
+        configured = (Path(project) / config["local_model_dir"]).resolve()
+        try: configured_id = configured.relative_to(store.resolve()).parts[0]
+        except (ValueError, IndexError): pass
     snapshot = cached_snapshot(config, project)
     return {"model_name": config['model_name'], "revision": config.get('revision'),
             "cached": snapshot is not None, "folder": STORE.as_posix(), "models": models,
-            "configured_mode": config.get('source_mode', 'cache_only')}
+            "configured_mode": config.get('source_mode', 'cache_only'), "configured_local_id": configured_id,
+            "container_folder": store.resolve().as_posix()}
 
 
 def choose_model(project, config, choice=None):
-    """사용자의 선택을 설정으로 바꾼다. 모델이 없는데 선택도 없으면 예약 전에 멈춘다."""
+    """사용자의 선택을 설정으로 바꾼다. 기본 다운로드 허용 설정은 모델이 없는 PC에서도 예약할 수 있다."""
     result = dict(config)
     if choice is None:
         mode = result.get('source_mode', 'cache_only')
         if mode == 'local':
             # YAML로 지정한 경로는 CLI에서 쓸 수 있지만 웹은 등록된 자료함 안만 허용한다.
-            identifier = Path(result.get('local_model_dir') or '').name
+            configured = (Path(project) / (result.get('local_model_dir') or '')).resolve()
+            try: identifier = configured.relative_to((Path(project) / STORE).resolve()).parts[0]
+            except (ValueError, IndexError): raise ValueError('웹에서는 모델 자료함 안의 폴더를 선택하세요.')
             path = local_folder(project, identifier)
-            configured = (Path(project) / result['local_model_dir']).resolve()
             if configured != path.resolve(): raise ValueError('웹에서는 모델 자료함 안의 폴더를 선택하세요.')
             choice = {'mode': 'local', 'local_id': identifier}
         else: choice = {'mode': mode}
@@ -70,16 +95,13 @@ def choose_model(project, config, choice=None):
 def prepare_assets(config):
     """학습 시작 전에 선택한 가중치를 준비한다. 다운로드 허락은 실험 설정에 기록된다."""
     if config.get('source_mode', 'cache_only') == 'download':
-        from huggingface_hub import snapshot_download
-        print('임베딩 모델 준비: 사용자가 선택한 기본 모델을 다운로드합니다.', flush=True)
-        path = snapshot_download(repo_id=config['model_name'], revision=config.get('revision'),
-                                 cache_dir=config.get('model_cache_dir'))
-        validate_folder(path)
-        # 이후 노드는 완성된 캐시를 오프라인으로 재사용한다. 설정 지문은 같은 모델/커밋이다.
-        result = {**config, 'source_mode': 'cache_only'}
-        if cached_snapshot(result) is None:
-            raise ValueError('다운로드한 모델의 고정 커밋 캐시를 확인할 수 없습니다.')
-        return result
+        if cached_snapshot(config) is None:
+            print('임베딩 모델 준비: 누락된 고정 버전 BGE를 Hugging Face에서 받습니다.', flush=True)
+        else:
+            print('임베딩 모델 준비: 기존 가중치를 오프라인으로 재사용합니다.', flush=True)
+        download_snapshot(config)
+        # 이후 노드는 검증된 파일만 읽는다. 모델 이름/커밋과 계산 규칙은 유지한다.
+        return {**config, 'source_mode': 'cache_only'}
     if config.get('source_mode', 'cache_only') == 'local':
         print('임베딩 모델 준비: 로컬 가중치 지문을 확인합니다.', flush=True)
         return prepare_local_config(config)

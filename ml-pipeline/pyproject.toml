@@ -54,7 +54,7 @@ namespaces = false
 
 # 설치 패키지에 기본 규칙·웹 HTML·JS·CSS도 함께 넣는다.
 [tool.setuptools.package-data]
-ml_pipeline = ["resources/*.json", "resources/*.csv", "resources/*.js", "resources/*.css", "resources/*.html"]
+ml_pipeline = ["resources/*.json", "resources/*.csv", "resources/*.js", "resources/*.css", "resources/*.html", "resources/*/*.js", "resources/*/*.css", "resources/*/*.html"]
 
 # Kedro가 프로젝트 패키지와 코드 위치를 찾을 설정.
 [tool.kedro]

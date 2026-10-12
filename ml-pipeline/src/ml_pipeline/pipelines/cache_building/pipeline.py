@@ -19,10 +19,11 @@ def create_pipeline(**kwargs):
     # 앞 노드의 outputs와 다음 노드의 inputs가 같은 이름이면 Kedro가 연결한다.
     return Pipeline([
         # 04. 자료 선택: 캐시 구성·판단 학습·기준 선택·최종 평가용 표를 각각 준비한다.
-        # 받는 것: 전처리 결과 + 표본 선택 설정 + 바뀐 컬럼 이름을 연결할 전처리 설정.
+        # 받는 것: 전처리 결과 + 표본 선택 설정 + 바뀐 컬럼 이름을 연결할 전처리 설정 + 교정표.
+        # 먼저 교정표 충돌을 검사하고, 통과한 다음 임베딩용 자료를 고른다.
         # 내놓는 것: build/train/val/test 표 4개 + 선택한 행 수·상담 수 기록.
         # 입력 목록의 순서는 함수 인자 순서이고, 출력 목록은 함수의 반환 순서다.
-        Node(select_model_data, ["shop_qa_clean", "params:model_data", "params:data_processing"],
+        Node(select_model_data, ["shop_qa_clean", "params:model_data", "params:data_processing", "template_fixes"],
              ["model_build_data", "model_verifier_train", "model_val_data", "model_test_data", "sample_manifest"],
              name="select_model_data"),
         # 05. 임베딩: 문의와 답변 틀을 BGE로 숫자 벡터로 바꾼다.

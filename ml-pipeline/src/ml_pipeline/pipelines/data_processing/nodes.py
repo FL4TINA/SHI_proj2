@@ -73,7 +73,8 @@ def load_shop_csvs(raw_shop_dir: str, config=None) -> list[dict]:
 
 def prepare_shop_qa(raw: pd.DataFrame, config=None) -> pd.DataFrame:
     """작은 표의 QA 짝짓기 미리보기. 전체 실행과 같은 QA번호·q/a 규칙을 쓴다.
-    Q-Q-A는 질문 두 문장을 합친 한 쌍이다. 답 없는 Q는 학습 쌍에서 제외한다.
+    기본 Q-Q-A는 질문 두 문장을 합친 한 쌍이다. 설정으로 첫/마지막 문장만 고를 수 있다.
+    답 없는 Q는 학습 쌍에서 항상 제외한다.
     앞 200행 미리보기는 잘린 상담을 포함하므로 전체 실행의 개수와는 다를 수 있다.
     """
     import duckdb
@@ -82,7 +83,7 @@ def prepare_shop_qa(raw: pd.DataFrame, config=None) -> pd.DataFrame:
     with duckdb.connect() as connection:
         connection.register("incoming", turns)
         connection.execute("CREATE TABLE turns AS SELECT * FROM incoming")
-        audit = create_pairs(connection)
+        audit = create_pairs(connection, config)
         result = finish_pairs(connection.sql("SELECT * FROM pairs ORDER BY split,category,consult_id,seq,row_order").df(), load_method(config))
     result.attrs["pairing_audit"] = audit
     return result
@@ -189,7 +190,7 @@ def _stream_shop_qa(manifest: list[dict], config: dict, output_audit=None):
                         connection.execute("INSERT INTO turns BY NAME SELECT * FROM incoming")
                         connection.unregister("incoming")
                 logger.info("%s: 원천 적재 완료", entry["member"])
-            audit = create_pairs(connection)
+            audit = create_pairs(connection, config)
             audit.update(raw_turns=offset, malformed_turns=excluded)
             if output_audit is not None:
                 output_audit.update(audit)

@@ -1,0 +1,9 @@
+# 저장된 train/val 후보로 실행하는 독립 실험. 값마다 한 모델을 새로 학습한다.
+parameter_sweep:
+  models:
+    random_forest: {parameter: n_estimators, start: 10, stop: 100, step: 10}
+    xgboost: {parameter: n_estimators, start: 10, stop: 100, step: 10}
+    lightgbm_tuned: {parameter: n_estimators, start: 10, stop: 100, step: 10}
+  early_stopping: false
+  threshold_mode: fixed
+  fixed_threshold: 0.5

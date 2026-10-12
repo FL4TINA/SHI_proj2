@@ -45,6 +45,9 @@ class TestDeployment(unittest.TestCase):
                 self.assertIn("compose.release.yaml", members)
                 self.assertIn("Build-CUDA.bat", members)
                 self.assertIn("Build-CPU.bat", members)
+                self.assertIn("Diagnose-Workbench.cmd", members)
+                self.assertIn("scripts/Diagnose-Workbench.ps1", members)
+                self.assertIn("scripts/diagnose_runtime.py", members)
                 self.assertIn("docker/Dockerfile.runtime", members)
                 self.assertIn("scripts/Build-Runtime.ps1", members)
                 self.assertIn("src/ml_pipeline/resources/intent_merge.json", members)
@@ -66,6 +69,20 @@ class TestDeployment(unittest.TestCase):
                     self.assertNotIn(".env", name if name != ".env.example" else "")
                     self.assertNotIn("Move-ToD", name)
 
+
+    def test_document_links_resolve_after_folder_cleanup(self):
+        """목적별 MD 이동 후 사용자 문서·코드 README에서 실제 파일을 열 수 있어야 한다."""
+        import re
+        project = Path(__file__).resolve().parents[1]
+        pages = [project / "README.md", project / "ARCHITECTURE.md", project / "src/ml_pipeline/README.md"]
+        pages += list((project / "docs").rglob("*.md"))
+        for page in pages:
+            for target in re.findall(r"!?\[[^\]\n]*\]\(([^\s)]+)\)", page.read_text()):
+                if re.match(r"(?:[a-zA-Z][\w+.-]*:|#|/)", target):
+                    continue
+                target = target.split("#", 1)[0]
+                if target:
+                    self.assertTrue((page.parent / target).is_file(), f"{page.relative_to(project)} -> {target}")
 
     def test_legacy_module_paths_resolve_to_moved_implementations(self):
         """검사: 옛 import·패치·저장 모델 경로도 새 실제 모듈과 같은 객체를 가리키는가."""

@@ -10,7 +10,7 @@ threshold(임계값)는 '점수가 이 값 이상이면 채택한다'는 통과�
 import numpy as np
 import pandas as pd
 from sklearn.metrics import average_precision_score, roc_auc_score
-from ml_pipeline.threshold_selection import threshold_curve, exact_threshold, display_curve
+from ml_pipeline.modeling.thresholds import threshold_curve, exact_threshold, display_curve
 
 
 def _scores(scored, cache, method):

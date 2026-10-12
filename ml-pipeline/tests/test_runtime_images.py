@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -52,7 +53,7 @@ class TestRuntimeImages(unittest.TestCase):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         self.root = Path(self.folder.name)
-        for name in ("scripts/build-runtime.py", "scripts/Build-Runtime.ps1", "scripts/Deploy-MLOps.ps1",
+        for name in ("scripts/build-runtime.py", "scripts/Build-Runtime.ps1", "scripts/Deploy-MLOps.ps1", "scripts/start-workbench.sh",
                      "docker/Dockerfile.runtime", "requirements/requirements-web.lock.txt",
                      "requirements/requirements-training.lock.txt"):
             target = self.root / name
@@ -126,6 +127,64 @@ class TestRuntimeImages(unittest.TestCase):
                 self.assertEqual(rejected.returncode, 0, rejected.stderr)
                 self.assertEqual(len([c for c in self.state()["calls"] if "docker/Dockerfile.runtime" in c]), 2)
 
+    @unittest.skipUnless(PWSH, "PowerShell unavailable")
+    def test_all_powershell_scripts_parse_before_any_docker_action(self):
+        """실제 PowerShell 파서로 전체 스크립트를 읽는다. Docker 작업은 실행하지 않는다."""
+        folder=str(PROJECT/"scripts").replace("'", "''")
+        script="""$failed=@(); Get-ChildItem -LiteralPath '__SCRIPTS__' -Filter *.ps1 | ForEach-Object {
+            $parseTokens=$null; $parseErrors=$null;
+            [System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$parseTokens,[ref]$parseErrors) | Out-Null;
+            if ($parseErrors.Count -gt 0) { $failed += $parseErrors }
+        }; if ($failed.Count -gt 0) { $failed | Format-List; exit 1 }; Write-Output 'POWERSHELL SYNTAX OK'""".replace("__SCRIPTS__",folder)
+        result=subprocess.run([PWSH,"-NoLogo","-NoProfile","-Command",script],env=self.env,capture_output=True,text=True,timeout=40)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertIn("POWERSHELL SYNTAX OK",result.stdout)
+
+    def test_powershell_colons_do_not_turn_plain_variables_into_drive_references(self):
+        """Windows가 없어도 전체 실행 스크립트의 잘못된 변수·콜론 표기를 잡는다."""
+        scopes={"env","script","global","local","private","using","function","variable","alias"}
+        for path in (PROJECT/"scripts").glob("*.ps1"):
+            text=path.read_text()
+            for match in re.finditer(r"(?<!`)\$([A-Za-z_]\w*):",text):
+                with self.subTest(file=path.name,variable=match.group(0)):
+                    self.assertIn(match.group(1).lower(),scopes,
+                                  "일반 변수 뒤 콜론은 ${name}: 형식으로 구분해야 한다.")
+
+    def test_explicit_prepare_skips_all_builds_when_environment_is_unchanged(self):
+        self.assertEqual(self.run_builder().returncode,0)
+        self.state(calls=[])
+        result=self.run_builder()
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertFalse(any(call[0] in ("build","run","pull") for call in self.state()["calls"]))
+
+    def test_missing_runtime_reuses_explicit_old_gpu_tag_without_installation(self):
+        for powershell in (False,True) if PWSH else (False,):
+            with self.subTest(powershell=powershell):
+                self.state(images={"app:web":{},"app:0.9.1-gpu":{}},calls=[],reject_import=False)
+                flags=["-ReuseOnly","-TrainingSourceImage","app:0.9.1-gpu"] if powershell else ["--reuse-only","--training-source-image","app:0.9.1-gpu"]
+                result=self.run_builder(*flags,powershell=powershell)
+                self.assertEqual(result.returncode,0,result.stderr)
+                calls=self.state()["calls"]
+                imports=[call for call in calls if "docker/Dockerfile.runtime-import" in call]
+                self.assertEqual(len(imports),2)
+                self.assertTrue(any("EXISTING_IMAGE=app:0.9.1-gpu" in call for call in imports))
+                self.assertTrue(all("--pull=false" in call and "none" in call for call in imports))
+                self.assertTrue(all("--pull=never" in call and "none" in call for call in calls if call[0]=="run"))
+                self.assertFalse(any(call[0]=="pull" or "docker/Dockerfile.runtime" in call for call in calls))
+                self.state(images={"app:web":{},"app:0.9.1-gpu":{}},calls=[],reject_import=True)
+                failed=self.run_builder(*flags,powershell=powershell)
+                self.assertNotEqual(failed.returncode,0)
+                self.assertIn("Cannot reuse",failed.stderr)
+                self.assertFalse(any(call[0] in ("build","pull") for call in self.state()["calls"]))
+
+    def test_missing_web_runtime_reports_web_only_repair(self):
+        for powershell in (False,True) if PWSH else (False,):
+            self.state(images={},calls=[])
+            result=self.run_builder("-CheckOnly" if powershell else "--check-only",powershell=powershell)
+            self.assertNotEqual(result.returncode,0)
+            self.assertIn("-WebOnly" if powershell else "--web-only",result.stderr)
+            self.assertFalse(any(call[0] in ("build","run","pull") for call in self.state()["calls"]))
+
     def test_changed_lock_requires_explicit_update_and_then_reuses(self):
         self.assertEqual(self.run_builder("--ensure").returncode, 0)
         lock = self.root / "requirements/requirements-training.lock.txt"
@@ -179,16 +238,96 @@ class TestRuntimeImages(unittest.TestCase):
                 self.assertFalse(any('training-update' in c for c in calls))
                 self.assertEqual(self.run_builder(flag, powershell=powershell).returncode, 0)
 
+    def test_linux_start_defaults_to_cpu_and_gpu_is_explicit(self):
+        for option, job, worker, stopped, runtime in (
+            (None, "ml-pipeline-cpu", "worker-cpu", "worker", "runtime:cpu"),
+            ("--gpu", "ml-pipeline", "worker", "worker-cpu", "runtime:gpu"),
+        ):
+            with self.subTest(option=option):
+                self.state(images={}, calls=[])
+                command = ["bash", str(self.root / "scripts/start-workbench.sh")]
+                if option:
+                    command.append(option)
+                prepare = self.run_builder(*([] if option == "--gpu" else ["--cpu"]))
+                self.assertEqual(prepare.returncode, 0, prepare.stderr)
+                self.state(calls=[])
+                result = subprocess.run(command, env=self.env, capture_output=True, text=True, timeout=40)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                calls = self.state()["calls"]
+                self.assertIn(["compose", "build", "mlflow", "viz", "editor", job], calls)
+                self.assertIn(["compose", "stop", stopped], calls)
+                self.assertTrue(any(c[:2] == ["compose", "up"] and worker in c for c in calls))
+                self.assertIn(runtime, self.state()["images"])
+                other = "runtime:gpu" if option is None else "runtime:cpu"
+                self.assertNotIn(other, self.state()["images"])
+                self.assertIn("WORKBENCH READY:", result.stdout)
+                self.state(calls=[])
+                again = subprocess.run(command, env=self.env, capture_output=True, text=True, timeout=40)
+                self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
+                self.assertFalse(any(c[0] in ("build", "run", "pull") for c in self.state()["calls"]))
+
+    def test_check_only_blocks_missing_environment_without_any_installation(self):
+        """기존 CUDA 앱이 있어도 Start 검사에서 환경 설치·가져오기·다운로드를 하지 않는다."""
+        for powershell in (False, True) if PWSH else (False,):
+            self.state(images={"app:web": {}, "app:gpu": {}}, calls=[])
+            result=self.run_builder("-CheckOnly" if powershell else "--check-only",powershell=powershell)
+            self.assertNotEqual(result.returncode,0)
+            self.assertIn("Environment missing",result.stderr)
+            self.assertFalse(any(call[0] in ("build","run","pull") for call in self.state()["calls"]))
+
+    def test_app_version_change_reuses_cuda_with_no_dependency_installation(self):
+        """앱 이미지 버전만 변경해도 기존 CUDA 환경을 검사하고 설치를 0번 실행한다."""
+        self.assertEqual(self.run_builder().returncode,0)
+        state=self.state(calls=[])
+        state["config"]["services"]["ml-pipeline"]["image"]="app:999.0.0-gpu"
+        self.state_path.write_text(json.dumps(state))
+        for powershell in (False, True) if PWSH else (False,):
+            result=self.run_builder("-CheckOnly" if powershell else "--check-only",powershell=powershell)
+            self.assertEqual(result.returncode,0,result.stderr)
+            self.assertIn("ENV REUSED",result.stdout)
+        self.assertFalse(any(call[0] in ("build","run","pull") for call in self.state()["calls"]))
+        state=self.state(calls=[])
+        state["config"]["services"]["ml-pipeline"]["build"]["args"]["TORCH_INDEX_URL"]="https://download.pytorch.org/whl/cu128"
+        self.state_path.write_text(json.dumps(state))
+        result=self.run_builder("--check-only")
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn("Environment changed",result.stderr)
+        self.assertFalse(any(call[0] in ("build","run","pull") for call in self.state()["calls"]))
+
+    def test_start_cannot_install_even_on_an_empty_machine(self):
+        """새 PC와 환경을 삭제한 PC 모두 시작 버튼으로 자동 설치되지 않는다."""
+        for option in (None,"--gpu"):
+            self.state(images={},calls=[])
+            command=["bash",str(self.root/"scripts/start-workbench.sh")]
+            if option:command.append(option)
+            result=subprocess.run(command,env=self.env,capture_output=True,text=True,timeout=40)
+            self.assertNotEqual(result.returncode,0)
+            calls=self.state()["calls"]
+            self.assertFalse(any(call[0] in ("build","pull","run") or call[:2]==["compose","build"] for call in calls))
+        windows=(PROJECT/"scripts/Deploy-MLOps.ps1").read_text()
+        self.assertIn("-CheckOnly -Cpu:$Cpu",windows)
+        self.assertNotIn("-Ensure -Cpu:$Cpu",windows)
+        self.assertLess(windows.index("-CheckOnly -Cpu:$Cpu"),windows.index("    if (-not $SkipBuild)"))
+
+    def test_local_app_tags_stay_separate_from_release_versions(self):
+        """로컬 앱 버전 변경이 이미지 이름과 CUDA 환경 이름을 새로 만들지 않는다."""
+        compose=(PROJECT/"compose.yaml").read_text()
+        environment=(PROJECT/".env.example").read_text()
+        for key,role in (("VIZ_IMAGE","viz"),("GPU_IMAGE","gpu"),("CPU_IMAGE","cpu"),("MLFLOW_IMAGE","mlflow")):
+            self.assertIn("${"+key+":-shi-ml-pipeline:"+role+"}",compose)
+            self.assertIn(key+"=shi-ml-pipeline:"+role+"\n",environment)
+        self.assertIn("GPU_RUNTIME_IMAGE=shi-ml-runtime:py313-cu126-torch211-v1",environment)
+
     @unittest.skipUnless(PWSH, "PowerShell unavailable")
     def test_windows_start_updates_only_app_after_initial_environment(self):
-        self.assertEqual(self.run_builder("-Ensure", powershell=True).returncode, 0)
+        self.assertEqual(self.run_builder("-Ensure", "-Cpu", powershell=True).returncode, 0)
         self.state(calls=[])
         result = self.run_builder("-Workbench", powershell=True, deploy=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         calls = self.state()["calls"]
         self.assertFalse(any(c[0] == "build" for c in calls))
-        self.assertIn(["compose", "build", "mlflow", "viz", "editor", "ml-pipeline"], calls)
-        self.assertTrue(any(c[:2] == ["compose", "up"] and "worker" in c for c in calls))
+        self.assertIn(["compose", "build", "mlflow", "viz", "editor", "ml-pipeline-cpu"], calls)
+        self.assertTrue(any(c[:2] == ["compose", "up"] and "worker-cpu" in c for c in calls))
         for step in range(2, 7):
             self.assertIn(f'[{step}/6]', result.stdout)
 

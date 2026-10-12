@@ -40,7 +40,11 @@ def analyze_full_data(source, preprocessing, config):
                 compact["has_reply"] = frame["reply"].fillna("").str.strip().ne("")
                 compact["fact"] = frame["reply_has_fact"].fillna(False).astype(bool)
                 for index, name in enumerate(ENTITIES):
-                    compact[f"entity_{index}"] = frame[f"ent_{name}"].fillna("").str.strip().ne("")
+                    # 완성 QA의 학습에는 개체명 컬럼이 필수가 아니다. 자료에 없는
+                    # 통계는 '0건'으로 꾸미지 않고 미제공(null)으로 표시한다.
+                    column = f"ent_{name}"
+                    compact[f"entity_{index}"] = (frame[column].fillna("").str.strip().ne("")
+                                                   if column in frame else pd.Series(pd.NA, index=frame.index, dtype="boolean"))
                 db.register("batch", pa.Table.from_pandas(compact, preserve_index=False))
                 db.execute("INSERT INTO qa SELECT * FROM batch" if created else "CREATE TABLE qa AS SELECT * FROM batch")
                 previous = rows
@@ -59,8 +63,11 @@ def analyze_full_data(source, preprocessing, config):
             repetition = db.execute("SELECT count(*), sum(n) FILTER (WHERE n>=2) FROM repetitions").fetchone()
             tables["4_lengths.csv"] = db.execute("SELECT 'question' AS variable, text_length AS length, count(*) AS rows FROM qa GROUP BY text_length UNION ALL SELECT 'reply', reply_length, count(*) FROM qa WHERE has_reply GROUP BY reply_length ORDER BY variable, length").df()
             tables["5_facts.csv"] = db.execute("SELECT category, count(*) AS rows, avg(fact::INT) AS fact_rate, avg(fact::INT) FILTER (WHERE has_reply) AS answered_fact_rate, avg(has_reply::INT) AS reply_rate FROM qa GROUP BY category ORDER BY fact_rate DESC, category").df()
-            entities = [float(db.execute(f"SELECT avg(entity_{index}::INT) FROM qa").fetchone()[0]) for index in range(len(ENTITIES))]
-            tables["5_entities.csv"] = pd.DataFrame({"entity": ENTITIES, "rate": entities})
+            entity_stats = [db.execute(f"SELECT avg(entity_{index}::INT), count(entity_{index}) FROM qa").fetchone()
+                            for index in range(len(ENTITIES))]
+            entities = [float(rate) if rate is not None else None for rate, _ in entity_stats]
+            tables["5_entities.csv"] = pd.DataFrame({"entity": ENTITIES, "rate": entities,
+                                                     "observed_rows": [count for _, count in entity_stats]})
             minimum = int(config["noise_min_repetitions"])
             noise = db.execute("SELECT count(*), count(*) FILTER (WHERE raw_labels>1), count(*) FILTER (WHERE clean_labels>1) FROM repetitions WHERE n>=?", [minimum]).fetchone()
             tables["6_label_noise.csv"] = pd.DataFrame([{"label": name, "repeated_expressions": noise[0], "mixed_expressions": count, "noise_rate": count / noise[0] if noise[0] else None} for name, count in zip(["intent", "intent_clean"], noise[1:])])
@@ -86,6 +93,7 @@ def analyze_full_data(source, preprocessing, config):
                "question_median_chars": float(counts[6]), "reply_median_chars": float(counts[7]) if counts[7] is not None else None,
                "unique_expressions": int(repetition[0]), "repeated_utterance_rate": float(repetition[1] or 0) / rows,
                "top10_intent_share": float(intent.head(10)["rows"].sum() / rows), "top50_intent_share": float(intent.head(50)["rows"].sum() / rows),
+               "missing_entity_columns": [f"ent_{name}" for name, (_, count) in zip(ENTITIES, entity_stats) if not count],
                "label_noise": tables["6_label_noise.csv"].where(pd.notna(tables["6_label_noise.csv"]), None).to_dict("records")}
     # 0개의 반복 문장이 있을 때 NaN 대신 JSON의 null을 사용한다.
     for item in summary["label_noise"]:

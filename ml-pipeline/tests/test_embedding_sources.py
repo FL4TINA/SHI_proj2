@@ -59,6 +59,19 @@ class TestEmbeddingSources(unittest.TestCase):
         self.assertEqual(choice,{'mode':'cache_only'})
         self.assertEqual(config['source_mode'],'cache_only')
 
+    def test_bge_normalize_module_needs_no_saved_configuration(self):
+        """실제 BGE 구조처럼 Normalize 폴더가 없어도 기존 가중치를 재사용한다."""
+        path = self.snapshot()
+        modules = [{"path": "1_Pooling", "type": "sentence_transformers.models.Pooling"},
+                   {"path": "2_Normalize", "type": "sentence_transformers.models.Normalize"}]
+        (path / 'modules.json').write_text(json.dumps(modules))
+        self.assertEqual(resolve_source(self.config), (str(path), True))
+        self.assertTrue(model_status(self.project, self.config)['cached'])
+        (path / '1_Pooling/config.json').unlink()
+        self.assertIsNone(cached_snapshot(self.config))
+        with self.assertRaisesRegex(ValueError, '1_Pooling/config.json'):
+            validate_folder(path)
+
     def test_model_status_lists_incomplete_local_folder_without_hashing_weights(self):
         """웹 상태 확인은 큰 파일의 지문 계산과 다운로드를 하지 않는다."""
         model_files(self.local);model_files(self.local.parent/'bad');(self.local.parent/'bad/tokenizer_config.json').unlink()
@@ -68,6 +81,21 @@ class TestEmbeddingSources(unittest.TestCase):
         self.assertEqual(status['models'][0]['id'],'bad')
         self.assertIn('tokenizer_config.json',status['models'][0]['error'])
         self.assertTrue(status['models'][1]['ready'])
+
+    def test_complete_huggingface_folder_is_selectable_with_its_active_snapshot(self):
+        """캐시 전체 폴더를 넣어도 refs/main의 실제 모델을 선택하며 웹에서는 가중치를 해시하지 않는다."""
+        root=self.local.parent/"models--BAAI--bge-m3";commit="b"*40
+        snapshot=model_files(root/"snapshots"/commit);(root/"refs").mkdir();(root/"refs/main").write_text(commit)
+        with patch("semcache_core.model_assets.fingerprint",side_effect=AssertionError("웹에서 가중치 읽기 금지")):
+            status=model_status(self.project,self.config)
+        item=next(row for row in status["models"] if row["id"]==root.name)
+        self.assertTrue(item["ready"]);self.assertTrue(item["path"].endswith(commit))
+        config,_=choose_model(self.project,self.config,{"mode":"local","local_id":root.name})
+        self.assertEqual((self.project/config["local_model_dir"]).resolve(),snapshot.resolve())
+        status=model_status(self.project,config);self.assertEqual(status["configured_local_id"],root.name)
+        again,_=choose_model(self.project,config);self.assertEqual(again["local_model_dir"],config["local_model_dir"])
+        model_files(root/"snapshots"/("c"*40));(root/"refs/main").unlink()
+        self.assertFalse(model_status(self.project,self.config)["models"][0]["ready"])
 
     def test_local_choice_restricts_paths_and_uses_own_namespace(self):
         """로컬 모델을 BGE 고정 커밋으로 잘못 기록하지 않는다."""
@@ -134,6 +162,67 @@ class TestEmbeddingSources(unittest.TestCase):
         self.assertEqual(ready['source_mode'],'cache_only')
         self.assertEqual(download.call_args.kwargs['revision'],'a'*40)
         self.assertEqual(resolve_source(ready)[1],True)
+
+    def test_download_mode_reuses_complete_cache_without_network(self):
+        """자동 준비를 켜도 완성된 같은 커밋은 다운로드 API에 접속하지 않는다."""
+        path = self.snapshot()
+        with patch('huggingface_hub.snapshot_download', side_effect=AssertionError('캐시가 있으면 인터넷 금지')):
+            ready = prepare_assets({**self.config, 'source_mode': 'download'})
+            self.assertEqual(resolve_source({**self.config, 'source_mode': 'download'}), (str(path), True))
+        self.assertEqual(ready['source_mode'], 'cache_only')
+
+    def test_empty_or_partial_bge_is_downloaded_and_validated(self):
+        """빈 BGE 폴더와 가중치 누락을 고치고, 다음 실행부터 오프라인 재사용한다."""
+        config = {**self.config, 'model_name': 'BAAI/bge-m3', 'source_mode': 'download'}
+        folder = Path(config['model_cache_dir']) / 'models--BAAI--bge-m3/snapshots' / config['revision']
+        for partial in (False, True):
+            with self.subTest(partial=partial):
+                if folder.parent.parent.exists():
+                    shutil.rmtree(folder.parent.parent)
+                folder.mkdir(parents=True)
+                if partial:
+                    model_files(folder)
+                    (folder / 'model.safetensors').unlink()
+                self.assertIsNone(cached_snapshot(config))
+                with patch('huggingface_hub.snapshot_download', side_effect=lambda **kw: str(model_files(folder))) as download:
+                    self.assertEqual(resolve_source(config), (str(folder), True))
+                    self.assertEqual(resolve_source(config), (str(folder), True))
+                download.assert_called_once()
+                self.assertEqual(download.call_args.kwargs['repo_id'], 'BAAI/bge-m3')
+                self.assertEqual(download.call_args.kwargs['revision'], config['revision'])
+                patterns = download.call_args.kwargs['allow_patterns']
+                self.assertIn('pytorch_model.bin', patterns)
+                self.assertIn('1_Pooling/*', patterns)
+                self.assertNotIn('*', patterns)
+
+    def test_default_download_choice_only_queues_without_network(self):
+        """웹 예약·상태 조회는 인터넷을 쓰지 않고 실행기에서 준비할 설정만 기록한다."""
+        with patch('huggingface_hub.snapshot_download', side_effect=AssertionError('웹 요청에서 다운로드 금지')):
+            config, choice = choose_model(self.project, {**self.config, 'source_mode': 'download'})
+            status = model_status(self.project, config)
+        self.assertEqual(choice, {'mode': 'download'})
+        self.assertFalse(status['cached'])
+        self.assertEqual(config['revision'], self.config['revision'])
+
+    def test_serving_default_prepares_missing_bge_and_offline_override_remains(self):
+        """백엔드도 기본 다운로드 허용이며 오프라인/로컬 모델 지정은 계속 우선한다."""
+        from semcache_core.model import DecisionEngine
+        metadata = {'embedding_model': self.config['model_name'], 'embedding_revision': self.config['revision'],
+                    'max_seq_length': 32}
+        thresholds = {'similarity_filter': None, 'policies': {'all': {'verifier': 0.74}}}
+        with patch('semcache_core.model.read_bundle', return_value=(metadata, thresholds, None, None, None)), \
+             patch.dict(os.environ, {}, clear=True):
+            engine = DecisionEngine(self.project)
+            self.assertEqual(engine.encoder_config['source_mode'], 'download')
+            self.assertEqual(engine.encoder_config['revision'], self.config['revision'])
+            with patch.dict(os.environ, {'SERVING_EMBEDDING_SOURCE': 'cache_only'}):
+                offline = DecisionEngine(self.project)
+            self.assertEqual(offline.encoder_config['source_mode'], 'cache_only')
+            metadata['encoder'] = {'weights_sha256': 'b' * 64}
+            with patch.dict(os.environ, {'SERVING_EMBEDDING_PATH': '/provided/model'}):
+                local = DecisionEngine(self.project)
+            self.assertEqual(local.encoder_config['source_mode'], 'local')
+            self.assertEqual(local.encoder_config['local_model_dir'], '/provided/model')
 
     def test_missing_shard_and_malformed_modules_fail_clearly(self):
         """분할 파일 목록만 있거나 modules.json 형식이 틀리면 준비 완료로 보지 않는다."""

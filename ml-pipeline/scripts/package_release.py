@@ -9,7 +9,7 @@ import re
 import zipfile
 
 TOP_LEVEL = (
-    "README.md", "ARCHITECTURE.md", "Start-Workbench.cmd", "Start-Workbench-CPU.cmd", "Build-CUDA.bat", "Build-CPU.bat", "Dockerfile", "compose.yaml", "compose.dev.yaml", "compose.release.yaml",
+    "README.md", "ARCHITECTURE.md", "Start-Workbench.cmd", "Start-Workbench-CPU.cmd", "Diagnose-Workbench.cmd", "Build-CUDA.bat", "Build-CPU.bat", "Dockerfile", "compose.yaml", "compose.dev.yaml", "compose.release.yaml",
     ".python-version", "pyproject.toml",
     ".env.example", ".dockerignore", ".gitignore",
 )

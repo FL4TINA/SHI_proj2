@@ -7,6 +7,16 @@ data_processing:
   prepared_path: data/01_raw/prepared/shop_qa.parquet
   # 선택 방법에 전달할 세부 옵션. 예: lowercase와 remove_reactions.
   method_options: {}
+  # 사용자 규칙. 생략하면 기존 결과를 유지한다. 문장 세부 규칙은 method_options에 둔다.
+  rules:
+    pairing:
+      questions: concat  # concat 모두 합치기 / first 첫 문장 / last 마지막 문장
+      answers: concat
+      recover_speakers: true
+    dedup:
+      enabled: true
+      columns: [category, text, reply]
+    intent_merge: {}  # 원래 의도 이름: 통합 이름
   # 원천 CSV를 읽는 규격. ZIP 안 CSV와 직접 넣은 CSV에 같은 규격을 적용한다.
   csv:
     # 한글을 어떤 문자 규칙으로 읽을지 정한다. utf-8-sig는 BOM 포함 UTF-8도 읽는다.

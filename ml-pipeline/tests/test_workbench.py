@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+import pandas as pd
 import yaml
 
 from ml_pipeline import embedding
@@ -62,7 +63,7 @@ class TestWorkbench(unittest.TestCase):
 
     def ready(self):
         """HTTP 서버와 별도 실행기가 공유하는 생존 신호를 만든다."""
-        worker = {"id": "1" * 32, "device": "cpu", "ready": True, "updated": clock(), "host": "test", "capabilities": ["fast_training", "architecture_comparison", "seven_model_comparison", "model_specific_settings", "model_selection", "composite_candidates", "qa_20261008", "embedding_sources", "full"]}
+        worker = {"id": "1" * 32, "device": "cpu", "ready": True, "updated": clock(), "host": "test", "capabilities": ["fast_training", "architecture_comparison", "seven_model_comparison", "model_specific_settings", "model_selection", "composite_candidates", "composite_structures", "qa_20261008", "embedding_sources", "preprocessing_rules", "parameter_sweep", "full"]}
         atomic_json(self.bench.jobs / "workers" / (worker["id"] + ".json"), worker)
         return worker
 
@@ -83,6 +84,88 @@ class TestWorkbench(unittest.TestCase):
             with KedroSession.create(project_path=self.project) as session:
                 session.run(pipeline_names=["model_training"])
 
+    def test_saved_preprocessing_output_can_download_and_train_after_raw_is_removed(self):
+        """저장된 Parquet만 있으면 전처리한 원천 폴더를 지워도 모델 학습·다운로드가 된다."""
+        identifier="d"*32;folder=self.bench.editor.jobs/identifier
+        raw=self.project/"data/01_raw/shop";raw.mkdir(parents=True,exist_ok=True);(raw/"train.csv").write_text("old source")
+        ParquetBatchDataset(str(folder/"03_primary/shop_qa_clean.parquet"),clean=True).save(iter([fixture_qa()]))
+        atomic_json(folder/"job.json",{"id":identifier,"status":"completed","created":clock(),"name":"QA A","config":self.bench.editor.config()})
+        shutil.rmtree(raw);self.ready()
+        app=FastAPI();register_editor(app,self.project,enabled=True)
+        with TestClient(app) as client:
+            response=client.get("/editor/api/workbench/source",params={"identifier":"prepared-"+identifier})
+            self.assertEqual(response.status_code,200,response.text);self.assertEqual(response.json()["rows"],780)
+            self.assertIn("shop_qa_clean.parquet",response.json()["path"])
+            download=client.get(response.json()["download_url"]);self.assertEqual(download.status_code,200);self.assertEqual(download.content[:4],b"PAR1")
+        model_path=self.project/"conf/base/parameters_model.yml";parameters=yaml.safe_load(model_path.read_text())
+        parameters["model_data"].update(n_build=60,n_train=120);parameters["cache"].update(pca_dim=2,n_tune=60,eps_grid=[.1],min_samples_grid=[3],min_purity=.5)
+        parameters["verifier"].update(n_estimators=30,early_stopping_rounds=5,min_child_samples=2,num_leaves=7,target_precision=.5,min_val_hits=1)
+        model_path.write_text(yaml.safe_dump(parameters));small_comparison_settings(self.project)
+        job=self.bench.enqueue({"mode":"full","source":"prepared-"+identifier,"selected_models":["lightgbm_base"],"embedding_choice":{"mode":"download"}})
+        self.assertNotIn("full",job["pipelines"]);self.assertEqual(job["pipelines"],["model_training","research"])
+        with patch.object(embedding,"_get_encoder",return_value=TestEncoder()),redirect_stdout(io.StringIO()),redirect_stderr(io.StringIO()):run_job(self.project,job["id"])
+        self.assertEqual(self.bench.job(job["id"])["status"],"completed");self.assertFalse(raw.exists())
+
+    def test_template_conflicts_are_rejected_before_embedding_preparation_or_queue(self):
+        sample=self.bench.demo();self.ready()
+        path=self.project/"data/01_raw/template_fixes.csv";path.parent.mkdir(parents=True,exist_ok=True)
+        pd.DataFrame({"원문":["{크기}에요"]*2,"수정":["{크기}입니다.","{크기}예요."]}).to_csv(path,index=False,encoding="utf-8-sig")
+        with patch("ml_pipeline.web.workbench.choose_model",side_effect=AssertionError("교정 검수 전에 임베딩 모델을 준비하면 안 된다")):
+            with self.assertRaisesRegex(ValueError,"template_fixes.csv"):
+                self.bench.enqueue({"mode":"full","source":sample["id"]})
+        self.assertEqual(list(self.bench.jobs.glob("*/job.json")),[])
+
+    def test_missing_worker_device_is_not_reported_as_an_old_qa_worker(self):
+        """CPU만 켜진 상태의 GPU 요청과 실제 구형 실행기를 구별하며 잘못 예약하지 않는다."""
+        sample=self.bench.demo();worker=self.ready()
+        before=set(self.bench.jobs.glob("*/job.json"))
+        with self.assertRaisesRegex(ValueError,"GPU 실행기가 연결되지.*현재 연결: CPU.*-Gpu"):
+            self.bench.enqueue({"mode":"full","source":sample["id"],"device":"cuda"})
+        self.assertEqual(set(self.bench.jobs.glob("*/job.json")),before)
+        worker["ready"]=False;atomic_json(self.bench.jobs/"workers"/(worker["id"]+".json"),worker)
+        with self.assertRaisesRegex(ValueError,"학습 실행기가 연결되지"):
+            self.bench.enqueue({"mode":"full","source":sample["id"],"device":"cpu"})
+        worker["ready"]=True;worker["capabilities"].remove("qa_20261008")
+        atomic_json(self.bench.jobs/"workers"/(worker["id"]+".json"),worker)
+        with self.assertRaisesRegex(ValueError,"QA번호·11개 특징"):
+            self.bench.enqueue({"mode":"full","source":sample["id"],"device":"cpu"})
+        worker["capabilities"].append("qa_20261008");worker["device"]="cuda"
+        atomic_json(self.bench.jobs/"workers"/(worker["id"]+".json"),worker)
+        with self.assertRaisesRegex(ValueError,"CPU 실행기가 연결되지.*현재 연결: GPU"):
+            self.bench.enqueue({"mode":"full","source":sample["id"],"device":"cpu"})
+        self.assertEqual(self.bench.enqueue({"mode":"full","source":sample["id"],"device":"auto"})["device"],"cuda")
+
+    def test_setting_sources_are_exclusive_and_ablation_is_independent(self):
+        """같은 기본값에서 추가 실험만 켜거나, 직접 설정만 바꾼 최종 YAML을 확인한다."""
+        self.baseline();self.ready()
+        def resolved(payload):
+            job=self.bench.enqueue(payload)
+            return job,yaml.safe_load((self.bench.job_path(job["id"])/"conf/base/parameters.yml").read_text())
+        for profile,ablation in [("quick",True),("report",False)]:
+            with self.subTest(profile=profile,ablation=ablation):
+                job,params=resolved({"mode":"compare","selected_models":["lightgbm_base"],"settings_mode":"preset","comparison_profile":profile,"run_ablation":ablation})
+                self.assertEqual(params["comparison"]["run_ablation"],ablation)
+                self.assertEqual(params["comparison_random_forest"]["n_estimators"],100 if profile=="quick" else 300)
+                self.assertEqual(job["resolved_run_ablation"],ablation)
+                if ablation:self.assertIn("lightgbm_tuned",job["effective_models"])
+        job,params=resolved({"mode":"compare","selected_models":["random_forest"],"settings_mode":"custom","run_ablation":False,"model_settings":{"random_forest":{"n_estimators":17}}})
+        self.assertEqual(params["comparison_random_forest"]["n_estimators"],17)
+        self.assertEqual(job["resolved_model_settings"]["random_forest"]["n_estimators"],17)
+        with patch.object(embedding,"_get_encoder",side_effect=AssertionError("저장된 후보 비교는 BGE를 다시 호출하지 않는다")),redirect_stdout(io.StringIO()),redirect_stderr(io.StringIO()):
+            run_job(self.project,job["id"])
+        self.assertEqual(self.bench.job(job["id"])["status"],"completed")
+        import joblib
+        models=joblib.load(self.bench.job_path(job["id"])/"06_models/research/comparison_models.pkl")
+        self.assertEqual(models["random_forest"].n_estimators,17)
+        for bad in [
+            {"settings_mode":"preset","model_settings":{"random_forest":{"n_estimators":17}}},
+            {"settings_mode":"preset","settings":{"n_estimators":17}},
+            {"settings_mode":"custom","comparison_profile":"quick"},
+            {"settings_mode":"unknown"},{"run_ablation":1},
+            {"mode":"fast","run_ablation":True}]:
+            with self.subTest(bad=bad),self.assertRaises(ValueError):
+                self.bench.validate({"mode":"compare",**bad})
+
     def test_latest_parquet_is_selectable_and_snapshot_preserves_labels(self):
         """첨부 규격 자료를 재전처리하지 않고 새 실험의 입력으로 연결한다."""
         path=self.project/'data/01_raw/prepared/shop_qa.parquet'
@@ -99,7 +182,7 @@ class TestWorkbench(unittest.TestCase):
         self.assertEqual(json.loads((folder/'job.json').read_text())['status'],'queued_embedding_source')
 
     def test_missing_embedding_requires_choice_before_job_creation(self):
-        """모델이 없으면 자동 다운로드하지 않고 폴더/다운로드 선택을 요구한다."""
+        """cache_only를 지정한 경우에는 누락 모델을 자동 다운로드하지 않는다."""
         path=self.project/'conf/base/parameters_model.yml'
         params=yaml.safe_load(path.read_text());params['embedding']['source_mode']='cache_only'
         params['embedding']['model_name']='missing-unit-test-model'
@@ -114,7 +197,7 @@ class TestWorkbench(unittest.TestCase):
         config=yaml.safe_load((folder/'conf/base/parameters.yml').read_text())
         self.assertEqual(config['embedding']['source_mode'],'download')
         self.assertEqual(job['request']['embedding_choice'],{'mode':'download'})
-        self.assertEqual(json.loads((folder/'job.json').read_text())['status'],'queued_embedding_source')
+        self.assertEqual(json.loads((folder/'job.json').read_text())['status'],'queued_preprocessing_rules')
         self.assertEqual(ExperimentWorker(self.project,'cpu').claim().name,job['id'])
         self.bench.cancel(job['id']);self.assertEqual(self.bench.job(job['id'])['status'],'cancelled')
 
@@ -163,7 +246,7 @@ class TestWorkbench(unittest.TestCase):
         sample=self.bench.demo();self.ready();app=FastAPI();register_editor(app,self.project,enabled=True)
         with TestClient(app) as client:
             page=client.get('/editor/workbench');self.assertEqual(page.status_code,200)
-            self.assertIn('내 모델 폴더 사용',page.text);self.assertIn('기본 BGE 새로 받기',page.text)
+            self.assertIn('내 모델 폴더 사용',page.text);self.assertIn('기본 BGE 자동 준비',page.text)
             info=client.get('/editor/api/workbench/status').json()['embedding']
             self.assertFalse(info['cached']);self.assertEqual(info['folder'],'data/06_models/embedding_models')
             result=client.post('/editor/api/workbench/jobs',json={'mode':'full','source':sample['id']})
@@ -217,6 +300,113 @@ class TestWorkbench(unittest.TestCase):
             self.assertEqual(client.post(path,params={"filename":"a.csv","split":"train"},content=b'abc',headers={"Content-Type":"application/octet-stream","Origin":"https://foreign.example"}).status_code,403)
             self.assertEqual(client.post(path,params={"filename":"a.csv","split":"train"},content=b'abc',headers={"Content-Type":"text/plain"}).status_code,415)
             self.assertEqual(len(list(self.bench.inputs.glob('*/shop/*.part'))),0)
+
+    def upload_qa(self, client, frame=None, name="QA 전처리 A"):
+        """브라우저와 같은 HTTP 입구로 가상 QA를 올린다. 실제 사용자 파일은 읽지 않는다."""
+        dataset = client.post('/editor/api/workbench/datasets', json={"name": name, "kind": "processed"}).json()
+        payload = (fixture_qa() if frame is None else frame).to_parquet(index=False)
+        response = client.post(f'/editor/api/workbench/datasets/{dataset["id"]}/files',
+                               params={"filename": "clean.parquet", "split": "qa"}, content=payload,
+                               headers={"Content-Type": "application/octet-stream"})
+        return dataset, response, payload
+
+    def test_uploaded_parquet_runs_selected_models_without_preprocessing(self):
+        """Parquet 업로드 → 검수 → 임베딩 대역 → 실제 LGB/RF 학습 → 평가까지 연결한다."""
+        params_path = self.project / "conf/base/parameters_model.yml"
+        params = yaml.safe_load(params_path.read_text())
+        params["cache"].update(pca_dim=2, n_tune=60, eps_grid=[.1], min_samples_grid=[3], min_purity=.5)
+        params["verifier"].update(early_stopping_rounds=5, min_child_samples=2)
+        params_path.write_text(yaml.safe_dump(params))
+        small_comparison_settings(self.project); self.ready()
+        app = FastAPI(); register_editor(app, self.project, enabled=True)
+        with TestClient(app) as client:
+            from ml_pipeline.web.prepared_data import QA_COLUMNS
+            # 엔티티·감성 없이 필수 12개와 추가 컬럼만 있어도 바로 학습해야 한다.
+            frame = fixture_qa()[list(QA_COLUMNS)].assign(preprocessing_variant='A')
+            dataset, response, payload = self.upload_qa(client, frame)
+            self.assertEqual(response.status_code, 200, response.text)
+            source_id = 'upload-' + dataset['id']
+            entry = next(item for item in self.bench.datasets() if item['id'] == source_id)
+            self.assertEqual((entry['kind'], entry['ready'], entry['rows']), ('processed', True, 780))
+            audit = response.json()['qa_audit']
+            self.assertEqual(audit['duplicate_ids'], 0)
+            self.assertEqual({item['split'] for item in audit['splits']}, {'T', 'V'})
+            # EDA에서도 업로드 자료가 보이며 표본 분포를 읽을 수 있다.
+            from ml_pipeline.web.eda import EDA
+            eda = EDA(self.bench.editor)
+            self.assertIn(source_id, {item['id'] for item in eda.datasets()})
+            self.assertEqual(eda.analyze(source_id, 2000)['total_rows'], 780)
+            job = self.bench.enqueue({'mode': 'full', 'source': source_id,
+                                     'selected_models': ['lightgbm_base', 'random_forest'],
+                                     'settings': {'n_build': 60, 'n_train': 120, 'n_estimators': 30, 'target_precision': .5}})
+        folder = self.bench.job_path(job['id'])
+        self.assertEqual(job['pipelines'], ['model_training', 'research'])
+        catalog = yaml.safe_load((folder / 'conf/base/catalog.yml').read_text())
+        input_path = self.project / catalog['shop_qa_clean']['filepath']
+        self.assertEqual(input_path.read_bytes(), payload)
+        self.assertEqual(json.loads((folder / 'input_qa_audit.json').read_text()), audit)
+        with patch.object(embedding, '_get_encoder', return_value=TestEncoder()), \
+             redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            run_job(self.project, job['id'])
+        result = self.bench.job(job['id'])
+        self.assertEqual(result['status'], 'completed')
+        self.assertEqual({row['model'] for row in result['architecture_results']}, {'lightgbm_base', 'random_forest'})
+        summary = json.loads((folder / '08_reporting/eda_summary.json').read_text())
+        self.assertIn('ent_가격', summary['missing_entity_columns'])
+        self.assertFalse((folder / '03_primary/shop_qa_clean.parquet').exists())
+        self.assertEqual(input_path.read_bytes(), payload)
+
+    def test_bad_parquet_upload_is_rejected_without_saved_file(self):
+        """확장자만 바꾼 파일·규격 오류·중복·잘못된 구분은 학습 전에 설명과 함께 거절한다."""
+        frame = fixture_qa()
+        cases = [
+            ('누락', frame.drop(columns=['qa_id']), '필수 컬럼 누락'),
+            ('자료형', frame.assign(reply_has_fact='False'), '자료형 오류'),
+            ('학습만', frame[frame.split == 'T'], '모두 필요'),
+            ('검증 상담 부족', frame[(frame.split == 'T') | frame.qa_id.eq('V|식품|0|1')], 'val 또는 test'),
+            ('중복', pd.concat([frame, frame.iloc[:1]], ignore_index=True), '검수 실패'),
+            ('빈 문의', frame.assign(text=''), '검수 실패'),
+            ('빈 정규문', frame.assign(norm=''), '보조 값 누락'),
+            ('무한 순번', frame.assign(seq=float('inf')), '보조 값 누락'),
+            ('빈 표', frame.iloc[:0], '비었습니다'),
+        ]
+        app = FastAPI(); register_editor(app, self.project, enabled=True)
+        with TestClient(app) as client:
+            for name, bad, message in cases:
+                with self.subTest(name=name):
+                    dataset, response, _ = self.upload_qa(client, bad, name)
+                    self.assertEqual(response.status_code, 400, response.text)
+                    self.assertIn(message, response.json()['detail'])
+                    folder = self.bench.inputs / dataset['id']
+                    self.assertEqual(list((folder / 'qa').iterdir()), [])
+                    self.assertEqual(json.loads((folder / 'dataset.json').read_text())['files'], [])
+                    with self.assertRaisesRegex(ValueError, '먼저 완료'):
+                        self.bench.source('upload-' + dataset['id'])
+            dataset = self.bench.create_dataset('가짜', kind='processed')
+            response = client.post(f'/editor/api/workbench/datasets/{dataset["id"]}/files',
+                                   params={'filename': 'fake.parquet', 'split': 'qa'}, content=b'not parquet',
+                                   headers={'Content-Type': 'application/octet-stream'})
+            self.assertEqual(response.status_code, 400); self.assertIn('올바른 Parquet', response.text)
+
+    def test_parquet_upload_does_not_mix_formats_or_overwrite_registered_data(self):
+        """자료 형식·한 파일 제한·경로 접근을 검사하고 두 전처리 실험의 입력을 분리한다."""
+        app = FastAPI(); register_editor(app, self.project, enabled=True)
+        with TestClient(app) as client:
+            a, response, payload = self.upload_qa(client)
+            self.assertEqual(response.status_code, 200, response.text)
+            b, response, _ = self.upload_qa(client, fixture_qa().assign(text=lambda f: f.text + ' B', norm=lambda f: f.norm + ' B'), 'QA 전처리 B')
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertNotEqual(self.bench.source('upload-' + a['id'])[1], self.bench.source('upload-' + b['id'])[1])
+            path = f'/editor/api/workbench/datasets/{a["id"]}/files'
+            for filename, split in [('another.parquet', 'qa'), ('../bad.parquet', 'qa'), ('raw.csv', 'train')]:
+                self.assertEqual(client.post(path, params={'filename': filename, 'split': split}, content=payload,
+                                             headers={'Content-Type': 'application/octet-stream'}).status_code, 400)
+            raw = self.bench.create_dataset('원천')
+            with self.assertRaisesRegex(ValueError, 'Train/Validation'):
+                self.bench.upload_target(raw['id'], 'qa.parquet', 'qa')
+            with self.assertRaisesRegex(ValueError, '원천 CSV/ZIP'):
+                self.bench.create_dataset('틀린 형식', kind='arbitrary')
+            self.assertEqual(self.bench.source('upload-' + a['id'])[1].read_bytes(), payload)
 
     def test_uploaded_column_editing_is_scoped_and_previewed(self):
         """새 자료의 컬럼 설정만 저장하고 기본 원천 설정은 그대로 유지해야 한다."""
@@ -367,7 +557,7 @@ class TestWorkbench(unittest.TestCase):
                                                     "xgboost": {"n_estimators": 8, "early_stopping_rounds": 3, "trials": 1},
                                                     "catboost": {"iterations": 9, "early_stopping_rounds": 3, "trials": 1}}})
         queued = json.loads((self.bench.job_path(job["id"]) / "job.json").read_text())
-        self.assertEqual(queued["status"], "queued_qa20261008")
+        self.assertEqual(queued["status"], "queued_structures")
         self.assertEqual(ExperimentWorker(self.project, "cpu").claim().name, job["id"])
         with patch.object(model_nodes, "fit_trial", wraps=model_nodes.fit_trial) as fitted, \
              patch.object(embedding, "_get_encoder", side_effect=AssertionError("후보 재사용에서는 BGE 금지")), \
@@ -381,13 +571,104 @@ class TestWorkbench(unittest.TestCase):
                                  "voting__random_forest__xgboost", "voting__random_forest__catboost", "voting__xgboost__catboost",
                                  "cascade__random_forest__catboost", "cascade__xgboost__catboost"})
         selection = json.loads((self.bench.job_path(job["id"]) / "06_models/research/selection.json").read_text())
-        self.assertEqual(selection["configuration"]["composite_search"], search)
+        self.assertEqual(selection["configuration"]["composite_search"], job["request"]["composite_search"])
         second = selection["models"]["cascade__xgboost__catboost"]["parameters"]["second"]
         self.assertEqual(second, "catboost")
         import joblib
         saved = joblib.load(self.bench.job_path(job["id"]) / "06_models/research/comparison_models.pkl")
         self.assertEqual(type(saved["cascade__xgboost__catboost"].second).__name__, "CatBoostClassifier")
         self.assertTrue(all(row["parameters_json"] for row in result["architecture_results"]))
+
+    def test_rf_then_xgb_manual_structure_is_trained_evaluated_and_saved(self):
+        """실제 RF→XGB를 고른 경계로 실행하고 결과와 모델 파일에서도 그 연결을 확인한다."""
+        self.baseline(); self.ready()
+        from ml_pipeline.pipelines.analysis_reporting import model_nodes
+        search = {'cascade': {'enabled': True, 'first': ['random_forest'], 'second': ['xgboost'],
+                              'routing': 'uncertain', 'boundary_mode': 'fixed', 'boundaries': [[.2,.8]]}}
+        job = self.bench.enqueue({'mode':'compare', 'selected_models':['lightgbm_base'], 'composite_search':search,
+                                 'model_settings': {'lightgbm_base': {'n_estimators':20},
+                                                   'random_forest': {'n_estimators':7,'min_samples_leaf':[2],'max_features':['sqrt']},
+                                                   'xgboost': {'n_estimators':8,'early_stopping_rounds':3,'trials':1}}})
+        with patch.object(model_nodes,'fit_trial',wraps=model_nodes.fit_trial) as fitted, \
+             patch.object(embedding,'_get_encoder',side_effect=AssertionError('저장 후보 비교는 BGE 재실행 금지')), \
+             redirect_stdout(io.StringIO()),redirect_stderr(io.StringIO()):
+            run_job(self.project,job['id'])
+        self.assertEqual({call.args[0] for call in fitted.call_args_list},{'random_forest','xgboost'})
+        result = self.bench.job(job['id']);self.assertEqual(result['status'],'completed')
+        row = next(row for row in result['architecture_results'] if row['model']=='cascade__random_forest__xgboost')
+        parameters = json.loads(row['parameters_json'])
+        self.assertEqual(parameters['members'],['random_forest','xgboost'])
+        self.assertEqual(parameters['boundaries'],[[.2,.8]])
+        self.assertEqual(parameters['routing'],'uncertain')
+        self.assertEqual(parameters['boundary_mode'],'fixed')
+        self.assertEqual(len(json.loads(row['stage_fractions_json'])),2)
+        import joblib
+        saved = joblib.load(self.bench.job_path(job['id'])/'06_models/research/comparison_models.pkl')
+        chain = saved['cascade__random_forest__xgboost']
+        self.assertEqual(type(chain.first).__name__,'RandomForestClassifier')
+        self.assertEqual(type(chain.second).__name__,'XGBClassifier')
+        self.assertEqual(chain.boundaries,[[.2,.8]])
+
+    def test_parameter_sweep_reuses_candidates_and_returns_every_value(self):
+        """진짜 Kedro 실행: 기존 후보만 재사용하고 값별 CSV/그림·요청을 보관한다."""
+        self.baseline();self.ready()
+        request={'mode':'sweep','source':'existing_candidates','parameter_sweep':{'models':{'random_forest':{'parameter':'n_estimators','start':1,'stop':3,'step':1}}},
+                 'model_settings':{'random_forest':{'min_samples_leaf':[2],'max_features':['sqrt']}}}
+        job=self.bench.enqueue(request);folder=self.bench.job_path(job['id'])
+        self.assertEqual(job['pipelines'],['parameter_sweep']);self.assertEqual(job['effective_models'],['random_forest'])
+        self.assertEqual(json.loads((folder/'job.json').read_text())['status'],'queued_parameter_sweep')
+        with patch.object(embedding,'_get_encoder',side_effect=AssertionError('스윕에서 BGE를 실행하면 안 됨')):
+            with redirect_stdout(io.StringIO()),redirect_stderr(io.StringIO()):run_job(self.project,job['id'])
+        result=self.bench.job(job['id']);self.assertEqual(result['status'],'completed')
+        self.assertEqual([row['value'] for row in result['sweep_results']],[1,2,3]);self.assertEqual(result['sweep_summary']['fits'],3)
+        self.assertEqual(result['architecture_results'],[]);self.assertFalse((folder/'06_models/verifier_lgbm.pkl').exists())
+        history=next(row for row in self.bench.history() if row['id']==job['id'])
+        self.assertEqual(history['sweep_points'],3);self.assertNotIn('sweep_results',history)
+        self.assertTrue((folder/'08_reporting/sweep/report/n_estimators.png').is_file())
+        app=FastAPI();register_editor(app,self.project,enabled=True)
+        with TestClient(app) as client:
+            response=client.get('/editor/api/workbench/jobs/'+job['id']+'/sweep.csv');self.assertEqual(response.status_code,200);self.assertIn('random_forest',response.text)
+            self.assertEqual(client.get('/editor/assets/workbench-sweep.js').status_code,200)
+
+    def test_parameter_sweep_requires_an_updated_worker(self):
+        self.baseline();worker=self.ready();worker['capabilities'].remove('parameter_sweep')
+        atomic_json(self.bench.jobs/'workers'/(worker['id']+'.json'),worker)
+        with self.assertRaisesRegex(ValueError,'파라미터 변화 실행기를 업데이트'):
+            self.bench.enqueue({'mode':'sweep','parameter_sweep':{'models':{'random_forest':{'parameter':'n_estimators','start':1,'stop':2,'step':1}}}})
+        with self.assertRaises(ValueError):self.bench.validate({'mode':'compare','parameter_sweep':{'models':{}}})
+
+    def test_raw_rule_snapshot_is_claimed_by_new_worker(self):
+        """원천 규칙을 사본에 남기며 새 실행기만 작업을 가져가도록 한다."""
+        sample=self.bench.demo();self.ready()
+        preprocessing={'rule_name':'규칙 B','method_options':{'remove_punctuation':False},
+                       'rules':{'pairing':{'questions':'last'},'intent_merge':{'배송':'새 배송'}}}
+        queued=self.bench.enqueue({'mode':'full','source':sample['id'],'preprocessing':preprocessing})
+        self.assertEqual(queued['status'],'queued')
+        folder=self.bench.job_path(queued['id'])
+        self.assertEqual(json.loads((folder/'job.json').read_text())['status'],'queued_preprocessing_rules')
+        snapshot=yaml.safe_load((folder/'conf/base/parameters.yml').read_text())
+        self.assertEqual(snapshot['data_processing']['rules'],preprocessing['rules'])
+        self.assertEqual(snapshot['data_processing']['rule_name'],'규칙 B')
+        self.assertEqual(self.bench.job(queued['id'])['status'],'queued')
+        worker=ExperimentWorker(self.project,'cpu');self.assertEqual(worker.claim(),folder)
+        self.bench.cancel(queued['id'])
+
+    def test_old_worker_cannot_accept_raw_rules(self):
+        sample=self.bench.demo();worker=self.ready();worker['capabilities'].remove('preprocessing_rules')
+        atomic_json(self.bench.jobs/'workers'/(worker['id']+'.json'),worker)
+        with self.assertRaisesRegex(ValueError,'전처리 규칙 실행기를 업데이트'):
+            self.bench.enqueue({'mode':'full','source':sample['id']})
+        self.assertEqual(list(self.bench.jobs.glob('*/job.json')),[])
+
+    def test_old_worker_cannot_claim_new_structure_rules(self):
+        """후보군만 아는 실행기는 새로운 투표/단계 설정을 무시하거나 가져가지 못한다."""
+        sample = self.bench.demo();worker = self.ready()
+        worker['capabilities'].remove('composite_structures')
+        atomic_json(self.bench.jobs/'workers'/(worker['id']+'.json'),worker)
+        with self.assertRaisesRegex(ValueError,'구조 설정 실행기를 업데이트'):
+            self.bench.enqueue({'mode':'full','source':sample['id'],'selected_models':['lightgbm_base'],
+                                'composite_search': {'cascade': {'enabled':True,'first':['random_forest'],'second':['xgboost']}}})
+        self.assertEqual(list(self.bench.jobs.glob('*/job.json')),[])
 
     def test_candidate_pools_require_an_updated_worker(self):
         """체크 목록만 아는 옛 실행기가 새 후보군 작업을 가져가지 못하게 한다."""

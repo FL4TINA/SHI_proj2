@@ -1,5 +1,5 @@
 @echo off
-rem Prepare Docker services and open the workbench. No source data is bundled.
+rem Default: CPU workbench. Optional GPU: Start-Workbench.cmd -Gpu.
 title SHI Workbench
 echo [1/6] Starting PowerShell...
 echo Project: %~dp0

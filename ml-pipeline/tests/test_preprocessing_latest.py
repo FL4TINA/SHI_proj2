@@ -11,7 +11,7 @@ import pandas as pd
 
 from ml_pipeline.datasets import ParquetBatchDataset, ParquetBatchSource
 from ml_pipeline.pipelines.data_processing.nodes import prepare_shop_qa, load_shop_csvs, stream_shop_qa, clean_intent_batches
-from ml_pipeline.pipelines.cache_building.nodes import select_model_data, correct_cache_templates
+from ml_pipeline.pipelines.cache_building.nodes import select_model_data, correct_cache_templates, validate_template_fixes
 from ml_pipeline.preprocessing.validation import validate_prepared
 from semcache_core.features import FEATURES
 from semcache_core.preprocessing import too_short, templatize
@@ -114,6 +114,16 @@ class TestLatestPreprocessing(unittest.TestCase):
         self.assertEqual(len(changes),2)
         conflict=pd.concat([fixes,fixes.head(1).assign(수정='다른 수정')])
         with self.assertRaisesRegex(ValueError,'서로 다른 교정'):correct_cache_templates(cache,conflict)
+
+    def test_conflicting_corrections_fail_before_reading_model_data(self):
+        fixes=pd.DataFrame({"원문":["{크기}에요","{크기}에요"],"수정":["{크기}입니다.","{크기}예요."]})
+        def unread_source():
+            raise AssertionError("교정 검수 전에 모델 자료를 읽으면 안 된다")
+            yield None
+        with self.assertRaisesRegex(ValueError,"template_fixes.csv"):
+            select_model_data(unread_source(),{},template_fixes=fixes)
+        consistent=fixes.assign(수정=[" {크기}예요. ","{크기}예요."])
+        self.assertEqual(validate_template_fixes(consistent),{"{크기}에요":"{크기}예요."})
 
     def test_anonymous_markers_and_short_query_rule(self):
         """익명 표시를 빈칸으로 바꾸되 영어 단어를 깨지 않는다. 짧은 문의만 차단한다."""

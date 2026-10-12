@@ -17,7 +17,7 @@ from kedro.framework.hooks import hook_impl
 
 logger = logging.getLogger(__name__)
 # 고객 개별 문의 표/임베딩은 기본 실험 보고서에서 제외한다. 집계와 모델 구성품을 기록한다.
-REPORT_IDS = {"preprocessing_quality", "eda_summary", "eda_report", "experiment_report", "sample_manifest", "verifier_metadata", "thresholds", "test_metrics",
+REPORT_IDS = {"parameter_sweep_results", "parameter_sweep_summary", "parameter_sweep_report", "preprocessing_quality", "eda_summary", "eda_report", "experiment_report", "sample_manifest", "verifier_metadata", "thresholds", "test_metrics",
               "test_comparison", "test_category_rates", "val_curves", "dbscan_parameters", "dbscan_grid", "comparison_selection",
               "comparison_tuning", "comparison_val_curves", "model_comparison", "model_ablation", "model_importance", "backend_simulation"}
 MODEL_INPUT_IDS = ("verifier_model", "cache_entries", "cache_vectors", "verifier_metadata", "thresholds", "test_metrics")
@@ -116,7 +116,7 @@ class RunRecorder:
         web_job = os.getenv("ML_PIPELINE_WEB_JOB_ID", "")
         import re
         if re.fullmatch(r"[a-f0-9]{32}", web_job):
-            from ml_pipeline.web.editor import atomic_json
+            from ml_pipeline.jobs.storage import atomic_json
             self.client.set_tag(self.run_id, "web_job_id", web_job)
             atomic_json(self.project / "data/web_experiments" / web_job / "tracking.json",
                         {"run_id": self.run_id, "experiment_id": self.client.get_run(self.run_id).info.experiment_id, "tracking_uri": self.uri})
@@ -188,6 +188,19 @@ class RunRecorder:
                 self.client.log_artifact(self.run_id, str(path), artifact_path=f"reports/{name}")
                 if path.suffix == ".json":
                     self.log_metrics(json.loads(path.read_text(encoding="utf-8")), name)
+                elif name == "parameter_sweep_results":
+                    import pandas as pd
+                    from mlflow.entities import Metric
+                    # 같은 모델의 점을 step으로 남긴다. 수천 번의 HTTP 요청 대신 묶어서 전송한다.
+                    metrics = []
+                    timestamp = int(time.time() * 1000)
+                    for row in pd.read_csv(path).to_dict("records"):
+                        for metric in ("value", "precision", "hit_rate", "candidate_ap", "candidate_roc_auc", "candidate_accuracy", "candidate_f1", "fit_seconds", "fitted_rounds", "effective_rounds"):
+                            value = row.get(metric)
+                            if isinstance(value, (int, float)) and math.isfinite(value):
+                                metrics.append(Metric(f"sweep.{row['model']}.{metric}", float(value), timestamp, int(row["point"])))
+                    for offset in range(0, len(metrics), 200):
+                        self.client.log_batch(self.run_id, metrics=metrics[offset:offset + 200])
                 elif name in {"model_comparison", "model_ablation"}:
                     import pandas as pd
                     for row in pd.read_csv(path).to_dict("records"):

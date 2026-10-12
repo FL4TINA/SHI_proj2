@@ -46,6 +46,56 @@ class TestModelSelection(unittest.TestCase):
         self.assertEqual(len(composite_specs(["lightgbm_base"], search)), 2)
         with self.assertRaises(ValueError): resolve_models(["lightgbm_base"], composites=False, composite_search=search)
 
+    def test_structures_preserve_vote_rules_stage_order_and_manual_boundaries(self):
+        """모델 이름만 붙이지 않고 결합 방식·3단계 순서·실제 경계를 명세에 보관한다."""
+        search = validate_composite_search({
+            'ensemble': {'enabled': True, 'candidates': ['random_forest', 'xgboost'], 'sizes': [2],
+                         'methods': ['soft_voting', 'hard_voting'], 'weight_mode': 'manual',
+                         'weights': {'random_forest': 1, 'xgboost': 3}, 'vote_threshold': .6, 'tie_policy': 'accept'},
+            'cascade': {'enabled': True, 'stages': [['random_forest'], ['xgboost'], ['catboost']],
+                        'routing': 'below_accept', 'boundary_mode': 'fixed', 'boundaries': [[.2, .8], [.3, .9]]}})
+        specs = composite_specs(['lightgbm_base'], search)
+        self.assertEqual([spec['architecture'] for spec in specs], ['soft_voting', 'hard_voting', 'cascade'])
+        self.assertEqual(specs[1]['weights'], {'random_forest': 1, 'xgboost': 3})
+        self.assertEqual(specs[1]['tie_policy'], 'accept')
+        self.assertEqual(specs[2]['members'], ['random_forest', 'xgboost', 'catboost'])
+        self.assertEqual(specs[2]['boundaries'], [[0., .8], [0., .9]])
+        self.assertEqual(specs[2]['routing'], 'below_accept')
+
+    def test_invalid_structure_rules_are_rejected_before_training(self):
+        """알 수 없는 연결·빈 투표 방식·누락 가중치·경계 역전·과도한 조합을 거절한다."""
+        for search in ({'ensemble': {'methods': ['stacking']}}, {'ensemble': {'weight_mode': []}},
+                       {'ensemble': {'enabled': True, 'methods': []}},
+                       {'ensemble': {'enabled': True, 'weight_mode': 'manual', 'weights': {'logistic': 1}}},
+                       {'ensemble': {'enabled': True, 'weight_mode': 'manual', 'weights': {'random_forest': float('nan')}}},
+                       {'ensemble': {'enabled': True, 'methods': ['hard_voting'], 'vote_threshold': True}}, {'ensemble': {'enabled': True, 'methods': ['hard_voting'], 'tie_policy': []}},
+                       {'cascade': {'stages': [['logistic']]}}, {'cascade': {'routing': 'unknown'}},
+                       {'cascade': {'boundary_mode': []}}, {'cascade': {'enabled': True, 'boundary_mode': 'fixed', 'boundaries': [[.9, .1]]}},
+                       {'cascade': {'enabled': True, 'stages': [list(('logistic','random_forest','xgboost','catboost','lightgbm_base','lightgbm_tuned'))] * 4}}):
+            with self.subTest(search=search), self.assertRaises(ValueError):
+                validate_composite_search(search)
+
+    def test_inactive_numeric_settings_do_not_block_selected_policy(self):
+        """자동·균등 가중치나 자동 경계에서는 보이지 않는 수동 입력을 검사하지 않는다."""
+        search = validate_composite_search({
+            "ensemble": {"enabled": True, "weight_mode": "equal", "weights": {"random_forest": float("nan")},
+                         "weight_candidates": [], "vote_threshold": "unused"},
+            "cascade": {"enabled": True, "boundary_mode": "tune", "boundaries": [[.9, .1]]}})
+        self.assertEqual(search["ensemble"]["weights"], {})
+        self.assertEqual(search["ensemble"]["vote_threshold"], .5)
+        self.assertEqual(search["cascade"]["boundaries"], [[.1, .9]])
+
+    def test_one_sided_cascade_uses_only_the_selected_boundary(self):
+        from ml_pipeline.modeling.composites import cascade_gate
+        import numpy as np
+        for routing, boundaries, expected in [
+            ("below_accept", [["unused", 0.]], [[0., 0.]]),
+            ("above_reject", [[1., "unused"]], [[1., 1.]])]:
+            search = validate_composite_search({"cascade": {"enabled": True, "boundary_mode": "fixed", "routing": routing, "boundaries": boundaries}})
+            self.assertEqual(search["cascade"]["boundaries"], expected)
+            forward, _reject = cascade_gate(np.array([0., .5, 1.]), expected[0], routing)
+            self.assertEqual(forward.tolist(), [True, False, False] if routing == "below_accept" else [False, False, True])
+
     def test_dependencies_and_legacy_defaults(self):
         """명시한 구조의 부품만 추가하며, 옛 설정은 전체 비교를 유지한다."""
         chosen, effective = resolve_models(["cascade_rf_lgb", "cascade_rf_lgb"])

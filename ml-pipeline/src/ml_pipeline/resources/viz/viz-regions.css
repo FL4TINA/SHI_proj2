@@ -1,0 +1,21 @@
+/* 영역 상자가 원래 노드의 마우스 클릭을 가로막지 않게 한다. */.shi-viz-regions { pointer-events: none; }
+/* 영역 제목을 굵게 표시하고 배경 테두리로 글자가 읽히게 한다. */.shi-viz-regions text {
+  font-family: Inter, "Malgun Gothic", sans-serif;
+  font-size: 23px;
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: #101217;
+  stroke-width: 5px;
+  stroke-linejoin: round;
+}
+/* 밝은 Viz 테마에서도 제목과 범례를 읽을 수 있게 맞춘다. */.kui-theme--light .shi-viz-regions text { stroke: #fff; }
+/* 작은 보기 도구는 화면 한쪽에 두고, 거대한 가로 범례는 없앤다. */
+.shi-viz-legend{position:fixed;top:70px;right:20px;z-index:10;width:300px;max-width:calc(100vw - 40px);max-height:calc(100dvh - 95px);overflow-y:auto;padding:16px;border:1px solid #596171;border-radius:12px;background:#161a22f5;color:#f5f7fa;font:13px/1.6 Inter,"Malgun Gothic",sans-serif;box-shadow:0 6px 24px #0003}
+.shi-viz-legend[hidden]{display:none}.shi-viz-legend>strong{display:block;font-size:15px;margin-bottom:10px}.shi-viz-views{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}.shi-viz-legend a{color:inherit;text-decoration:none}.shi-viz-views a{padding:7px 3px;text-align:center;border:1px solid #526077;border-radius:6px;font-size:11px;font-weight:600}.shi-viz-views a:hover,.shi-viz-views a[aria-current=page]{background:#34324a;border-color:#b69cff}.shi-viz-help{font-size:12px;color:#b5bfd1;margin:10px 0 12px}.shi-viz-stages{display:grid;gap:5px}.shi-viz-stages a{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:6px;border:1px solid transparent}.shi-viz-stages a:hover{background:#283140;border-color:#526077}.shi-viz-legend i{width:10px;height:10px;flex-shrink:0;border-radius:3px;background:var(--stage-color)}.shi-viz-all{display:block;margin:10px 0;text-decoration:underline!important;color:#c5b6ff!important}.shi-viz-legend button{background:transparent;border:1px solid #718096;border-radius:5px;color:inherit;cursor:pointer;font:inherit;padding:5px 9px}.shi-viz-tools{display:flex;gap:12px;flex-wrap:wrap;border-top:1px solid #526077;margin-top:12px;padding-top:10px}.shi-viz-legend a:focus-visible,.shi-viz-legend button:focus-visible{outline:2px solid #b69cff;outline-offset:2px}
+.kui-theme--light .shi-viz-legend{background:#fffffff5;color:#17212e}.kui-theme--light .shi-viz-help{color:#526077}.kui-theme--light .shi-viz-views a:hover,.kui-theme--light .shi-viz-views a[aria-current=page]{background:#eee9ff}.kui-theme--light .shi-viz-stages a:hover{background:#edf2fa}.kui-theme--light .shi-viz-all{color:#6040a0!important}
+@media(max-width:800px){.shi-viz-legend{top:58px;right:10px;width:250px;max-width:calc(100vw - 20px);padding:12px}.shi-viz-help{font-size:11px}.shi-viz-stages a{padding:5px 7px}}
+
+/* 요약 단계 색상과 도구 접기로 그래프 공간을 확보한다. */
+.shi-viz-stage rect{stroke:var(--shi-stage-color);fill:color-mix(in srgb,var(--shi-stage-color) 12%,#181c24);stroke-width:1.5px;vector-effect:non-scaling-stroke}.shi-viz-stage text{fill:var(--shi-stage-color)}
+.shi-viz-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}.shi-viz-header strong{font-size:15px}.shi-viz-header button{font-size:11px;padding:3px 8px}.shi-viz-legend--collapsed{width:185px}.shi-viz-legend--collapsed>.shi-viz-header{margin:0}.shi-viz-legend--collapsed>:not(.shi-viz-header){display:none}
+.kui-theme--light .shi-viz-stage rect{fill:color-mix(in srgb,var(--shi-stage-color) 12%,white)}

@@ -31,12 +31,15 @@ def prepare_turns(raw, split=None, offset=0):
     return result
 
 
-def create_pairs(connection):
+def create_pairs(connection, config=None):
     """QA번호별로 정렬한 발화를 작은 묶음으로 읽어 디스크에 짝을 저장한다.
     Q-Q-A-A는 한 쌍, Q-A-Q-A는 두 쌍이다. c→s를 사용하고 단일 QA 상담의 c→c만 복구한다.
     텍스트·엔티티 집계까지 한꺼번에 RAM에 올리지 않는다. 마지막 완전 중복 제거도 디스크 정렬이다.
     """
     import pyarrow as pa
+    from .rules import validate_rules, rule_fingerprint
+    rules = validate_rules(config)
+    grouping = rules["pairing"]
     schema = pa.schema([
         *[(name, pa.string()) for name in ["consult_id", "qa_id", "split", "category", "intent", "sentiment", "text", "reply",
                                           *[f"ent_{e}" for e in ENTITIES], *[f"reply_ent_{e}" for e in ENTITIES], "pairing"]],
@@ -71,7 +74,7 @@ def create_pairs(connection):
             audit["unanswered_question_blocks"] += 1
             return
         pairing = "normal" if question["all_c"] and answer["all_s"] else (
-            "recovered" if question["all_c"] and answer["all_c"] and question["qa_count"] == 1 else "rejected")
+            "recovered" if grouping["recover_speakers"] and question["all_c"] and answer["all_c"] and question["qa_count"] == 1 else "rejected")
         ordered = answer["first_seq"] > question["last_seq"]
         audit["pair_candidates"] += 1
         audit["subsequent_pairs"] += int(q_number > 1)
@@ -85,7 +88,7 @@ def create_pairs(connection):
         split, category, consult, qa = key
         consult_id = "|".join((split, category, consult))
         buffer.append({"consult_id": consult_id, "qa_id": consult_id + "|" + qa + (f"-{q_number}" if q_number > 1 else ""),
-                       "split": split, "category": category, "seq": question["first_seq"], "row_order": question["row_order"],
+                       "split": split, "category": category, "seq": question["selected_seq"], "row_order": question["selected_order"],
                        "intent": question["intent"], "sentiment": question["sentiment"],
                        "text": " ".join(question["texts"]), "reply": " ".join(answer["texts"]),
                        **{f"ent_{e}": "|".join(question["entities"][e]) for e in ENTITIES},
@@ -106,7 +109,8 @@ def create_pairs(connection):
     def block(row):
         return {"texts": [], "entities": {e: {} for e in ENTITIES}, "first_seq": row["seq"], "last_seq": row["seq"],
                 "row_order": row["row_order"], "intent": row["intent"], "sentiment": row["sentiment"],
-                "all_c": True, "all_s": True, "qa_count": row["qa_count"]}
+                "all_c": True, "all_s": True, "qa_count": row["qa_count"], "turn_count": 0,
+                "selected_seq": row["seq"], "selected_order": row["row_order"]}
 
     # 읽는 연결과 저장 연결을 나눠 INSERT 때문에 읽던 결과가 끊어지지 않게 한다.
     reader_connection = connection.cursor()
@@ -139,12 +143,22 @@ def create_pairs(connection):
                     if answer is None:
                         answer = block(row)
                     current = answer
-                current["texts"].append(row["text"])
+                # 순서·화자 검사는 전체 묶음 기준. 텍스트·엔티티는 선택한 문장만 보존한다.
+                choice = grouping["questions" if row["role"] == "q" else "answers"]
+                chosen = choice == "concat" or choice == "last" or current["turn_count"] == 0
+                if choice == "last":
+                    current["selected_seq"], current["selected_order"] = row["seq"], row["row_order"]
+                    current["texts"].clear()
+                    current["entities"] = {e: {} for e in ENTITIES}
+                    current["intent"], current["sentiment"] = row["intent"], row["sentiment"]
+                if chosen:
+                    current["texts"].append(row["text"])
+                current["turn_count"] += 1
                 current["last_seq"] = row["seq"]
                 current["all_c"] &= row["speaker"] == "c"
                 current["all_s"] &= row["speaker"] == "s"
                 for e in ENTITIES:
-                    for value in (row[f"ent_{e}"] or "").split("|"):
+                    for value in ((row[f"ent_{e}"] or "") if chosen else "").split("|"):
                         if value.strip():
                             current["entities"][e][value.strip()] = None
         emit()
@@ -152,15 +166,30 @@ def create_pairs(connection):
         flush_buffer()
     finally:
         reader_connection.close()
+    connection.execute("CREATE VIEW valid_pairs AS SELECT * FROM pair_candidates WHERE ordered AND pairing!='rejected'")
+    # 중복 제거를 꺼도 T에 있는 완전히 같은 QA는 V에서 제외하여 평가 누수를 막는다.
     connection.execute("""
-      CREATE TABLE pairs AS SELECT * EXCLUDE (rank) FROM (
-        SELECT *,row_number() OVER (PARTITION BY category,text,reply ORDER BY CASE WHEN split='T' THEN 0 ELSE 1 END,consult_id,seq,row_order,qa_id) rank
-        FROM pair_candidates WHERE ordered AND pairing!='rejected'
-      ) WHERE rank=1
+      CREATE TABLE safe_pairs AS SELECT * FROM valid_pairs v WHERE v.split='T' OR NOT EXISTS (
+        SELECT 1 FROM valid_pairs t WHERE t.split='T' AND t.category=v.category AND t.text=v.text AND t.reply=v.reply
+      )
     """)
+    if rules["dedup"]["enabled"]:
+        # 열 이름은 validate_rules가 허용한 상수 목록이다. 사용자 SQL을 실행하지 않는다.
+        keys = ",".join(rules["dedup"]["columns"])
+        connection.execute(f"""
+          CREATE TABLE pairs AS SELECT * EXCLUDE (rank) FROM (
+            SELECT *,row_number() OVER (PARTITION BY {keys} ORDER BY CASE WHEN split='T' THEN 0 ELSE 1 END,consult_id,seq,row_order,qa_id) rank
+            FROM safe_pairs
+          ) WHERE rank=1
+        """)
+    else:
+        connection.execute("CREATE TABLE pairs AS SELECT * FROM safe_pairs")
     audit["rows"] = connection.sql("SELECT count(*) FROM pairs").fetchone()[0]
-    audit["duplicates_removed"] = connection.sql("SELECT (SELECT count(*) FROM pair_candidates WHERE ordered AND pairing!='rejected')-count(*) FROM pairs").fetchone()[0]
-    audit["T_V_duplicate_groups"] = connection.sql("SELECT count(*) FROM (SELECT category,text,reply FROM pair_candidates WHERE ordered AND pairing!='rejected' GROUP BY category,text,reply HAVING count(DISTINCT split)>1)").fetchone()[0]
+    audit["duplicates_removed"] = connection.sql("SELECT (SELECT count(*) FROM valid_pairs)-count(*) FROM pairs").fetchone()[0]
+    audit["leakage_rows_removed"] = connection.sql("SELECT (SELECT count(*) FROM valid_pairs)-count(*) FROM safe_pairs").fetchone()[0]
+    audit["T_V_duplicate_groups"] = connection.sql("SELECT count(*) FROM (SELECT category,text,reply FROM valid_pairs GROUP BY category,text,reply HAVING count(DISTINCT split)>1)").fetchone()[0]
+    audit["rules"] = rules
+    audit["rule_sha256"] = rule_fingerprint(config or {})
     return audit
 
 

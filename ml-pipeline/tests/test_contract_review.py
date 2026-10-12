@@ -104,7 +104,9 @@ class TestReviewContract(unittest.TestCase):
     def test_same_embedding_settings_reuse_one_object(self):
         """같은 revision은 BGE를 재사용한다. 다른 revision도 옛 객체를 갑자기 비우지 않는다."""
         settings={'source_mode':'download','model_name':'test-model','revision':'a'*40,'device':'cpu','max_seq_length':32}
-        with patch.object(embedding,'_encoder',None), patch.object(embedding,'_encoder_settings',None), \
+        # 객체 재사용을 검증한다. 다운로드는 별도 검사에서 다루므로 외부 접속을 분리한다.
+        with patch.object(embedding, "resolve_source", side_effect=lambda config: (config["model_name"], True)), \
+             patch.object(embedding,'_encoder',None), patch.object(embedding,'_encoder_settings',None), \
              patch('sentence_transformers.SentenceTransformer',side_effect=lambda *a,**kw:TestEncoder()) as factory:
             old=embedding._get_encoder(settings)
             self.assertIs(old,embedding._get_encoder(dict(settings)))

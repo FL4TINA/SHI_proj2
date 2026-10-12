@@ -10,8 +10,8 @@ analysis:
 # 모델별 학습 조건은 parameters_comparison_<모델>.yml에 있다. 여기서는 결합·분석 공통 조건만 정한다.
 comparison:
   selected_models: null  # null은 전체 비교. 목록이면 선택한 모델과 필수 부품만 실행.
-  composite_search: null  # null은 옛 고정 구조 유지. 후보군 설정이면 해당 조합들을 생성.
-  composites: true  # 두/세 모델 확률 결합과 1차→2차 조건부 계산도 함께 비교.
+  composite_search: null  # null은 옛 구조. 후보·결합 방식·가중치·2~4단계·넘김 조건은 docs/model-comparison.md 참고.
+  composites: true  # 고른 병렬 결합/조건부 단계 구조를 함께 비교.
   run_ablation: true  # 특징 묶음을 빼 보는 실험. 웹 빠른 탐색에서는 생략 가능.
   voting_lgb_weights: [0.25, 0.5, 0.75]  # 결합 비율은 val만 보고 선택.
   cascade_boundaries: [[0.05, 0.8], [0.1, 0.9], [0.2, 0.95]]  # [확실한 거절 미만, 확실한 승인 초과]

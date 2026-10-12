@@ -89,10 +89,11 @@ def _finish_sample(frame):
     return frame.sort_values(["_priority", "qa_id"]).drop(columns="_priority").reset_index(drop=True)
 
 
-def select_model_data(source, config, preprocessing_config=None):
+def select_model_data(source, config, preprocessing_config=None, template_fixes=None):
     """[노드 04] 캐시 구성·판단 모델 학습·기준 선택·최종 평가용 자료를 따로 고른다.
     
-    입력: 전처리 결과(source), 표본 수·seed 등의 config, 컬럼 이름 변경 설정.
+    입력: 전처리 결과(source), 표본 수·seed 등의 config, 컬럼 이름 변경 설정과 교정표.
+    교정표 충돌을 먼저 검사하므로 BGE 임베딩이 끝난 뒤에야 잘못된 교정표를 발견하지 않는다.
     처리:
         1. 이름을 바꾼 컬럼도 모델이 아는 기본 이름으로 읽는다.
         2. 원천 학습 자료 T에서 캐시를 만들 n_build개의 행을 qa_id MD5 순서로 고른다.
@@ -108,6 +109,8 @@ def select_model_data(source, config, preprocessing_config=None):
     이미 정해진 원천 T/V 구분을 유지하면서 V 안의 두 역할을 분리한다.
     같은 상담이 val과 test에 섞이면 정답을 미리 본 효과가 생겨 평가를 믿기 어려워진다.
     max_eval_rows를 지정하면 평가 행 수를 제한하지만 기본값은 V 전체를 두 역할로 사용한다."""
+    if template_fixes is not None:
+        validate_template_fixes(template_fixes)
     source = CanonicalSource(source, preprocessing_config)
     n_build, n_train = int(config["n_build"]), int(config["n_train"])
     if min(n_build, n_train) < 1:
@@ -309,6 +312,23 @@ def build_semantic_cache(clustered, question_vectors, reply_vectors):
     return cache, vectors
 
 
+def validate_template_fixes(fixes):
+    """같은 원문에는 한 가지 교정만 허용한다. 군집 번호는 재학습마다 바뀌므로 기준으로 쓰지 않는다.
+    표본 선택·웹 예약 단계에서도 이 검사를 사용해 임베딩 전에 충돌을 발견한다.
+    같은 수정이 여러 행에 있으면 하나로 취급하며, 내용이 다르면 파일을 고치도록 안내한다."""
+    if not {"원문", "수정"}.issubset(fixes.columns):
+        raise ValueError("template_fixes.csv에는 원문·수정 컬럼이 필요합니다.")
+    manual = {}
+    for original, corrected in zip(fixes["원문"], fixes["수정"]):
+        if not isinstance(original, str) or not isinstance(corrected, str) or not original.strip():
+            continue
+        key, value = original.strip(), corrected.strip()
+        if key in manual and manual[key] != value:
+            raise ValueError(f"같은 원문에 서로 다른 교정이 있습니다: {key[:60]}. data/01_raw/template_fixes.csv의 수정 값을 하나로 맞춰주세요.")
+        manual[key] = value
+    return manual
+
+
 def correct_cache_templates(cache, fixes):
     """[노드 08] 대표 답변 문구를 다듬고 적용한 변경을 기록한다.
     
@@ -325,14 +345,7 @@ def correct_cache_templates(cache, fixes):
     문장을 다듬는 작업이며, 가격·배송일 같은 사실이 맞는지 판단하는 작업은 별도다."""
     cache = cache.copy()
     # 군집 번호는 재군집화 때 바뀐다. 교정은 동일한 원문에 연결한다.
-    manual = {}
-    for original, corrected in zip(fixes["원문"], fixes["수정"]):
-        if not isinstance(original, str) or not isinstance(corrected, str) or not original.strip():
-            continue
-        key = original.strip()
-        if key in manual and manual[key] != corrected:
-            raise ValueError(f"같은 원문에 서로 다른 교정이 있습니다: {key[:60]}")
-        manual[key] = corrected
+    manual = validate_template_fixes(fixes)
     changes = []
     for number in (1, 2):
         column = f"reply{number}"

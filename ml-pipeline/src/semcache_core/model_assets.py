@@ -1,4 +1,4 @@
-"""임베딩 가중치 입구. 모델이 없을 때 허락 없이 다운로드하지 않는다.
+"""임베딩 가중치 입구. 다운로드 허용 모드에서는 없는 모델을 준비하고 완성된 캐시는 재사용한다.
 가중치 폴더는 문장을 벡터로 바꾸는 도구다. data/04_feature의 .npy 결과와 다르다.
 웹은 아래 가벼운 파일 검사만 사용하므로 PyTorch를 불러오지 않는다.
 """
@@ -49,7 +49,11 @@ def validate_folder(folder):
             path = item.get("path", "")
             if not isinstance(path, str) or Path(path).is_absolute() or '..' in Path(path).parts:
                 raise ValueError("모델 모듈 경로를 확인하세요.")
-            if path and not (folder / path / "config.json").is_file():
+            # Normalize는 벡터 길이를 1로 맞추는 계산만 한다. 저장할 가중치나
+            # 설정이 없어서 BGE의 정상 캐시에도 2_Normalize 폴더가 없을 수 있다.
+            # Pooling 등 실제 설정이 필요한 모듈은 계속 누락을 검사한다.
+            needs_config = item.get("type") != "sentence_transformers.models.Normalize"
+            if path and needs_config and not (folder / path / "config.json").is_file():
                 raise ValueError(f"모델 모듈 설정 누락: {path}/config.json")
     return folder
 
@@ -76,6 +80,34 @@ def cached_snapshot(config, project=None):
             try: return validate_folder(path)
             except (OSError, ValueError, TypeError): continue
     return None
+
+
+def download_snapshot(config):
+    """완성된 고정 버전이 있으면 그대로 쓴다. 없거나 불완전할 때만 HF에서 받는다.
+    가중치는 모델 전용 data 폴더에 보관한다. .npy 벡터나 LightGBM 파일과 다르다.
+    다운로드가 실패하면 오류를 전달하며 불완전한 파일을 준비 완료로 처리하지 않는다.
+    """
+    snapshot = cached_snapshot(config)
+    if snapshot is not None:
+        return snapshot
+    from huggingface_hub import snapshot_download
+    options = {}
+    if config['model_name'] == 'BAAI/bge-m3':
+        # SentenceTransformer의 dense 임베딩에 필요한 파일만 받는다.
+        # 다른 실행 형식(ONNX)이나 별도 sparse/ColBERT 가중치는 받지 않는다.
+        options['allow_patterns'] = [
+            '*.json', 'pytorch_model.bin', 'pytorch_model.bin.index.json',
+            'pytorch_model-*.bin', 'model.safetensors', 'model.safetensors.index.json',
+            'model-*.safetensors', '*.model', '*.txt', '*.vocab',
+            '1_Pooling/*',
+        ]
+    path = snapshot_download(repo_id=config['model_name'], revision=config.get('revision'),
+                             cache_dir=config.get('model_cache_dir'), **options)
+    validate_folder(path)
+    snapshot = cached_snapshot(config)
+    if snapshot is None:
+        raise ValueError('다운로드한 모델의 고정 커밋 캐시를 확인할 수 없습니다.')
+    return snapshot
 
 
 @lru_cache(maxsize=8)
@@ -118,13 +150,13 @@ def prepare_local_config(config):
 
 
 def resolve_source(config):
-    """로더에 모델 위치와 오프라인 여부를 넘긴다. 다운로드는 명시적으로 선택한 경우만 허용한다."""
+    """로더에 모델 위치와 오프라인 여부를 넘긴다. download 모드는 캐시를 우선 쓰고 누락된 모델만 준비한다."""
     mode = config.get('source_mode', 'cache_only')
     if mode not in SOURCE_MODES: raise ValueError('embedding.source_mode는 cache_only/download/local 중 하나입니다.')
     if mode == 'local':
         prepared = prepare_local_config(config)
         return str(Path(prepared['local_model_dir']).resolve()), True
-    if mode == 'download': return config['model_name'], False
+    if mode == 'download': return str(download_snapshot(config)), True
     snapshot = cached_snapshot(config)
     if snapshot is None:
         raise FileNotFoundError('임베딩 모델이 없습니다. 작업실에서 기존 모델 폴더 또는 기본 모델 새로 받기를 선택하세요. '

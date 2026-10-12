@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # 앱 코드만 빌드한다. 무거운 설치는 docker/Dockerfile.runtime에 따로 보관한다.
 ARG WEB_RUNTIME_IMAGE=shi-ml-runtime:py313-web-v1
-ARG TRAINING_RUNTIME_IMAGE=shi-ml-runtime:py313-cu126-torch211-v1
+ARG TRAINING_RUNTIME_IMAGE=shi-ml-runtime:py313-cpu-torch211-v1
 
 # 웹 환경 재사용. 코드 설치 때도 외부 패키지를 내려받지 않는다.
 FROM ${WEB_RUNTIME_IMAGE} AS viz
@@ -82,4 +82,4 @@ USER ${PIPELINE_UID}:${PIPELINE_GID}
 RUN python -c "import getpass, os, pwd; from sentence_transformers import SentenceTransformer; assert pwd.getpwuid(os.getuid()).pw_name == 'pipeline'; assert getpass.getuser() == 'pipeline'"
 ENTRYPOINT ["shi-entrypoint"]
 # 컨테이너 시작 때 기본 실행할 명령. docker compose run 뒤 명령을 주면 바꿀 수 있다.
-CMD ["kedro", "run", "--params", "embedding.device=cuda"]
+CMD ["kedro", "run", "--params", "embedding.device=cpu"]

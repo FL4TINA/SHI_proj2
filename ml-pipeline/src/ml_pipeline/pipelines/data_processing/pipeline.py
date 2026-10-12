@@ -25,7 +25,7 @@ def create_pipeline(**kwargs) -> Pipeline:
             outputs="raw_shop_csvs",
             name="load_shop_csvs",
         ),
-        # 02. 짝짓기: 같은 QA번호의 연속 Q와 후속 A를 묶고 중복을 제거한다.
+        # 02. 짝짓기: 같은 QA번호의 Q와 후속 A에 선택한 묶기·중복 규칙을 적용한다.
         # 받는 것: 위에서 확인한 파일 목록 + 전처리 설정.
         # 내놓는 것: 문의·답변 표 shop_qa와 품질 집계 preprocessing_quality. 작은 묶음씩 저장한다.
         # name은 역할 설명에 쓰는 식별자다. 실제 실행 함수는 stream_shop_qa_with_audit다.

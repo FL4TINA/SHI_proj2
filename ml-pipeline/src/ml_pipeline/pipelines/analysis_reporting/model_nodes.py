@@ -1,5 +1,6 @@
 """보고서 3절: 같은 후보·11개 특징으로 모델을 비교하고 특징을 빼 보는 실험.
 튜닝 함수는 test를 아예 받지 않는다. 연구용 모델을 바꿔도 서비스용 verifier_model은 보존한다."""
+from itertools import product
 import json
 import logging
 from functools import partial
@@ -19,13 +20,14 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from threadpoolctl import threadpool_limits
 
-from ml_pipeline.composite_models import SoftVotingClassifier, CascadeClassifier
+from ml_pipeline.modeling.composites import (SoftVotingClassifier, HardVotingClassifier, CascadeClassifier,
+                                          CascadeChainClassifier, voting_scores, cascade_trace)
 from ml_pipeline.features import FEATURES
-from ml_pipeline.model_settings import comparison_defaults, validate_model_settings
-from ml_pipeline.model_selection import resolve_models, composite_specs
+from ml_pipeline.modeling.settings import comparison_defaults, validate_model_settings
+from ml_pipeline.modeling.selection import resolve_models, composite_specs
 from ml_pipeline.pipelines.cache_building.nodes import consultation_bucket
 from ml_pipeline.pipelines.evaluation.nodes import threshold_curve
-from ml_pipeline.threshold_selection import exact_threshold, display_curve
+from ml_pipeline.modeling.thresholds import exact_threshold, display_curve
 
 logger = logging.getLogger(__name__)
 # 보고서의 네 묶음이다. 어느 재료를 빼면 성능이 바뀌는지 같은 조건에서 비교한다.
@@ -63,7 +65,7 @@ def fit_trial(kind, training, names, parameters, verifier, controls=None):
     """모든 단일 모델을 같은 T 내부 약 90%로 학습하여 자료 수를 맞춘다.
     나머지 약 10%는 부스팅 모델의 조기 종료에만 쓴다. 상담 단위로 나누며 val/test를 섞지 않는다."""
     controls = controls or {}
-    stopping = controls.get("early_stopping_rounds", 100)
+    stopping = None if controls.get("disable_early_stopping", False) else controls.get("early_stopping_rounds", 100)
     inner = training["consult_id"].map(lambda value: consultation_bucket(value, 10)).eq(0)
     if training.loc[~inner].empty or training.loc[~inner, "y"].nunique() != 2:
         raise ValueError("공통 학습 자료에 정답·오답이 모두 필요합니다.")
@@ -89,7 +91,7 @@ def fit_trial(kind, training, names, parameters, verifier, controls=None):
                                        task_type="CPU", random_seed=verifier["seed"], thread_count=verifier["n_jobs"],
                                        allow_writing_files=False, verbose=False)
             model.fit(fitting[names], fitting["y"], eval_set=(checking[names], checking["y"]),
-                      early_stopping_rounds=stopping, verbose=False)
+                      early_stopping_rounds=stopping, use_best_model=stopping is not None, verbose=False)
     elif kind == "lightgbm_tuned":
         inner = training["consult_id"].map(lambda value: consultation_bucket(value, 10)).eq(0)
         for subset in (training.loc[~inner], training.loc[inner]):
@@ -99,7 +101,7 @@ def fit_trial(kind, training, names, parameters, verifier, controls=None):
                                    metric="average_precision", random_state=verifier["seed"], n_jobs=verifier["n_jobs"], verbose=-1)
         model.fit(training.loc[~inner, names], training.loc[~inner, "y"],
                   eval_set=[(training.loc[inner, names], training.loc[inner, "y"])],
-                  callbacks=[lgb.early_stopping(stopping, verbose=False)])
+                  callbacks=[lgb.early_stopping(stopping, verbose=False)] if stopping is not None else [])
     else:
         raise ValueError(f"지원하지 않는 비교 모델: {kind}")
     return model
@@ -118,57 +120,75 @@ def tune_composite_models(models, val, target, config, selected_models=None, spe
     for spec in specs:
         required.update(spec.get("members", [spec.get("first"), spec.get("second")]))
     scores = {name: predict_rows(models[name], val, FEATURES) for name in required}
-    weights = config.get("voting_weights", config.get("voting_lgb_weights", [.25, .5, .75]))
-    if any(spec["architecture"] == "soft_voting" for spec in specs):
-        if not weights or any(type(value) not in (int, float) or not np.isfinite(value) or not 0 < value < 1 for value in weights):
-            raise ValueError("앙상블 가중치 후보는 0과 1 사이의 유한한 숫자여야 합니다.")
-    boundaries = config.get("cascade_boundaries", [[.05, .8], [.1, .9], [.2, .95]])
-    if any(spec["architecture"] == "cascade" for spec in specs) and not boundaries:
-        raise ValueError("캐스케이드 경계 후보가 필요합니다.")
+    legacy_weights = config.get("voting_weights", config.get("voting_lgb_weights", [.25, .5, .75]))
+    boundary_candidates = config.get("cascade_boundaries", [[.05, .8], [.1, .9], [.2, .95]])
     keep = val["keep"].to_numpy(dtype=bool)
     for spec in specs:
         name = spec["name"]
-        if spec["architecture"] == "soft_voting":
-            members = spec["members"]
-            # 특정 알고리즘을 우대하지 않는다. 균등 평균과 각 부품 중심 가중치를 모두 val에서 비교한다.
-            # 옛 고정 조합은 마지막 LGB 가중치를 바꾸던 방식을 그대로 재현한다.
-            shares_list = [] if spec.get("legacy") else [[1 / len(members)] * len(members)]
-            focus_indices = [len(members) - 1] if spec.get("legacy") else range(len(members))
-            for focus in focus_indices:
-                for weight in weights:
-                    shares = [(1 - weight) / (len(members) - 1)] * len(members)
-                    shares[focus] = weight
-                    if not any(np.allclose(shares, previous, rtol=0, atol=1e-12) for previous in shares_list):
-                        shares_list.append(shares)
+        members = spec.get("members", [spec.get("first"), spec.get("second")])
+        matrix = np.column_stack([scores[member] for member in members])
+        if spec["architecture"] in {"soft_voting", "hard_voting"}:
+            mode = spec.get("weight_mode", "tune")
+            shares_list = [[1 / len(members)] * len(members)] if mode == "equal" or not spec.get("legacy") else []
+            if mode == "manual":
+                values = np.array([spec["weights"][member] for member in members], dtype=float)
+                shares_list = [(values / values.sum()).tolist()]
+            if mode == "tune":
+                weights = spec.get("weight_candidates", legacy_weights)
+                if not weights or any(type(value) not in (int, float) or not np.isfinite(value) or not 0 < value < 1 for value in weights):
+                    raise ValueError("앙상블 가중치 후보는 0과 1 사이의 유한한 숫자여야 합니다.")
+                focus_indices = [len(members) - 1] if spec.get("legacy") else range(len(members))
+                for focus in focus_indices:
+                    for weight in weights:
+                        shares = [(1 - weight) / (len(members) - 1)] * len(members)
+                        shares[focus] = weight
+                        if not any(np.allclose(shares, previous, rtol=0, atol=1e-12) for previous in shares_list):
+                            shares_list.append(shares)
             best = None
             for index, shares in enumerate(shares_list, 1):
-                probabilities = sum(part * scores[member] for part, member in zip(shares, members))
+                hard = spec["architecture"] == "hard_voting"
+                probabilities = voting_scores(matrix, shares, spec["vote_threshold"], spec["tie_policy"]) if hard else matrix @ shares
                 selected, curve = choose(val, probabilities, target)
-                parameters = {"members": members, "weights": shares}
+                parameters = {"members": members, "weights": shares, "weight_mode": mode}
+                if hard:
+                    parameters.update(vote_threshold=spec["vote_threshold"], tie_policy=spec["tie_policy"])
                 trials.append({"model": name, "trial": index, "parameters": json.dumps(parameters), **selected})
                 if best is None or selected["val_hit_rate"] > best["val_hit_rate"]:
-                    best = {**selected, "features": FEATURES, "parameters": parameters, "fit_seconds": 0., "architecture": "soft_voting"}
-                    winner = SoftVotingClassifier([models[member] for member in members], shares)
+                    best = {**selected, "features": FEATURES, "parameters": parameters, "fit_seconds": 0., "architecture": spec["architecture"]}
+                    parts = [models[member] for member in members]
+                    winner = HardVotingClassifier(parts, shares, spec["vote_threshold"], spec["tie_policy"]) if hard else SoftVotingClassifier(parts, shares)
                     winner_curve = curve
         else:
-            first, second = spec["first"], spec["second"]
+            mode = spec.get("boundary_mode", "tune")
+            routing = spec.get("routing", "uncertain")
+            if mode == "fixed":
+                boundaries = spec["boundaries"]
+                if len(boundaries) == 1:
+                    boundaries = boundaries * (len(members) - 1)
+                plans = [boundaries]
+            else:
+                if not boundary_candidates or len(boundary_candidates) ** (len(members) - 1) > 64:
+                    raise ValueError("캐스케이드 경계 탐색은 구조당 1~64조합입니다. 직접 입력하거나 후보를 줄이세요.")
+                plans = product(boundary_candidates, repeat=len(members) - 1)
             best, best_key = None, None
-            for index, (reject, accept) in enumerate(boundaries, 1):
-                wrapper = CascadeClassifier(models[first], models[second], reject, accept)
-                first_scores = scores[first]
-                middle = keep & (first_scores >= reject) & (first_scores <= accept)
-                combined = np.where(first_scores < reject, -1., first_scores)
-                combined[middle] = scores[second][middle]
+            for index, boundaries in enumerate(plans, 1):
+                boundaries = [list(pair) for pair in boundaries]
+                combined, counts = cascade_trace(matrix, boundaries, routing, keep)
                 selected, curve = choose(val, combined, target)
-                fraction = float(middle.sum() / keep.sum()) if keep.any() else 0.
-                parameters = {"first": first, "second": second, "reject_below": reject, "accept_above": accept}
-                trials.append({"model": name, "trial": index, "parameters": json.dumps(parameters), "val_stage2_fraction": fraction, **selected})
-                # val 채택률이 같으면 2차 호출이 적은 구조를 선택한다. test로 다시 고르지 않는다.
-                key = (selected["val_hit_rate"], -fraction)
+                fractions = [count / keep.sum() if keep.any() else 0. for count in counts]
+                parameters = {"members": members, "first": members[0], "second": members[1], "routing": routing,
+                              "boundary_mode": mode, "boundaries": boundaries,
+                              "reject_below": boundaries[0][0], "accept_above": boundaries[0][1]}
+                trials.append({"model": name, "trial": index, "parameters": json.dumps(parameters),
+                               "val_stage2_fraction": fractions[1], "val_stage_fractions_json": json.dumps(fractions), **selected})
+                # 같은 val 적중률이면 전체 단계 호출 합계가 적은 구조를 선택한다.
+                key = (selected["val_hit_rate"], -sum(fractions))
                 if best_key is None or key > best_key:
                     best_key = key
-                    best = {**selected, "features": FEATURES, "parameters": parameters, "fit_seconds": 0., "architecture": "cascade", "val_stage2_fraction": fraction}
-                    winner, winner_curve = wrapper, curve
+                    best = {**selected, "features": FEATURES, "parameters": parameters, "fit_seconds": 0., "architecture": "cascade",
+                            "val_stage2_fraction": fractions[1], "val_stage_fractions": fractions}
+                    winner = CascadeChainClassifier([models[member] for member in members], boundaries, routing)
+                    winner_curve = curve
         added[name], selections[name] = winner, best
         curves.append(winner_curve.assign(model=name))
     return added, selections, trials, curves
@@ -245,7 +265,7 @@ def tune_comparison_models(train, val, base_model, config, verifier, logistic_co
             models[kind], selections[kind] = winner, best
             _, curve = choose(val, predict_rows(winner, val, FEATURES), target)
             curves.append(curve.assign(model=kind))
-        if any(name.startswith(("voting_", "cascade_")) for name in effective):
+        if composite_specs(requested, config.get("composite_search")):
             added, selected, extra_trials, extra_curves = tune_composite_models(models, val, target, {**config,"min_val_hits":verifier.get("min_val_hits",200)}, specs=composite_specs(requested, config.get("composite_search")))
             models.update(added); selections.update(selected); trials.extend(extra_trials); curves.extend(extra_curves)
         # 특징 제거도 val에서만 통과선을 고른다. test에서는 이미 고른 것을 적용한다.
@@ -310,13 +330,23 @@ def evaluate_comparison_models(models, selection, test):
             seconds = perf_counter() - started
             count = int(test["keep"].sum())
             model = models.get(name)
-            stage2 = model.stage2_count(test.loc[test["keep"], selected["features"]]) if isinstance(model, CascadeClassifier) and count else 0
+            stage_counts = []
+            if isinstance(model, CascadeChainClassifier):
+                stage_counts = model.stage_counts(test.loc[test["keep"], selected["features"]]) if count else [0] * len(model.models)
+                stage2 = stage_counts[1]
+                passes = sum(stage_counts) / count if count else 0.
+            elif isinstance(model, CascadeClassifier):
+                stage2 = model.stage2_count(test.loc[test["keep"], selected["features"]]) if count else 0
+                passes = 1 + stage2 / count if count else 0.
+            else:
+                stage2 = 0
+                passes = len(model.models) if isinstance(model, SoftVotingClassifier) and count else int(name != "similarity" and count > 0)
             fraction = stage2 / count if count else 0.
-            passes = (len(model.models) if isinstance(model, SoftVotingClassifier) else 1 + fraction if isinstance(model, CascadeClassifier) else 0 if name == "similarity" else 1)
             results.append({"model": name, "architecture": selected.get("architecture", "baseline" if name == "similarity" else "single"),
                             "feature_count": len(selected.get("features", [])), "parameters_json": json.dumps(selected.get("parameters", {})), "prediction_seconds": seconds,
                             "prediction_ms_per_query": seconds * 1000 / len(test), "stage2_queries": stage2,
                             "stage2_fraction_candidates": fraction, "model_passes_per_candidate": passes,
+                            "stage_fractions_json": json.dumps([value / count if count else 0. for value in stage_counts]),
                             "serialized_model_bytes": len(pickle.dumps(model, protocol=5)) if model is not None else 0,
                             **measure_model(test, scores, {**selected, "target_precision": selection["target_precision"]})})
     all_results = pd.DataFrame(results)

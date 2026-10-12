@@ -3,7 +3,7 @@
 
 import argparse
 import os
-from importlib.resources import files
+from ml_pipeline.web.assets import resource
 from pathlib import Path
 
 
@@ -18,19 +18,18 @@ def create_app():
     project = Path.cwd()
     load_and_populate_data(project)
     app = create_api_app_from_project(project, autoreload=True)
-    assets = files("ml_pipeline.resources")
     from ml_pipeline.web.editor import register_editor
     register_editor(app, project, enabled=os.environ.get("ML_PIPELINE_EDITOR") == "1")
 
     @app.get("/shi-viz/regions.js", include_in_schema=False)
     async def regions_js():
         """확대·축소에 따라 영역 상자를 그리는 JavaScript 파일을 반환한다."""
-        return Response(assets.joinpath("viz-regions.js").read_text(), media_type="application/javascript")
+        return Response(resource("viz-regions.js").read_text(), media_type="application/javascript", headers={"Cache-Control": "no-store"})
 
     @app.get("/shi-viz/regions.css", include_in_schema=False)
     async def regions_css():
         """영역 상자·제목·범례의 색과 배치를 정하는 CSS를 반환한다."""
-        return Response(assets.joinpath("viz-regions.css").read_text(), media_type="text/css")
+        return Response(resource("viz-regions.css").read_text(), media_type="text/css", headers={"Cache-Control": "no-store"})
 
     @app.middleware("http")
     async def add_regions(request, call_next):
@@ -45,6 +44,7 @@ def create_app():
             '<script defer src="/shi-viz/regions.js"></script></head>'
         )
         headers = {key: value for key, value in response.headers.items() if key.lower() != "content-length"}
+        headers["Cache-Control"] = "no-store"
         return HTMLResponse(content.decode().replace("</head>", extension), headers=headers)
 
     return app

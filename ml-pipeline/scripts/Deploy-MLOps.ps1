@@ -2,13 +2,16 @@
 # -ImportExisting: 저장 모델을 등록한다. -Preview: candidate를 시험용 API로 연다.
 [CmdletBinding()]
 param(
-    [switch]$Cpu, [switch]$ImportExisting, [switch]$Preview,
+    [switch]$Cpu, [switch]$Gpu, [switch]$ImportExisting, [switch]$Preview,
     [switch]$Workbench, [switch]$OpenBrowser,
     # 시작 실패 후 로그를 확인할 때 재빌드 없이 서비스만 다시 시작한다.
     [switch]$SkipBuild,
     # Docker Desktop 응답이 없을 때 계속 기다리는 대신 정해진 시간 뒤 안내한다.
     [ValidateRange(1,120)][int]$DockerTimeoutSeconds = 30
 )
+# 기본 실행은 CPU다. CUDA는 사용자가 -Gpu를 명시할 때만 선택한다.
+if ($Cpu -and $Gpu) { throw 'Choose either -Cpu or -Gpu.' }
+if (-not $Gpu) { $Cpu = $true }
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 Write-Host '[2/6] Checking Docker Desktop...'
@@ -204,10 +207,11 @@ try {
     Write-Host '[3/6] Checking Compose configuration and ports...'
     Invoke-Docker -DockerArgs @('compose','config','--quiet')
     Resolve-ServicePorts -Services @('mlflow','viz','editor')
+    # SkipBuild도 설치 차단을 적용한다. 설치 환경 준비는 전용 BAT로만 수행한다.
+    & (Join-Path $PSScriptRoot 'Build-Runtime.ps1') -CheckOnly -Cpu:$Cpu
     if (-not $SkipBuild) {
         Write-Host '[4/6] Reusing dependencies; building application code...'
         # 환경이 있으면 그대로 쓰고 코드만 빌드한다. 환경 변경은 전용 BAT로 적용한다.
-        & (Join-Path $PSScriptRoot 'Build-Runtime.ps1') -Ensure -Cpu:$Cpu
         Invoke-Docker -DockerArgs @('compose','build','mlflow','viz','editor',$job)
     } else { Write-Host '[4/6] Build skipped; using existing application images.' }
     Write-Host '[5/6] Checking Python and training device...'
@@ -223,6 +227,9 @@ try {
     if ($Workbench) {
         # 웹은 예약만 쓰고 실제 학습은 GPU/CPU 실행기가 담당한다.
         $worker = if ($Cpu) { 'worker-cpu' } else { 'worker' }
+        # 장치를 전환할 때 이전 실행기를 내려 자동 선택이 옛 GPU 실행기로 가지 않게 한다.
+        $oldWorker = if ($Cpu) { 'worker' } else { 'worker-cpu' }
+        Invoke-Docker -DockerArgs @('compose','stop',$oldWorker)
         Write-Host 'Starting training worker...'
         Start-ComposeServices -Services @($worker) -WaitTimeout 180
         Show-ServiceUrl -Service 'editor' -Port '4141' -Path '/editor/workbench'

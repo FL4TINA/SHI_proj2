@@ -1,12 +1,17 @@
 # ML 파이프라인 아키텍처
 
-현재 코드 기준: **ML Pipeline 0.9.2 · Python 3.13 · semcache_core 0.3.1**.
+현재 코드 기준 (2026-10-12 검토): **ML Pipeline 0.9.9 · Python 3.13 · semcache_core 0.3.3**.
 
 **원천 대화에서 재사용할 답변 후보를 만들고, 새 문의에 그 답변을 써도 되는지 판단하는 모델을 학습한다.**
 여러 모델의 성능을 비교하고 검증한 뒤, 백엔드가 읽을 수 있는 버전별 폴더로 전달한다.
 
 이 문서는 `ml-pipeline/`의 구조다. 제품 전체의 FastAPI·React·PostgreSQL 구조와 연결하는 기준은
-[제품 아키텍처 검토](docs/architecture-review.md)에 있다.
+[제품 아키텍처 검토](docs/history/architecture-review.md)에 있다.
+
+
+작업실은 **왼쪽 5단계 사이드바 + 오른쪽 단일 작업 영역**이다. 자료 → 전처리·저장 → 모델 선택(BGE/ML 구분) → 학습 → 결과 비교 순서로 사용한다. 이동은 폼과 실행 예약을 유지하며, 상태 갱신·학습 완료는 화면을 강제로 이동시키지 않는다. URL의 단계는 새로고침 후 복원하지만 미저장 입력값의 복원과는 별개다.
+
+문서 지도는 [설명서 목록](docs/README.md), 파일별 수정 위치는 [코드 구조](docs/reference/code-layout.md), 설치 환경과 앱 이미지 구분은 [Docker 이미지](docs/operations/docker-images.md)를 따른다. 데이터·모델·실험은 `data/`, 개인 설정은 `conf/local/`과 `.env`에 남고 소스 ZIP에 포함되지 않는다.
 
 ## 1. 전체 흐름
 
@@ -16,7 +21,7 @@
 flowchart TB
     subgraph PRE["① 자료 준비 · 전처리"]
         RAW["원천 ZIP / CSV"] --> CLEAN["QA번호 짝짓기 / 중복 제거 / 의도·컬럼 정리"]
-        QA["완성 QA Parquet"] --> SPLIT
+        QA["완성 QA Parquet 업로드"] --> AUDIT["컬럼·자료형·모든 행 검수"] --> SPLIT
         CLEAN --> SPLIT["캐시 구성 / 학습 / 검증 / 테스트 자료"]
     end
     subgraph CACHE["② 임베딩 · 답변 캐시"]
@@ -93,7 +98,8 @@ flowchart TB
 | EDA·모델 비교 | 자료 통계, 여러 모델, 특징 제거 효과, 중요도 비교 | `data/08_reporting/eda/`, `research/` |
 | 전달 | 모델·캐시·기준·검증 자료를 같은 버전으로 묶기 | `data/10_delivery/<버전>/` |
 
-완성 QA Parquet는 재짝짓기 없이 모델 입력으로 연결한다. [2026-10-08 상세 규격](docs/preprocessing-20261008.md).
+완성 QA Parquet는 재짝짓기 없이 모델 입력으로 연결한다. [2026-10-08 상세 규격](docs/history/preprocessing-20261008.md).
+웹 업로드도 원천 CSV/ZIP과 완성 QA Parquet를 구분한다. 완성 QA는 전체 행 검수 후 자료함에 보관하고 `model_training`·`research`로 연결한다. [업로드와 검수 구조](docs/guides/prepared-data.md).
 
 전처리는 작은 묶음과 DuckDB의 디스크 정렬을 사용한다. `ParquetBatchDataset`은 Parquet 결과를 묶음 단위로 다룬다.
 전처리 방법은 `mldata`, `minimal`, `custom` 중 설정으로 선택하며, 추가 방법은 `preprocessing/methods/`에 넣는다.
@@ -111,13 +117,13 @@ PCA 벡터는 군집 구성에 사용하고, 실제 최근접 캐시 검색은 �
 
 비교 모델은 **로지스틱 회귀, 랜덤 포레스트, XGBoost, CatBoost, 기본·튜닝 LightGBM**이다.
 로지스틱 회귀는 스케일링을 포함한다. 모델마다 학습 설정 파일과 전용 학습 방법이 있다.
-추가로 **사용자가 고른 부품 후보군의 앙상블**과 **1차 후보 × 2차 후보 캐스케이드**를 비교한다. 앙상블 조합 크기는 2~6개다.
+추가로 **확률 평균·가중 투표 앙상블**과 **2~4단계 캐스케이드**를 비교한다. 후보 모델과 연결 규칙을 화면에서 정하고 그림으로 확인한다. 앙상블 조합 크기는 2~6개다.
 
 웹에서 모델을 여러 개 체크하면 한 실험 안에서 선택한 모델만 차례로 학습·비교한다.
 기본 LightGBM은 서비스 평가 기준으로 항상 포함하고, 결합 구조의 부품 모델은 자동으로 포함한다.
 단일 모델 목록은 `comparison.selected_models`, 결합 후보군·조합 크기·단계 순서는 `comparison.composite_search`에 저장한다. 후보군 설정이 없으면 옛 고정 조합도 실행할 수 있다.
-앙상블은 가중 평균, 캐스케이드는 중간 점수 구간만 2차 호출한다. 높은 1차 점수도 최종 채택 기준을 따로 적용한다.
-[계산식과 구간 선택](docs/model-comparison.md)을 참고한다.
+앙상블의 가중치는 균등·직접 입력·val 탐색 중 하나다. 캐스케이드는 중간 점수만/상한 이하/하한 이상 넘김을 고르고, 단계별 경계를 직접 정하거나 val로 탐색한다. 예: RF → 0.2~0.8인 문의만 → XGBoost. 높은 단계 점수도 최종 채택 기준을 따로 적용한다.
+[계산식과 구간 선택](docs/models/model-comparison.md)을 참고한다.
 
 현재 백엔드 전달기는 **LightGBM 판정 모델**을 기준으로 한다.
 다른 구조를 운영에 쓰려면 해당 모델의 내보내기·로딩·공식 검증 규격까지 맞춰야 한다.
@@ -222,12 +228,12 @@ MLflow는 각 실행의 설정·입력 지문·지표·보고서·모델 정보�
 ```text
 설치 환경 이미지                    앱 이미지
 Python 3.13 + CUDA/PyTorch + 패키지  → 프로젝트 코드 설치 → 웹·학습 서비스 실행
-환경 변경 때 Build-CUDA.bat          평소 Start-Workbench.cmd
-CPU 환경은 Build-CPU.bat             CPU 실행은 Start-Workbench-CPU.cmd
+CPU 환경 준비 때 Build-CPU.bat       평소 Start-Workbench.cmd (CPU)
+GPU 환경은 Build-CUDA.bat            GPU 실행은 Start-Workbench.cmd -Gpu
 ```
 
 환경이 이미 있고 설치 목록이 맞으면 재사용한다. 첫 실행 또는 환경 변경 때는 다운로드가 필요하다.
-자세한 층 분리·검사 방식은 [설치 환경 설명](docs/runtime-images.md)을 참고한다.
+자세한 층 분리·검사 방식은 [설치 환경 설명](docs/operations/runtime-images.md)을 참고한다.
 
 ## 6. 폴더와 수정 위치
 
@@ -242,11 +248,14 @@ ml-pipeline/
 │  │  ├─ cache_building/           ← 임베딩·군집·답변 캐시
 │  │  ├─ verifier_training/        ← 후보 특징·LightGBM 학습
 │  │  ├─ evaluation/               ← 기준 선택·시험 평가·시뮬레이션
-│  │  └─ analysis_reporting/       ← EDA·여러 모델 비교·보고서
+│  │  ├─ analysis_reporting/       ← EDA·여러 모델 비교·보고서
+│  │  └─ parameter_sweep/          ← 값별 반복 학습·검증 곡선
 │  ├─ preprocessing/methods/       ← 교체 가능한 전처리 방법
-│  ├─ web/                        ← 편집기·작업실·학습 worker
+│  ├─ modeling/                   ← 모델 조건·후보 구조·채택선·스윕 공통 도구
+│  ├─ jobs/                       ← 학습·전처리 실행기·공통 상태/저장
+│  ├─ web/                        ← 편집기·작업실 서비스, routes/에 HTTP API
 │  ├─ mlops/                      ← MLflow·등록·전달·교체 검증
-│  └─ threshold_selection.py       ← 실제 검증 점수로 기준 선택
+│  └─ resources/                  ← editor/·workbench/·eda/·viz/ 화면 파일
 ├─ src/semcache_core/              ← 백엔드 공유 판정 코드
 ├─ requirements/                  ← 설치 목록
 ├─ docker/                        ← 설치 환경·컨테이너 시작 코드
@@ -334,16 +343,32 @@ result = engine.recommend(text="영업시간 알려주세요", category="매장�
 실제 공식 10건·기대값, 최종 모델·기준, 백엔드 연결 주소를 담당자와 확정해야 운영 전달·교체를 완료할 수 있다.
 현재 작업 공간에는 제품 백엔드·프런트엔드 코드가 없으므로 제품 전체 연결 완료를 의미하지 않는다.
 
-세부 절차: [전달·교체 규격](docs/handoff.md) · [판정 패키지](docs/core.md) · [MLOps](docs/mlops.md).
+세부 절차: [전달·교체 규격](docs/contracts/handoff.md) · [판정 패키지](docs/reference/core.md) · [MLOps](docs/operations/mlops.md).
 
 ## 8. 더 읽을 문서
 
-- [작업실 사용법](docs/workbench.md): 자료 선택·실험 실행·비교.
-- [노드 설명](docs/nodes.md): 함수별 입력·작업·출력.
-- [모델 설정](docs/model-settings.md): 모델마다 다른 조건 편집.
-- [제품 아키텍처 검토](docs/architecture-review.md): 제품 역할과 파이프라인 역할의 연결.
+- [작업실 사용법](docs/guides/workbench.md): 자료 선택·실험 실행·비교.
+- [노드 설명](docs/reference/nodes.md): 함수별 입력·작업·출력.
+- [모델 설정](docs/models/model-settings.md): 모델마다 다른 조건 편집.
+- [제품 아키텍처 검토](docs/history/architecture-review.md): 제품 역할과 파이프라인 역할의 연결.
 - [문서 목록](docs/README.md): 나머지 사용법 찾아보기.
 
 ## 임베딩 모델 준비
 
-전체 학습 예약 전에 완성된 모델 캐시를 확인한다. 없으면 작업실에서 로컬 폴더 또는 다운로드를 선택한다. 웹은 파일 목록만 검사하고, 학습 실행기가 다운로드/파일 지문을 처리한다. 선택은 실험 설정에 저장된다. 빠른 비교는 기존 벡터를 사용한다. 자세한 경로와 백엔드 조건은 [임베딩 모델 안내](docs/embedding-models.md).
+전체 학습 예약 전에 완성된 모델 캐시를 확인한다. 없으면 작업실에서 로컬 폴더 또는 다운로드를 선택한다. 웹은 파일 목록만 검사하고, 학습 실행기가 다운로드/파일 지문을 처리한다. 선택은 실험 설정에 저장된다. 빠른 비교는 기존 벡터를 사용한다. 자세한 경로와 백엔드 조건은 [임베딩 모델 안내](docs/models/embedding-models.md).
+
+사용자 전처리 규칙은 [규칙 편집·A/B 비교 안내](docs/guides/preprocessing-rules.md)를 참고하세요. 짝짓기·문장 정리·답변 틀·중복·의도 통합을 화면에서 고르고, 규칙을 저장하여 같은 실행 코드로 미리보기·전체 처리를 합니다.
+
+## 파라미터 변화 비교
+
+```mermaid
+flowchart LR
+    T[기존 T 후보] --> S[선택 모델 × 범위의 모든 값 학습]
+    C[항목·시작·끝·간격 / 나머지 고정 조건] --> S
+    S --> V[같은 val 후보로 지점별 평가]
+    V --> R[그래프 · CSV · PNG · MLflow 지점 기록]
+```
+
+`parameter_sweep`은 T/val 후보와 설정만 입력으로 받는다. 전처리·임베딩을 반복하지 않으며 test를 읽지 않는다. 모든 점은 새 모델의 독립 학습이다. 결과는 실험별 `08_reporting/sweep/`에 저장하고 서비스 모델로 자동 등록·교체하지 않는다. [화면·평가 조건·코드 위치](docs/models/parameter-sweep.md).
+
+코드의 실제 수정 위치·호환 입구는 [코드 구조 안내](docs/reference/code-layout.md)에 정리했다.

@@ -2,7 +2,6 @@
 파일 앞부분의 제한된 행만 읽어 메모리 사용량을 줄이고, 표본 범위를 결과에 함께 표시한다."""
 
 from datetime import datetime, timezone
-from importlib.resources import files
 import json
 from pathlib import Path
 
@@ -114,6 +113,19 @@ class EDA:
             if state.get("status") == "completed" and path.is_file():
                 entries.append({"id": f"job:{record.parent.name}", "label": f"웹 전처리 · {state.get('created', '')} · {record.parent.name[:8]}",
                                 "kind": "parquet", "path": path, "unit": "문의·답변 쌍"})
+        # 작업실에 올린 완성 QA도 같은 화면에서 길이·분포·빈 값을 살펴볼 수 있다.
+        # 경로를 직접 입력받지 않고 작업실이 등록한 자료 ID로만 찾는다.
+        from ml_pipeline.web.workbench import Workbench
+        workbench = Workbench(self.editor.project)
+        for item in workbench.datasets():
+            if item["id"] != "latest_qa" and not item["id"].startswith("upload-"):
+                continue
+            if item["kind"] != "processed" or item.get("ready") is False:
+                continue
+            _, path, _ = workbench.source(item["id"])
+            if path.is_file():
+                entries.append({"id": item["id"], "label": "완성 QA · " + item["name"],
+                                "kind": "parquet", "path": path, "unit": "문의·답변 쌍"})
         return entries
 
     def analyze(self, dataset_id, limit=10000):
@@ -207,36 +219,6 @@ class EDA:
 
 
 def register_eda(app, editor, checked):
-    """EDA 화면과 데이터 목록·통계·모델 보고서 조회 API를 앱에 연결한다.
-    주소가 /editor 아래에 있으므로 편집기의 접근 검사도 함께 적용된다."""
-    from fastapi.responses import HTMLResponse
-
-    service = EDA(editor)
-
-    @app.get("/editor/eda", response_class=HTMLResponse)
-    def page():
-        """EDA 화면의 HTML 파일을 반환한다. 실제 그래프 값은 별도 조회 API에서 읽는다."""
-        return files("ml_pipeline.resources").joinpath("eda.html").read_text()
-
-    @app.get("/editor/api/eda/datasets")
-    def datasets():
-        """화면 선택 목록에 필요한 자료 ID·이름·형식·행 단위를 반환한다."""
-        return [{key: item[key] for key in ("id", "label", "kind", "unit")} for item in checked(service.datasets)]
-
-    @app.get("/editor/api/eda/profile")
-    def analyze(dataset: str, limit: int = 10000):
-        """화면에서 선택한 자료와 행 수 제한을 확인하고 표본 통계를 반환한다."""
-        return checked(service.analyze, dataset, limit)
-
-    @app.get("/editor/api/eda/reports")
-    def reports():
-        """저장된 모델 평가 보고서를 조회해 EDA 화면에 보낸다."""
-        return checked(service.reports)
-
-    @app.get("/editor/api/eda/files/{group}/{name}")
-    def report_file(group: str, name: str):
-        """완성된 보고서의 그림은 화면에 표시하고 표·문서는 다운로드한다."""
-        from fastapi.responses import FileResponse
-        target = checked(service.report_file, group, name)
-        return FileResponse(target, media_type="image/png" if target.suffix == ".png" else None,
-                            filename=None if target.suffix == ".png" else target.name)
+    """기존 등록 함수 연결. HTTP 주소의 실제 정의는 routes/eda.py에 있다."""
+    from ml_pipeline.web.routes.eda import register_eda as register
+    return register(app, editor, checked)

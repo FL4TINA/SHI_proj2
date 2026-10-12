@@ -44,7 +44,7 @@ class DecisionEngine:
                                "prefix": (meta.get("encoder") or {}).get("prefix", "")}
         # 로컬 모델로 학습했다면 백엔드도 같은 파일을 써야 한다. 컨테이너 경로는 전달 규격에 넣지 않는다.
         weights = (meta.get("encoder") or {}).get("weights_sha256")
-        self.encoder_config["source_mode"] = os.getenv("SERVING_EMBEDDING_SOURCE", "cache_only")
+        self.encoder_config["source_mode"] = os.getenv("SERVING_EMBEDDING_SOURCE", "download")
         if weights:
             self.encoder_config.update(source_mode="local", local_model_dir=os.getenv("SERVING_EMBEDDING_PATH", ""), weights_sha256=weights)
         if device is not None:

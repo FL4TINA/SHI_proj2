@@ -16,6 +16,7 @@ class PreprocessingMethod:
     세 메서드가 옵션을 자동 전달하므로 노드는 선택한 방법의 구현을 직접 알 필요가 없다."""
     module: ModuleType
     options: dict
+    intent_overrides: dict
 
     def normalize(self, text):
         """입력: 문의 문장. 선택한 방법 파일의 normalize에 옵션을 함께 전달한다.
@@ -30,7 +31,11 @@ class PreprocessingMethod:
     def clean_intents(self, qa, intent_merge):
         """입력: 문의·답변 표와 의도 통합표.
         선택한 방법의 clean_intents에 옵션을 전달하고 정리된 표를 돌려준다."""
-        return self.module.clean_intents(qa, intent_merge, self.options)
+        result = self.module.clean_intents(qa, {**intent_merge, **self.intent_overrides}, self.options)
+        # 최소 정리는 기본 통합표를 쓰지 않는다. 사용자가 직접 추가한 표는 명시적 요청으로 적용한다.
+        if not self.module.__name__.endswith(".mldata") and self.intent_overrides:
+            result["intent_clean"] = result["intent_clean"].replace(self.intent_overrides)
+        return result
 
 
 def load_method(config=None):
@@ -43,6 +48,8 @@ def load_method(config=None):
     name = config.get("method", "mldata")
     if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", name):
         raise ValueError("data_processing.method에는 방법 파일 이름을 넣으세요. 예: mldata")
+    from .rules import validate_rules
+    validate_rules(config)
     options = config.get("method_options", {})
     if not isinstance(options, dict):
         raise ValueError("data_processing.method_options는 설정 사전이어야 합니다.")
@@ -57,4 +64,4 @@ def load_method(config=None):
         if not callable(getattr(module, function, None)):
             raise ValueError(f"전처리 방법 {name}에 {function} 함수가 필요합니다.")
     logger.info("전처리 방법: %s; 옵션: %s", name, options)
-    return PreprocessingMethod(module, dict(options))
+    return PreprocessingMethod(module, dict(options), dict(config.get("rules", {}).get("intent_merge", {})))
