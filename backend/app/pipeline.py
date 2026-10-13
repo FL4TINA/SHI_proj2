@@ -32,6 +32,9 @@ REASONS = {
     "unfilled_slots": "답장 틀의 빈칸(메뉴·가격 등)을 채울 수 없음",
 }
 
+# 가까운 캐시의 적중 확률이 이보다 낮으면 그 답장 틀을 LLM 참고 답장으로 넣지 않는다 (2026-10-13, 토큰 절약)
+REFERENCE_MIN_PROB = 0.3
+
 # 하루 LLM 비용 한도를 넘었을 때 LLM 대신 주는 답장 초안. 사장님이 그대로 보내도 어색하지 않은 문장
 FALLBACK_REPLY = "문의 주셔서 감사합니다. 확인 후 안내드리겠습니다."
 
@@ -213,7 +216,9 @@ def handle_message(
     templates, conflicts = drop_weekday_conflicts(text, templates)
     # 택배 배송이 없는 가게(음식점·카페 등)에는 출고·택배 이야기의 답장 틀을 쓰지 않는다 (profiles.py)
     templates, shipping_dropped = drop_shipping_templates(category, templates)
-    references = [t["text"] for t in templates]
+    # LLM 참고 답장: 적중 확률이 아주 낮으면 대개 엉뚱한 답장이라 넣지 않는다 (입력 토큰 절약)
+    use_references = result is not None and (result.hit_prob is None or result.hit_prob >= REFERENCE_MIN_PROB)
+    references = [t["text"] for t in templates] if use_references else []
     # 가게 정보(택배사)·메뉴 표로 알 수 있는 빈칸을 채운다
     suggestions = fill_templates(category, templates[:2], text)
     blocked_by = "no_shipping" if shipping_dropped and not templates else None

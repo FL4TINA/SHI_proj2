@@ -61,11 +61,12 @@ export const INQUIRY_LABELS = {
   question: '문의',
 }
 
-// 사장님이 누른 버튼 (백엔드 feedback action)
+// 사장님이 누른 버튼 (백엔드 feedback action). auto는 버튼이 아니라 자동 답장으로 보낸 기록
 export const FEEDBACK_LABELS = {
   template_1: '캐시 답장 1 사용',
   template_2: '캐시 답장 2 사용',
   llm: 'AI 답장 사용',
   edited: '수정 후 사용',
   reject: '거절',
+  auto: '자동 답장',
 }

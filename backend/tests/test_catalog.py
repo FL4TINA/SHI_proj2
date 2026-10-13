@@ -9,6 +9,7 @@ from app.profiles import (
     catalog_text,
     demo_categories,
     drop_shipping_templates,
+    fill_all_slots,
     fill_from_catalog,
     get_catalog,
     get_profile,
@@ -42,17 +43,23 @@ def test_mentioned_items(category, text, names):
 
 def test_catalog_text_details_only_mentioned_items():
     text = catalog_text("카페", "딸기라떼 있나요?")
-    assert text.startswith("[메뉴·판매 품목]")
-    assert "- 딸기라떼 6,000원 · 옵션: 아이스만 · 상태: 계절 한정(12~4월), 지금은 판매하지 않음" in text
-    assert "- 아메리카노 4,000원\n" in text  # 안 나온 품목은 이름·가격만
-    assert "- 홀케이크(1호) 32,000원 (예약 주문 (2일 전 예약 필수))" in text  # 판매 중이 아니면 상태를 짧게
+    lines = text.split("\n")
+    assert lines[0] == "[메뉴·판매 품목] (가격 단위: 원)"
+    assert lines[1] == "- 딸기라떼 6,000: 아이스만, 계절 한정(12~4월), 지금은 판매하지 않음"  # 나온 품목은 자세히
+    # 나머지는 한 줄로 묶는다. 판매 중이 아니거나 덧붙일 말이 있으면 괄호로 짧게
+    assert lines[2].startswith("그 밖: 아메리카노 4,000 · 카페라떼 4,500 · ")
+    assert "치즈케이크 6,500(하루 10조각 한정)" in lines[2] and "홀케이크(1호) 32,000(예약 주문 (2일 전 예약 필수))" in lines[2]
+    assert len(lines) == 3
+    # 나온 품목이 없으면 "그 밖:" 없이 전체 한 줄
+    assert catalog_text("음식점", "안녕하세요").split("\n")[1].startswith("김치찌개 9,000 · 된장찌개 8,500")
     assert catalog_text("가구인테리어", "소파") == ""
 
 
 def test_prompt_has_catalog_and_concrete_rules():
     system = build_messages("음식점", [{"role": "customer", "text": "아이가 먹을 메뉴 있어요?"}], "계란찜은요?", [])[0]["content"]
-    assert "[메뉴·판매 품목]" in system and "- 계란찜 4,000원 · 상태: 판매 중 · 특징: 맵지 않음" in system
-    assert "있는 정보로 답할 수 있으면" in system and "보통 일정으로 안내한다" in system
+    assert "[메뉴·판매 품목]" in system and "- 계란찜 4,000: 판매 중, 맵지 않음, 아이가 먹기 좋음" in system
+    assert "메뉴 표에 있는 사실" in system and "구체적으로 답한다" in system
+    assert "보통 일정으로 안내하고" in system
     assert "배달은 보통 30~40분" in system  # 가게 정보(음식점 배달 시간)
     assert "[메뉴·판매 품목]" not in build_messages("가구인테리어", [], "소파 있어요?", [])[0]["content"]
 
@@ -80,6 +87,36 @@ def test_fill_from_catalog(category, query, template, filled):
 ])
 def test_auto_sendable(category, query, text, sendable):
     assert auto_sendable(category, text, query) is sendable
+
+
+@pytest.mark.parametrize(("text", "sendable"), [
+    # {날짜}는 "내일"이 맞는 미래 이야기 하나일 때만 공통 값으로 채운다 (2026-10-13 캐시 93개 조사)
+    ("주문 건은 {날짜} 발송 예정입니다.", True),
+    ("{날짜} 출고해 드리겠습니다.", True),
+    ("고객님의 주문 건은 {날짜} 출고되었고, 운송장 조회해 보니 {날짜} 배송 완료로 확인됩니다.", False),  # 두 번, 지난 일
+    ("주문하신 상품 {날짜} 정상 출고하였으나 택배사 사정으로 인해 지연된 것 같습니다.", False),  # 지난 일
+    ("주문해 주신 상품 배송은 {날짜} 정도 소요되며 빠르게 출고될 수 있도록 노력하겠습니다.", False),  # 기간
+    ("현재 제품이 일시 품절되어 {날짜} 중순쯤 재입고될 예정입니다.", False),  # 달의 시기
+    ("유통기한은 {날짜} 이후 상품입니다.", False),
+    ("주문해 주신 상품은 오늘 출고됩니다. 출고 다음 날인 내일 {날짜} 중으로 수령 가능하실 것 같습니다.", False),  # "내일 {날짜}"
+    # {시간}은 주문·결제·출고·영업 마감 이야기일 때만, 지난 일이 아닐 때만
+    ("당일 {시간} 이전에 결제 완료해 주시면 확인하여 출고해 드리고 있어요.", True),
+    ("금일 {시간}까지 진행 예정입니다", False),  # 행사 시각
+    ("상품 하자로 인한 교환 건은 이미 {시간}에 주문서가 넘어가서 어제 출고 처리되었습니다.", False),
+])
+def test_auto_sendable_date_and_time(text, sendable):
+    assert auto_sendable("식품", text, "언제 와요?") is sendable
+
+
+@pytest.mark.parametrize(("category", "text", "filled"), [
+    ("식품", "오늘 구매하시면 내일 발송되어 {날짜}에 수령이 가능해요.", "오늘 구매하시면 내일 발송되어 모레 수령이 가능해요."),
+    ("식품", "네, 오늘 출고해서 {날짜} 받으실 수 있도록 하겠습니다.", "네, 오늘 출고해서 내일 받으실 수 있도록 하겠습니다."),
+    ("음식점", "밤 {시간}까지 영업해요.", "밤 9시까지 영업해요."),  # "밤 오후 9시" 방지
+    ("식품", "주문하신 {상품명}이 입고일이 미뤄졌습니다.", "주문하신 상품이 입고일이 미뤄졌습니다."),  # "주문하신 주문하신 상품"
+    ("식품", "{상품명} 상품은 지금 주문하시면 됩니다.", "주문하신 상품은 지금 주문하시면 됩니다."),  # "주문하신 상품 상품"
+])
+def test_fill_all_slots_reads_naturally(category, text, filled):
+    assert fill_all_slots(category, text) == filled
 
 
 def test_drop_shipping_templates():
@@ -131,6 +168,32 @@ def test_catalog_fills_cache_reply(settings):
 def test_unfilled_fact_slot_goes_to_llm_in_auto_reply(settings):
     body = _send(settings, "음식점", "몇 시까지 하시나요?", FixedVerifier("{숫자}시요"))
     assert body["source"] == "llm" and body["reason"] == "unfilled_slots"
+
+
+class MissVerifier:
+    """미적중 + 가까운 캐시의 답장 틀 (적중 확률을 정해서)."""
+
+    name, model_version = "fake", "test-1"
+
+    def __init__(self, hit_prob):
+        self.hit_prob = hit_prob
+
+    def recommend(self, text, category, threshold):
+        return VerifyResult(hit=False, hit_prob=self.hit_prob, reason="below_threshold",
+                            templates=[{"text": "네, 가능합니다.", "slots": []}])
+
+
+@pytest.mark.parametrize(("hit_prob", "references"), [(0.1, []), (0.29, []), (0.3, ["네, 가능합니다."]), (0.6, ["네, 가능합니다."])])
+def test_reference_templates_only_when_prob_is_not_too_low(settings, hit_prob, references):
+    # 적중 확률이 아주 낮은 캐시의 답장은 대개 엉뚱해서 LLM 참고 답장에 넣지 않는다 (입력 토큰 절약)
+    app = create_app(settings)
+    app.state.models.verifier = MissVerifier(hit_prob)
+    client = TestClient(app)
+    conversation_id = client.post("/api/conversations", json={"category": "카페"}).json()["conversation_id"]
+    decision_id = client.post(
+        f"/api/conversations/{conversation_id}/messages", json={"text": "포장 되나요?", "category": "카페"}
+    ).json()["decision_id"]
+    assert app.state.store.get_decision(decision_id).reference_templates == references
 
 
 def test_unfilled_slot_is_kept_for_owner_when_auto_reply_off(settings):

@@ -25,8 +25,8 @@ def test_prompt_includes_category_profile():
     system = build_messages("식품", [], "언제 와요?", [])[0]["content"]
     assert "[업종 답장 가이드]" in system and "알레르기 문의는 성분표 확인을 권한다" in system
     assert "- 택배사: CJ대한통운" in system and "- 출고 마감: 오후 2시 이전" in system
-    assert "가게 정보에 없는 사실은 지어내지 말고" in system
-    assert "가게 정보의 보통 일정으로 안내한다" in system  # "언제 오나요"를 "확인 후 안내"로 미루지 않게
+    assert "거기에 없는 사실은 지어내지 않는다" in system
+    assert "가게의 보통 일정으로 안내하고" in system  # "언제 오나요"를 "확인 후 안내"로 미루지 않게
 
 
 def test_hospital_guide_forbids_diagnosis():

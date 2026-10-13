@@ -18,7 +18,7 @@ def test_cost_formula(settings):
 def test_prompt_keeps_slot_braces_and_user_text():
     messages = build_messages("꽃집", [{"role": "customer", "text": "안녕하세요"}], "가격이 {얼마}죠? $100?", [])
     assert "{날짜}" in messages[0]["content"]
-    assert '{"reply": "답장 문장", "slots": ["날짜"]}' in messages[0]["content"]
+    assert '{"reply": "답장", "slots": ["날짜"]}' in messages[0]["content"]
     assert "가격이 {얼마}죠? $100?" in messages[1]["content"]
     assert "고객: 안녕하세요" in messages[1]["content"]
 

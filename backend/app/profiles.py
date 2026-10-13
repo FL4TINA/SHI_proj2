@@ -109,24 +109,29 @@ def mentioned_items(category: str, text: str) -> list[dict]:
 
 
 def catalog_text(category: str, context: str = "") -> str:
-    """LLM 지시문에 넣을 메뉴 표. context(문의·최근 대화)에 나온 품목은 옵션·상태·특징까지, 나머지는 이름·가격 한 줄.
+    """LLM 지시문에 넣을 메뉴 표. context(문의·최근 대화)에 나온 품목은 한 줄씩 옵션·상태·특징까지,
+    나머지는 "이름 가격"을 한 줄로 묶는다 (토큰 절약, 2026-10-13: 한 품목 한 줄일 때보다 약 40% 적다).
 
-    메뉴 표가 없는 업종이면 빈 글. 토큰을 아끼려고 전체를 자세히 넣지 않는다.
+    메뉴 표가 없는 업종이면 빈 글.
     """
     items = get_catalog(category)
     if not items:
         return ""
     detailed = {id(item) for item in mentioned_items(category, context)}
-    lines = ["[메뉴·판매 품목]"]
+    lines = ["[메뉴·판매 품목] (가격 단위: 원)"]
+    others = []
     for item in items:
-        line = f"- {item['name']} {won(item['price'])}"
+        price = f"{item['price']:,}"
         if id(item) in detailed:
-            parts = [f"옵션: {item['options']}" if item.get("options") else "", f"상태: {item['status']}",
-                     f"특징: {item['notes']}" if item.get("notes") else ""]
-            line += " · " + " · ".join(p for p in parts if p)
-        elif item["status"] != "판매 중":
-            line += f" ({item['status']})"  # 품절·입고 예정 등은 짧게라도 알려 준다
-        lines.append(line)
+            parts = [item.get("options"), item["status"], item.get("notes")]
+            lines.append(f"- {item['name']} {price}: " + ", ".join(p for p in parts if p))
+        else:
+            # 품절·입고 예정 등은 짧게라도 알려 준다. "판매 중 (네이비 XL 품절)"은 괄호 안만
+            status = item["status"]
+            note = status.removeprefix("판매 중").strip(" ()") if status.startswith("판매 중") else status
+            others.append(f"{item['name']} {price}" + (f"({note})" if note else ""))
+    if others:
+        lines.append(("그 밖: " if detailed else "") + " · ".join(others))
     return "\n".join(lines)
 
 
@@ -199,13 +204,25 @@ def fill_all_slots(category: str, text: str) -> str:
     profile = get_profile(category) or {}
     text = fill_defaults(text, profile.get("slot_defaults", {}))
     values = {**load_auto_fill(), **profile.get("auto_fill", {})}
+    # "주문하신 {상품명}" + "주문하신 상품" → "주문하신 주문하신 상품", "{상품명} 상품" → "주문하신 상품 상품" 겹침을 막는다
+    if values.get("상품명", "").startswith("주문하신"):
+        text = re.sub(r"주문하신\s?\{상품명\}", "{상품명}", text)
+    text = re.sub(r"\{상품명\}\s?상품", "{상품명}", text)
+    # "밤 {시간}" + "오후 9시" → "밤 오후 9시" → 앞에 때를 나타내는 말이 있으면 오전·오후를 뺀다 ("밤 9시")
+    if "시간" in values:
+        hour_only = re.sub(r"^(오전|오후)\s?", "", values["시간"])
+        text = re.sub(r"(밤|낮|저녁|아침|새벽|오전|오후)\s?\{시간\}", rf"\1 {hour_only}", text)
     for slot in SLOT_NAMES:
         if slot not in values:
             continue
-        if values[slot] in RELATIVE_DAYS:
+        value = values[slot]
+        # 답장 틀에 이미 "내일"이 있으면 그 다음 날이다: "내일 발송되어 {날짜} 수령" → "모레 수령" ("내일 … 내일" 방지)
+        if value == "내일" and re.search(r"내일|익일", text.replace(f"{{{slot}}}", "")):
+            value = "모레"
+        if value in RELATIVE_DAYS:
             # "{날짜}에 발송" → "내일 발송" ("내일에 발송"은 어색하다)
             text = re.sub(rf"\{{{slot}\}}에(?![가-힣])", f"{{{slot}}}", text)
-        text = _replace_slot(text, slot, values[slot])
+        text = _replace_slot(text, slot, value)
     return text
 
 
@@ -252,12 +269,61 @@ FACT_SLOTS = ("상품명", "가격", "숫자", "수량", "크기")
 ORDER_WORDS = re.compile(r"주문|발송|출고|배송|택배|도착|환불|교환|반품|취소")
 
 
+def _sentence_with(text: str, slot: str) -> str:
+    """{slot}이 든 문장 (마침표·물음표·느낌표로 나눈다)."""
+    return next((s for s in re.split(r"(?<=[.?!])\s+", text) if f"{{{slot}}}" in s), text)
+
+
+# {날짜}를 공통 값 "내일"로 채워도 되는 경우만 허용한다. 캐시의 {날짜}는 지난 날("{날짜} 출고되었고"), 기간("{날짜} 정도 소요"),
+# 달의 시기("{날짜} 중순"), 유통기한·휴무일·행사 기간 등으로 쓰여서 "내일"로 채우면 틀리는 경우가 많다 (2026-10-13 93개 조사)
+# {날짜} 바로 뒤(사이에는 "에", "자로", "에 CJ대한통운으로" 같은 택배사 정도만)에 출고·발송·입고·수령·도착 이야기가 오고,
+# 문장이 미래형이고, 지난 일이 아닐 때
+_DATE_FUTURE = re.compile(r"\{날짜\}(?:에|자로)?(?:\s?[A-Za-z가-힣]{1,8}(?:으로|로))?\s?(?:재?입고|출고|발송|수령|도착|받)")
+_DATE_FUTURE_END = re.compile(r"예정|될|됩니다|드리겠|드릴|하겠|가능|받으실|받아 보실")
+_PAST = re.compile(r"었|았|였|됐|완료|했|배송 중|확인돼|확인됩")
+_DAY_WORDS = re.compile(r"(?:내일|오늘|금일|익일|당일)\s?\{날짜\}")
+# 바로 뒤에 이 말이 오면 "내일"이 아니다: 기간("정도 소요", "안에"), 달의 시기("중순"), 범위("까지·이후·전"), 날짜 이름("은 휴무"),
+# 주문한 날("{날짜}에 주문하셨으면", "{날짜} 주문 건" = 지난 날) 등
+_DATE_NOT_DAY = re.compile(
+    r"\{날짜\}\s?(?:정도|쯤|말|중순|초|이후|이전|전|까지|및|이나|날짜|제조|휴무|이며|안|은|는|에는|에?\s?(?:주문|발주|구매|결제))"
+)
+
+
+def _date_fill_ok(text: str) -> bool:
+    if text.count("{날짜}") != 1 or _DAY_WORDS.search(text):  # 두 번 나오면 "내일, 내일" / "내일 {날짜}" → "내일 내일"
+        return False
+    if _DATE_NOT_DAY.search(text):
+        return False
+    sentence = _sentence_with(text, "날짜")
+    return bool(_DATE_FUTURE.search(sentence) and _DATE_FUTURE_END.search(sentence) and not _PAST.search(sentence))
+
+
+# {시간}(출고 마감·영업 마감 시각)으로 채워도 되는 이야기
+_TIME_CONTEXT = re.compile(r"주문|결제|출고|발송|영업|마감")
+
+
+_TIME_PAST = re.compile(r"었|았|였|됐|이미")  # "이미 {시간}에 주문서가 넘어가서 어제 출고 처리되었습니다"
+
+
+def _time_fill_ok(text: str) -> bool:
+    sentences = [s for s in re.split(r"(?<=[.?!])\s+", text) if "{시간}" in s]
+    return all(_TIME_CONTEXT.search(s) and not _TIME_PAST.search(s) for s in sentences)
+
+
 def auto_sendable(category: str, text: str, query: str = "") -> bool:
-    """자동 답장으로 보내도 되는 캐시 답장인가. 메뉴 표가 없는 업종은 지금처럼 공통 값으로 채워 보낸다."""
+    """자동 답장으로 보내도 되는 캐시 답장인가. 메뉴 표가 없는 업종은 지금처럼 공통 값으로 채워 보낸다.
+
+    시연 가게(메뉴 표 있음)는 공통 값으로 때우면 틀리는 빈칸이 남으면 보내지 않는다 (→ LLM이 가게의 보통 일정·메뉴 표로 답한다):
+    사실 빈칸(FACT_SLOTS), "내일"이 맞지 않는 {날짜}, 마감 시각 이야기가 아닌 {시간}.
+    """
     if get_catalog(category) is None:
         return True
     strict = [slot for slot in FACT_SLOTS if not (slot == "상품명" and ORDER_WORDS.search(f"{query} {text}"))]
-    return not any(f"{{{slot}}}" in text for slot in strict)
+    if any(f"{{{slot}}}" in text for slot in strict):
+        return False
+    if "{날짜}" in text and not _date_fill_ok(text):
+        return False
+    return "{시간}" not in text or _time_fill_ok(text)
 
 
 # 택배 배송 이야기 (배송이 없는 가게에는 쓰지 않는다). "배달"·"픽업"·"포장"은 매장형 가게에도 맞으므로 넣지 않는다
