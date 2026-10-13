@@ -43,7 +43,9 @@ def test_shops_are_demo_shops_only(client):
     # 고객 화면에는 메뉴 표가 있는 시연 가게 5곳만 (업종 14개는 백엔드·사장님 화면에 그대로)
     shops = client.get("/api/public/shops").json()
     assert [s["name"] for s in shops] == ["A식당", "C카페", "E식품", "G옷가게", "J전자"]
-    assert shops[0] == {"category": "음식점", "name": "A식당", "business_hours": shops[0]["business_hours"]}
+    assert shops[0]["category"] == "음식점" and shops[0]["business_hours"]
+    assert all(len(s["suggestions"]) == 4 for s in shops)  # 가게를 고르면 보이는 추천 질문
+    assert shops[0]["suggestions"][0] == "여기서 어떤 메뉴 인기가 많아요?"
     assert len(CATEGORIES) == 14
 
 

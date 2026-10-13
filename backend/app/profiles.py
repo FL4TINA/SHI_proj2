@@ -82,6 +82,12 @@ def get_catalog(category: str) -> list[dict] | None:
     return entry["items"] if entry else None
 
 
+def get_suggestions(category: str) -> list[str]:
+    """고객 화면에서 가게를 고르면 보여주는 추천 질문. 없으면 빈 목록."""
+    entry = _load_catalogs().get(category)
+    return list(entry.get("suggestions", [])) if entry else []
+
+
 def won(price: int) -> str:
     return f"{price:,}원"
 

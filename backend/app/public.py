@@ -20,15 +20,16 @@ from starlette.concurrency import run_in_threadpool
 from .events import SSE_HEADERS, event_stream
 from .llm import LLMError
 from .pipeline import respond_to_customer
-from .profiles import demo_categories, load_profiles
+from .profiles import demo_categories, get_suggestions, load_profiles
 
 router = APIRouter(prefix="/api/public", tags=["고객 화면"])
 
 
 class ShopOut(BaseModel):
     category: str  # 대화를 시작할 때 보내는 값
-    name: str  # A식당, B가구 …
+    name: str  # A식당, C카페 …
     business_hours: str | None
+    suggestions: list[str] = []  # 가게를 고르면 보여주는 추천 질문 (shop_catalogs.json)
 
 
 class PublicConversationIn(BaseModel):
@@ -69,7 +70,12 @@ def _shops() -> dict[str, dict]:
     """
     profiles = load_profiles()
     shops = {
-        category: {"category": category, "name": p["shop"]["name"], "business_hours": p["shop"].get("business_hours")}
+        category: {
+            "category": category,
+            "name": p["shop"]["name"],
+            "business_hours": p["shop"].get("business_hours"),
+            "suggestions": get_suggestions(category),
+        }
         for category, p in profiles.items()
         if category in demo_categories()
     }

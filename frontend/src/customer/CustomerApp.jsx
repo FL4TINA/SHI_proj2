@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import './customer.css'
 import { getShops, sendChatMessage, startChat } from './customerApi.js'
-import ShopPicker, { ShopBadge } from './ShopPicker.jsx'
+import ShopPicker from './ShopPicker.jsx'
 import { useChatStream } from './useChatStream.js'
 
 // 고객 화면 (/chat). 판정·비용 같은 정보 없이 가게를 고르고 문의만 한다.
-// 1) 시작 화면: 인사말 + 큰 입력창, 입력창 아래 "가게 선택", 고른 가게는 입력창 위에 작게
-// 2) 첫 메시지를 보내면 대화 화면: 위에 가게 표시, 가운데 말풍선, 아래 입력창
+// 1) 시작 화면: 로고·제목 → 가게 선택 → (가게를 고르면) 추천 질문 4개 → 입력창
+// 2) 첫 메시지를 보내면 대화 화면: 위에 가게 이름, 가운데 대화(가게 답장은 아이콘 + 글, 내 메시지는 회색 말풍선), 아래 입력창
 // 대화 번호·토큰은 브라우저에 저장해서 새로고침해도 이어진다 ("새 문의"로 지운다)
 
 const STORAGE_KEY = 'tocr-chat'
@@ -94,8 +94,13 @@ function CustomerApp() {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
   }, [messages, typing, showPending])
 
-  async function handleSend() {
-    const text = draft.trim()
+  // 입력창의 글 보내기
+  function handleSend() {
+    sendText(draft.trim())
+  }
+
+  // 글 보내기 (입력창, 추천 질문 카드). 대화가 없으면 고른 가게로 대화를 먼저 시작한다
+  async function sendText(text) {
     if (!text || sending) return
     if (!chat && !shop) {
       setError('문의할 가게를 먼저 골라 주세요.')
@@ -131,20 +136,15 @@ function CustomerApp() {
   // ---------- 시작 화면 ----------
   if (!chat) {
     return (
+      // 위에서부터: 로고·제목 → 가게 선택 → (가게를 고르면) 추천 질문 → 입력창
       <main className="cx-page cx-start">
         <div className="cx-start-box">
-          <h1 className="cx-greeting">무엇을 도와드릴까요?</h1>
-          <p className="cx-sub">가게를 고르고 궁금한 점을 남겨 주세요.</p>
+          <div className="cx-brand">
+            <span className="cx-logo" aria-hidden="true">T</span>
+            <h1 className="cx-title">TOCR 문의 도우미</h1>
+            <p className="cx-sub">가게를 고르고 궁금한 점을 물어보세요</p>
+          </div>
           <div className="cx-start-form">
-            {shop && <ShopBadge shop={shop} onClear={() => setShop(null)} />}
-            <Composer
-              large
-              value={draft}
-              onChange={setDraft}
-              onSend={handleSend}
-              sending={sending}
-              placeholder={shop ? `${shop.name}에 문의할 내용을 입력하세요` : '문의 내용을 입력하세요'}
-            />
             <ShopPicker
               shops={shops}
               value={shop}
@@ -152,6 +152,26 @@ function CustomerApp() {
                 setShop(next)
                 setError(null)
               }}
+            />
+            {/* 추천 질문: 누르면 바로 보낸다 */}
+            {shop?.suggestions?.length > 0 && (
+              <ul className="cx-suggestions" aria-label="추천 질문">
+                {shop.suggestions.map((question) => (
+                  <li key={question}>
+                    <button type="button" className="cx-suggestion" onClick={() => sendText(question)} disabled={sending}>
+                      {question}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <Composer
+              large
+              value={draft}
+              onChange={setDraft}
+              onSend={handleSend}
+              sending={sending}
+              placeholder={shop ? `${shop.name}에 문의하기` : '먼저 문의할 가게를 골라 주세요'}
             />
             {error && <p className="cx-error" role="alert">{error}</p>}
           </div>
@@ -165,7 +185,10 @@ function CustomerApp() {
   return (
     <main className="cx-page cx-chat">
       <header className="cx-chat-header">
-        <ShopBadge shop={chat.shop} compact />
+        <span className="cx-chat-shop">
+          <span className="cx-avatar" aria-hidden="true">{chat.shop.name[0]}</span>
+          {chat.shop.name} · {chat.shop.category}
+        </span>
         <button
           type="button"
           className="cx-new"
@@ -185,10 +208,10 @@ function CustomerApp() {
               <p className="cx-bubble cx-bubble--me">{m.text}</p>
             </li>
           ) : (
-            // 자동 답장(bot)과 사장님 답장(owner) 모두 고객에게는 가게 답장이다
-            <li key={m.id} className="cx-row">
-              <span className="cx-sender">{chat.shop.name}</span>
-              <p className="cx-bubble">{m.text}</p>
+            // 자동 답장(bot)과 사장님 답장(owner) 모두 고객에게는 가게 답장이다. 말풍선 없이 가게 아이콘 + 글
+            <li key={m.id} className="cx-row cx-row--shop">
+              <span className="cx-avatar" aria-label={chat.shop.name}>{chat.shop.name[0]}</span>
+              <p className="cx-answer">{m.text}</p>
             </li>
           ),
         )}
@@ -198,9 +221,9 @@ function CustomerApp() {
           </li>
         )}
         {showTyping && (
-          <li className="cx-row">
-            <span className="cx-sender">{chat.shop.name}</span>
-            <p className="cx-bubble cx-typing">답장 작성 중…</p>
+          <li className="cx-row cx-row--shop">
+            <span className="cx-avatar" aria-label={chat.shop.name}>{chat.shop.name[0]}</span>
+            <p className="cx-answer cx-typing">답장 작성 중…</p>
           </li>
         )}
         <li ref={bottomRef} aria-hidden="true" />

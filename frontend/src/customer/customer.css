@@ -1,10 +1,22 @@
 /* 고객 화면(/chat) 전용 스타일. 이름을 모두 cx-로 시작해서 사장님 화면(App.css)과 섞이지 않게 한다.
-   색은 index.css의 변수(--bg, --surface, --ink …)를 같이 쓴다. 휴대폰 기준으로 만들고, 넓은 화면에서는 가운데 720px */
+   깔끔한 AI 채팅 느낌의 쿨톤(흰색·회색 + 파란색 하나). 휴대폰 기준, 넓은 화면에서는 가운데 720px (2026-10-13 디자인 변경) */
 
 .cx-page {
+  --cx-bg: #f7f8fa;
+  --cx-surface: #ffffff;
+  --cx-ink: #1d2433;
+  --cx-muted: #6b7385;
+  --cx-faint: #a0a7b4;
+  --cx-line: #d9dde5;
+  --cx-line-soft: #e3e6ec;
+  --cx-accent: #2f5bd3;
+  --cx-accent-soft: #e8eefc;
+  --cx-me: #e8ebf0;
+
   min-height: 100vh;
   min-height: 100dvh; /* 휴대폰 주소창이 나타나고 사라져도 화면 높이에 맞게 */
-  background: var(--bg);
+  background: var(--cx-bg);
+  color: var(--cx-ink);
 }
 
 /* ---------- 시작 화면 ---------- */
@@ -17,131 +29,97 @@
 
 .cx-start-box {
   width: 100%;
-  max-width: 680px;
+  max-width: 640px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  margin-bottom: 8vh; /* 화면 가운데보다 조금 위에 (입력창이 키보드에 가려지지 않게) */
+}
+
+.cx-brand {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  /* 화면 가운데보다 조금 위에 (입력창이 키보드에 가려지지 않게) */
-  margin-bottom: 12vh;
-}
-
-.cx-greeting {
-  font-size: 1.9rem;
-  font-weight: 500;
+  gap: 6px;
   text-align: center;
 }
 
-.cx-greeting::before {
-  content: '✳ ';
-  color: var(--accent);
+.cx-logo {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--cx-accent);
+  color: #ffffff;
+  font-size: 1.3rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 6px;
+}
+
+.cx-title {
+  font-size: 1.6rem;
+  font-weight: 600;
 }
 
 .cx-sub {
-  color: var(--muted);
-  margin-bottom: 16px;
-  text-align: center;
+  color: var(--cx-muted);
 }
 
 .cx-start-form {
-  width: 100%;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
+  gap: 12px;
 }
 
-/* ---------- 입력창 ---------- */
-.cx-composer {
-  width: 100%;
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  padding: 10px 10px 10px 16px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
-}
-
-.cx-composer:focus-within {
-  border-color: #c9c8c3;
-}
-
-.cx-composer--large {
-  padding: 16px 12px 12px 18px;
-}
-
-.cx-composer--large .cx-input {
-  min-height: 72px; /* 시작 화면은 큰 입력창 (field-sizing이 rows를 무시하므로 높이로 정한다) */
-}
-
-.cx-input {
-  flex: 1;
-  border: none;
-  outline: none;
-  resize: none;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  line-height: 1.5;
-  max-height: 160px;
-  field-sizing: content; /* 글이 길어지면 입력창이 늘어난다 (지원하는 브라우저만) */
-}
-
-.cx-input::placeholder {
-  color: #9b9a95;
-}
-
-.cx-send {
-  flex-shrink: 0;
-  width: 34px;
-  height: 34px;
-  border: none;
-  border-radius: 10px;
-  background: var(--ink);
-  color: #ffffff;
-  font-size: 1.1rem;
-  cursor: pointer;
-}
-
-.cx-send:disabled {
-  background: #d9d8d3;
-  cursor: default;
-}
-
-/* ---------- 가게 선택 ---------- */
+/* ---------- 가게 선택 (입력창 위 한 줄) ---------- */
 .cx-picker {
   position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
 .cx-picker-button {
-  border: none;
-  background: transparent;
-  color: var(--muted);
+  border: 1px solid var(--cx-line);
+  background: var(--cx-surface);
+  color: var(--cx-ink);
   font-size: 0.9rem;
-  padding: 4px 6px;
-  border-radius: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
   cursor: pointer;
 }
 
 .cx-picker-button:hover {
-  background: var(--surface-muted);
-  color: var(--ink);
+  border-color: var(--cx-accent);
+}
+
+.cx-picker-button--chosen {
+  border-color: transparent;
+  background: var(--cx-accent-soft);
+  color: var(--cx-accent);
+  font-weight: 600;
+}
+
+.cx-picker-hours {
+  font-size: 0.8rem;
+  color: var(--cx-muted);
 }
 
 .cx-picker-list {
   position: absolute;
-  top: calc(100% + 4px);
+  top: calc(100% + 6px);
   left: 0;
   z-index: 10;
   width: min(320px, calc(100vw - 32px));
   max-height: 320px;
   overflow-y: auto;
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: var(--cx-surface);
+  border: 1px solid var(--cx-line-soft);
   border-radius: 12px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 8px 24px rgba(29, 36, 51, 0.12);
   padding: 4px;
 }
 
@@ -152,7 +130,8 @@
   gap: 12px;
   border: none;
   background: transparent;
-  padding: 8px 10px;
+  color: var(--cx-ink);
+  padding: 9px 10px;
   border-radius: 8px;
   text-align: left;
   cursor: pointer;
@@ -160,7 +139,7 @@
 
 .cx-picker-item:hover,
 .cx-picker-item[aria-selected='true'] {
-  background: var(--surface-muted);
+  background: var(--cx-bg);
 }
 
 .cx-picker-name {
@@ -168,43 +147,100 @@
 }
 
 .cx-picker-category {
-  color: var(--muted);
+  color: var(--cx-muted);
   font-size: 0.85rem;
 }
 
-/* 고른 가게 (입력창 위, 대화 화면 맨 위) */
-.cx-shop-badge {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  font-size: 0.85rem;
-  background: #e6f0fb;
-  color: #1f4f8a;
-  padding: 3px 6px 3px 12px;
-  border-radius: 999px;
+/* ---------- 추천 질문 (가게 선택과 입력창 사이) ---------- */
+.cx-suggestions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
 }
 
-.cx-shop-hours {
-  color: #4f6f95;
-}
-
-.cx-shop-clear {
-  border: none;
-  background: transparent;
-  color: inherit;
-  font-size: 0.75rem;
-  padding: 2px 6px;
-  border-radius: 999px;
+.cx-suggestion {
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--cx-line-soft);
+  background: var(--cx-surface);
+  color: var(--cx-ink);
+  font-size: 0.9rem;
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: 12px;
   cursor: pointer;
 }
 
-.cx-shop-clear:hover {
-  background: rgba(31, 79, 138, 0.12);
+.cx-suggestion:hover:not(:disabled) {
+  border-color: var(--cx-accent);
+  color: var(--cx-accent);
+}
+
+.cx-suggestion:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* ---------- 입력창 ---------- */
+.cx-composer {
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  background: var(--cx-surface);
+  border: 1px solid var(--cx-line);
+  border-radius: 18px;
+  padding: 10px 10px 10px 16px;
+}
+
+.cx-composer:focus-within {
+  border-color: var(--cx-accent);
+}
+
+.cx-composer--large {
+  padding: 14px 12px 12px 18px;
+}
+
+.cx-composer--large .cx-input {
+  min-height: 48px; /* 시작 화면은 조금 큰 입력창 (field-sizing이 rows를 무시하므로 높이로 정한다) */
+}
+
+.cx-input {
+  flex: 1;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--cx-ink);
+  font: inherit;
+  line-height: 1.5;
+  max-height: 160px;
+  field-sizing: content; /* 글이 길어지면 입력창이 늘어난다 (지원하는 브라우저만) */
+}
+
+.cx-input::placeholder {
+  color: var(--cx-faint);
+}
+
+.cx-send {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 50%;
+  background: var(--cx-accent);
+  color: #ffffff;
+  font-size: 1.05rem;
+  cursor: pointer;
+}
+
+.cx-send:disabled {
+  background: var(--cx-line);
+  cursor: default;
 }
 
 .cx-error {
-  color: var(--danger);
+  color: #b42318;
   font-size: 0.9rem;
 }
 
@@ -224,15 +260,22 @@
   justify-content: space-between;
   gap: 8px;
   padding: 12px 16px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--cx-line-soft);
+}
+
+.cx-chat-shop {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
 }
 
 .cx-new {
   flex-shrink: 0;
   white-space: nowrap; /* 좁은 화면에서도 "새 문의"를 한 줄로 */
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--muted);
+  border: 1px solid var(--cx-line);
+  background: var(--cx-surface);
+  color: var(--cx-muted);
   font-size: 0.85rem;
   padding: 4px 12px;
   border-radius: 999px;
@@ -240,7 +283,7 @@
 }
 
 .cx-new:hover {
-  color: var(--ink);
+  color: var(--cx-ink);
 }
 
 .cx-messages {
@@ -248,41 +291,56 @@
   overflow-y: auto; /* 메시지가 많으면 이 부분만 스크롤 */
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 16px;
+  gap: 18px;
+  padding: 20px 16px;
 }
 
 .cx-row {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
 }
 
 .cx-row--me {
-  align-items: flex-end;
+  justify-content: flex-end;
 }
 
-.cx-sender {
-  font-size: 0.75rem;
-  color: var(--muted);
-  padding-left: 4px;
+/* 가게 답장: 말풍선 없이 작은 가게 아이콘 + 글 (AI 채팅의 답변처럼) */
+.cx-row--shop {
+  align-items: flex-start;
+  gap: 10px;
 }
 
+.cx-avatar {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--cx-accent);
+  color: #ffffff;
+  font-size: 0.85rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cx-answer {
+  padding-top: 3px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* 내 메시지: 회색 말풍선 */
 .cx-bubble {
   max-width: 80%;
-  padding: 8px 14px;
+  padding: 9px 14px;
   border-radius: 16px;
-  background: var(--surface);
-  border: 1px solid var(--line);
   white-space: pre-wrap; /* 고객이 줄을 바꿔 쓴 그대로 */
   overflow-wrap: anywhere;
 }
 
 .cx-bubble--me {
-  background: var(--ink);
-  color: #ffffff;
-  border-color: var(--ink);
+  background: var(--cx-me);
 }
 
 .cx-bubble--pending {
@@ -290,7 +348,7 @@
 }
 
 .cx-typing {
-  color: var(--muted);
+  color: var(--cx-muted);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -310,4 +368,11 @@
   flex-direction: column;
   gap: 6px;
   padding: 8px 16px 16px;
+}
+
+/* 아주 좁은 화면: 추천 질문은 한 줄에 하나 */
+@media (max-width: 380px) {
+  .cx-suggestions {
+    grid-template-columns: 1fr;
+  }
 }
