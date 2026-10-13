@@ -47,6 +47,8 @@ class ConversationRow(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     customer_name: Mapped[str] = mapped_column(String(50))  # 고객 목록에 보이는 이름 (주지 않으면 "고객 {id}")
     category: Mapped[str | None] = mapped_column(String(50))
+    # 자동 답장: 켜져 있으면 판정 뒤 첫 번째 답장을 빈칸을 채워 바로 보낸다 (pipeline.send_auto_reply). 2026-10-13 추가
+    auto_reply: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -56,7 +58,7 @@ class MessageRow(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     conversation_id: Mapped[int] = mapped_column(ForeignKey(f"{SCHEMA}.conversations.id"), index=True)
-    role: Mapped[str] = mapped_column(String(20))  # customer | owner
+    role: Mapped[str] = mapped_column(String(20))  # customer | owner(사장님) | bot(자동 답장)
     text: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
@@ -110,7 +112,7 @@ class FeedbackRow(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     # 판정 하나에 피드백은 하나만 (unique)
     decision_id: Mapped[int] = mapped_column(ForeignKey(f"{SCHEMA}.decisions.id"), unique=True)
-    action: Mapped[str] = mapped_column(String(20))  # template_1 | template_2 | llm | edited | reject
+    action: Mapped[str] = mapped_column(String(20))  # template_1 | template_2 | llm | edited | reject | auto(자동 답장)
     final_text: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 

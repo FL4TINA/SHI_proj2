@@ -1,10 +1,11 @@
-"""메시지 처리 흐름: 문맥 필터 → 캐시 판정 → 요일 불일치 답장 빼기 → (미적중이면) LLM 호출 → 판정 기록 → 처리 이력 로그."""
+"""메시지 처리 흐름: 문맥 필터 → 캐시 판정 → 요일 불일치 답장 빼기 → (미적중이면) LLM 호출 → 판정 기록 → 처리 이력 로그
+→ (대화의 자동 답장이 켜져 있으면) 빈칸을 채워 바로 전송 (send_auto_reply)."""
 
 import re
 import time
 
 from .llm import LLMClient, LLMResult
-from .profiles import fill_templates
+from .profiles import fill_all_slots, fill_templates
 from .store import ConversationStore, Decision
 from .time_guard import drop_weekday_conflicts
 from .verifier import Verifier
@@ -241,6 +242,21 @@ def handle_message(
         decision = store.add_decision(**common, **_llm_fields(llm_result), latency_ms=_elapsed_ms(start))
     log_decision(store, decision, model_hit=bool(result and result.hit), time_conflicts=len(conflicts))
     return decision
+
+
+def send_auto_reply(decision: Decision, store: ConversationStore) -> dict:
+    """자동 답장: 첫 번째 답장을 빈칸 없이 채워 대화에 넣고(보낸 사람 bot), 판정을 "auto"로 처리한다.
+
+    캐시 답장이든 LLM 답장이든 같다. 처리 기록(피드백)이 생기므로 사장님 화면의 추천 카드에는 남지 않는다.
+    돌려주는 값: {message_id, text}
+    """
+    reply = fill_all_slots(decision.category, decision.suggestions[0]["text"])
+    message_id = store.add_message(decision.conversation_id, "bot", reply)
+    store.add_feedback(decision.id, "auto", reply)
+    store.add_event(
+        "feedback", f'자동 답장 · "{reply}"', conversation_id=decision.conversation_id, decision_id=decision.id, action="auto"
+    )
+    return {"message_id": message_id, "text": reply}
 
 
 def regenerate(original: Decision, store: ConversationStore, llm: LLMClient, budget_krw: float = 0) -> Decision:

@@ -2,7 +2,7 @@
 
 
 def _start(client, **body) -> dict:
-    response = client.post("/api/conversations", json={"category": "식품", **body})
+    response = client.post("/api/conversations", json={"category": "식품", "auto_reply": False, **body})
     assert response.status_code == 200
     return response.json()
 

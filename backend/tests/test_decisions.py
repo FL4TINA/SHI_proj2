@@ -8,7 +8,7 @@ from app.verifier import VerifyResult
 
 
 def _start(client, category="꽃집") -> int:
-    return client.post("/api/conversations", json={"category": category}).json()["conversation_id"]
+    return client.post("/api/conversations", json={"category": category, "auto_reply": False}).json()["conversation_id"]
 
 
 def _send(client, conversation_id, text, category="꽃집") -> dict:

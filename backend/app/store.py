@@ -23,6 +23,7 @@ class Conversation:
     customer_name: str
     category: str | None
     created_at: datetime
+    auto_reply: bool = True  # 자동 답장 켜짐
 
 
 @dataclass
@@ -37,6 +38,7 @@ class ConversationSummary:
     last_message: dict | None  # {role, text, created_at}
     waiting: bool  # 마지막 메시지가 고객 메시지 = 사장님이 아직 답하지 않음
     inquiry_type: str | None = None  # 가장 최근 고객 메시지의 문의 구분 (inquiry.TYPES). 고객 메시지가 없으면 None
+    auto_reply: bool = True  # 자동 답장 켜짐
 
 
 @dataclass
@@ -74,7 +76,7 @@ class Decision:
 class Feedback:
     id: int
     decision_id: int
-    action: str  # template_1 | template_2 | llm | edited | reject
+    action: str  # template_1 | template_2 | llm | edited | reject | auto(자동 답장)
     final_text: str | None
     created_at: datetime
 
@@ -127,7 +129,7 @@ def _to_decision(row: DecisionRow) -> Decision:
 
 
 def _to_conversation(row: ConversationRow) -> Conversation:
-    return Conversation(row.id, row.customer_name, row.category, row.created_at)
+    return Conversation(row.id, row.customer_name, row.category, row.created_at, row.auto_reply)
 
 
 def _message_dict(row: MessageRow) -> dict:
@@ -152,13 +154,22 @@ class ConversationStore:
         return self._session.begin()
 
     # ---------- 대화 ----------
-    def create(self, category: str | None = None, customer_name: str | None = None) -> Conversation:
+    def create(self, category: str | None = None, customer_name: str | None = None, auto_reply: bool = True) -> Conversation:
         with self._begin() as s:
-            row = ConversationRow(category=category, customer_name=customer_name or "")
+            row = ConversationRow(category=category, customer_name=customer_name or "", auto_reply=auto_reply)
             s.add(row)
             s.flush()  # 여기서 id가 정해진다
             if not customer_name:
                 row.customer_name = f"고객 {row.id}"
+            return _to_conversation(row)
+
+    def set_auto_reply(self, conversation_id: int, enabled: bool) -> Conversation | None:
+        """자동 답장 켜기·끄기. 대화가 없으면 None."""
+        with self._begin() as s:
+            row = s.get(ConversationRow, conversation_id)
+            if row is None:
+                return None
+            row.auto_reply = enabled
             return _to_conversation(row)
 
     def exists(self, conversation_id: int) -> bool:
@@ -213,6 +224,7 @@ class ConversationStore:
                 inquiry_type=None if text is None else classify(
                     text, (decision.cluster or {}).get("intent") if decision else None, decision.hit_prob if decision else None
                 ),
+                auto_reply=conversation.auto_reply,
             ))
         summaries.sort(key=lambda c: (c.updated_at, c.id), reverse=True)
         return summaries[:limit]

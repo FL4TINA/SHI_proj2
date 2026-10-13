@@ -14,8 +14,11 @@ def test_all_categories_have_profiles():
     assert sorted(profiles) == sorted(CATEGORIES)  # 업종 14개와 글자까지 같다
     for name, profile in profiles.items():
         assert profile["guide"]["tone"] and profile["guide"]["rules"], name
-        assert profile["shop"]["name"].startswith("시연용"), name  # 실제 가게로 오해하지 않게
         assert set(profile["slot_defaults"]) <= set(SLOT_NAMES), name
+        assert set(profile.get("auto_fill", {})) <= set(SLOT_NAMES), name
+    # 가게 이름은 A식당·B가구처럼 알파벳 + 이름 (실제 가게로 오해하지 않게), 업종마다 다른 글자
+    letters = [profile["shop"]["name"][0] for profile in profiles.values()]
+    assert all("A" <= letter <= "N" for letter in letters) and len(set(letters)) == len(CATEGORIES)
 
 
 def test_prompt_includes_category_profile():

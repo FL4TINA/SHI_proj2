@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from .db import init_db, is_db_ready, make_engine
 from .llm import LLMError, get_llm
 from .model_manager import ModelManager, ReloadBusyError
-from .pipeline import decision_response, handle_message, regenerate
+from .pipeline import decision_response, handle_message, regenerate, send_auto_reply
 from .settings import Settings, get_settings
 from .store import ConversationStore, FeedbackExistsError
 from .verifier import DATA_DIR, get_verifier, model_source, read_csv
@@ -24,6 +24,11 @@ CATEGORIES = [
 class ConversationIn(BaseModel):
     category: str | None = None
     customer_name: str | None = Field(default=None, max_length=50)  # 없으면 "고객 {id}"
+    auto_reply: bool = True  # 자동 답장 (끄면 지금까지처럼 추천만 만들고 사장님이 고른다)
+
+
+class ConversationPatch(BaseModel):
+    auto_reply: bool
 
 
 class MessageIn(BaseModel):
@@ -32,9 +37,18 @@ class MessageIn(BaseModel):
     threshold: float | None = Field(default=None, ge=0, le=1)
 
 
+class OwnerMessageIn(BaseModel):
+    text: str = Field(min_length=1, max_length=1000)
+
+
 class Suggestion(BaseModel):
     text: str
     slots: list[str]
+
+
+class AutoReplyOut(BaseModel):
+    message_id: int
+    text: str  # 고객에게 보낸 문장 (빈칸을 모두 채운 것)
 
 
 class MessageOut(BaseModel):
@@ -53,11 +67,12 @@ class MessageOut(BaseModel):
     output_tokens: int
     cost_krw: float
     latency_ms: int
+    auto_reply: AutoReplyOut | None = None  # 자동 답장으로 바로 보낸 경우 (꺼져 있으면 None, 추천만 만든다)
 
 
 class MessageItem(BaseModel):
     id: int
-    role: str  # customer | owner
+    role: str  # customer | owner(사장님) | bot(자동 답장)
     text: str
     created_at: datetime
 
@@ -71,6 +86,7 @@ class ConversationSummaryOut(BaseModel):
     last_message: MessageItem | None
     waiting: bool  # 마지막 메시지가 고객 메시지 (사장님 답장 대기)
     inquiry_type: Literal["delivery", "refund", "purchase", "question"] | None  # 최근 고객 메시지의 문의 구분 (inquiry.py)
+    auto_reply: bool  # 자동 답장 켜짐
 
 
 class ConversationDetailOut(BaseModel):
@@ -78,11 +94,14 @@ class ConversationDetailOut(BaseModel):
     customer_name: str
     category: str | None
     created_at: datetime
+    auto_reply: bool
     messages: list[MessageItem]
     pending: MessageOut | None  # 아직 처리하지 않은 답장 추천 (고객을 다시 골랐을 때 추천 카드에 보여준다)
 
 
+# 사장님 버튼으로 보내는 처리 종류. auto(자동 답장)는 서버만 기록한다
 FeedbackAction = Literal["template_1", "template_2", "llm", "edited", "reject"]
+RecordedAction = Literal["template_1", "template_2", "llm", "edited", "reject", "auto"]
 
 FEEDBACK_LABELS = {
     "template_1": "캐시 답장 1 사용",
@@ -121,7 +140,7 @@ class DecisionSummary(BaseModel):
     latency_ms: int
     llm_model: str | None
     regenerated_from: int | None
-    feedback: FeedbackAction | None
+    feedback: RecordedAction | None
 
 
 class EventOut(BaseModel):
@@ -230,7 +249,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def create_conversation(body: ConversationIn | None = None) -> dict:
         body = body or ConversationIn()
         name = body.customer_name.strip() if body.customer_name else None
-        conversation = app.state.store.create(body.category, name)
+        conversation = app.state.store.create(body.category, name, auto_reply=body.auto_reply)
         app.state.store.add_event(
             "conversation",
             f"대화 {conversation.id} 생성 · {conversation.customer_name} · {conversation.category or '업종 없음'}",
@@ -251,9 +270,37 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "last_message": c.last_message,
                 "waiting": c.waiting,
                 "inquiry_type": c.inquiry_type,
+                "auto_reply": c.auto_reply,
             }
             for c in app.state.store.list_conversations(limit)
         ]
+
+    @app.patch("/api/conversations/{conversation_id}")
+    def patch_conversation(conversation_id: int, body: ConversationPatch) -> dict:
+        """자동 답장 켜기·끄기 (사장님 화면의 "자동 답장" 버튼)."""
+        conversation = app.state.store.set_auto_reply(conversation_id, body.auto_reply)
+        if conversation is None:
+            raise HTTPException(status_code=404, detail="대화를 찾을 수 없습니다")
+        app.state.store.add_event(
+            "conversation",
+            f"{conversation.customer_name} 자동 답장 {'켬' if body.auto_reply else '끔'}",
+            conversation_id=conversation_id,
+            auto_reply=body.auto_reply,
+        )
+        return {"conversation_id": conversation_id, "auto_reply": conversation.auto_reply}
+
+    @app.post("/api/conversations/{conversation_id}/owner-messages", response_model=MessageItem)
+    def post_owner_message(conversation_id: int, body: OwnerMessageIn) -> dict:
+        """사장님 직접 메시지. 자동 답장이 켜져 있어도 언제든 보낼 수 있다."""
+        store = app.state.store
+        if not store.exists(conversation_id):
+            raise HTTPException(status_code=404, detail="대화를 찾을 수 없습니다")
+        text = body.text.strip()
+        if not text:
+            raise HTTPException(status_code=422, detail="메시지가 비어 있습니다")
+        message_id = store.add_message(conversation_id, "owner", text)
+        store.add_event("message", f'사장님: "{text}"', conversation_id=conversation_id)
+        return next(m for m in store.all_messages(conversation_id) if m["id"] == message_id)
 
     @app.get("/api/conversations/{conversation_id}", response_model=ConversationDetailOut)
     def get_conversation(conversation_id: int) -> dict:
@@ -268,13 +315,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "customer_name": conversation.customer_name,
             "category": conversation.category,
             "created_at": conversation.created_at,
+            "auto_reply": conversation.auto_reply,
             "messages": store.all_messages(conversation_id),
             "pending": decision_response(pending) if pending else None,
         }
 
     @app.post("/api/conversations/{conversation_id}/messages", response_model=MessageOut)
     def post_message(conversation_id: int, body: MessageIn) -> dict:
-        if not app.state.store.exists(conversation_id):
+        """고객 메시지 → 판정. 대화의 자동 답장이 켜져 있으면 첫 번째 답장을 바로 보낸다 (응답의 auto_reply)."""
+        conversation = app.state.store.get_conversation(conversation_id)
+        if conversation is None:
             raise HTTPException(status_code=404, detail="대화를 찾을 수 없습니다")
         verifier = app.state.models.verifier  # 이 요청은 끝날 때까지 이 판정기를 쓴다 (도중에 교체돼도 영향 없음)
         if verifier is None:
@@ -288,7 +338,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except LLMError as e:
             log_error(f"답장 생성 실패: {e}", conversation_id=conversation_id)
             raise HTTPException(status_code=502, detail=str(e)) from e
-        return decision_response(decision)
+        auto_reply = send_auto_reply(decision, app.state.store) if conversation.auto_reply else None
+        return {**decision_response(decision), "auto_reply": auto_reply}
 
     @app.post("/api/decisions/{decision_id}/regenerate", response_model=MessageOut)
     def regenerate_decision(decision_id: int) -> dict:

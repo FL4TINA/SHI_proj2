@@ -23,9 +23,17 @@ DELIVERY_WORDS = re.compile(r"발송|출고|배송|택배|기사|회수|수거|�
 
 
 @lru_cache
+def _load_file(path: Path = PROFILE_PATH) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 def load_profiles(path: Path = PROFILE_PATH) -> dict:
-    data = json.loads(path.read_text(encoding="utf-8"))
-    return {name: value for name, value in data.items() if not name.startswith("_")}
+    return {name: value for name, value in _load_file(path).items() if not name.startswith("_")}
+
+
+def load_auto_fill(path: Path = PROFILE_PATH) -> dict[str, str]:
+    """자동 답장에서 업종 값이 없는 빈칸에 넣는 공통 값 (JSON의 _auto_fill)."""
+    return _load_file(path).get("_auto_fill", {})
 
 
 def get_profile(category: str) -> dict | None:
@@ -47,6 +55,9 @@ def profile_text(profile: dict) -> str:
 
 # ---------- 캐시 답장 빈칸 채우기 ----------
 
+# 뒤에 "에"를 붙이지 않는 시점 낱말 (자동 답장의 {날짜} 값이 이것이면 "{날짜}에"의 "에"를 뺀다)
+RELATIVE_DAYS = ("오늘", "내일", "모레")
+
 # 앞말의 받침에 따라 바뀌는 조사: (받침 있을 때, 받침 없을 때)
 PARTICLES = [("으로", "로"), ("을", "를"), ("은", "는"), ("과", "와"), ("이", "가")]
 
@@ -67,6 +78,12 @@ def _rest_with_particle(word: str, rest: str) -> str:
     return rest
 
 
+def _replace_slot(text: str, slot: str, value: str) -> str:
+    """{slot}을 value로 바꾸고 바로 뒤 조사를 받침에 맞춘다."""
+    parts = text.split(f"{{{slot}}}")
+    return parts[0] + "".join(value + _rest_with_particle(value, rest) for rest in parts[1:])
+
+
 def fill_defaults(text: str, defaults: dict[str, str]) -> str:
     """slot_defaults로 빈칸을 채운다. {조직}은 답장 틀이 배송 이야기일 때만 택배사로 본다."""
     for slot, value in defaults.items():
@@ -75,8 +92,28 @@ def fill_defaults(text: str, defaults: dict[str, str]) -> str:
                 continue
             # "{조직} 택배로" → 택배사 이름이 "택배"를 대신한다 ("롯데택배 택배로"·"CJ대한통운택배로" 방지)
             text = re.sub(r"\{조직\}\s?택배", "{조직}", text)
-        parts = text.split(f"{{{slot}}}")
-        text = parts[0] + "".join(value + _rest_with_particle(value, rest) for rest in parts[1:])
+        text = _replace_slot(text, slot, value)
+    return text
+
+
+def fill_all_slots(category: str, text: str) -> str:
+    """자동 답장으로 고객에게 보낼 문장: 빈칸을 하나도 남기지 않는다.
+
+    가게 정보로 알 수 있는 것(slot_defaults, 배송 이야기의 {조직}=택배사)을 먼저 채우고,
+    남은 빈칸은 업종의 auto_fill → 공통 _auto_fill 값으로 채운다. 값은 실제 주문 값이 아니라 두루 맞는 시연용 값이다.
+    """
+    from .prompts import SLOT_NAMES  # 순환 import 방지
+
+    profile = get_profile(category) or {}
+    text = fill_defaults(text, profile.get("slot_defaults", {}))
+    values = {**load_auto_fill(), **profile.get("auto_fill", {})}
+    for slot in SLOT_NAMES:
+        if slot not in values:
+            continue
+        if values[slot] in RELATIVE_DAYS:
+            # "{날짜}에 발송" → "내일 발송" ("내일에 발송"은 어색하다)
+            text = re.sub(rf"\{{{slot}\}}에(?![가-힣])", f"{{{slot}}}", text)
+        text = _replace_slot(text, slot, values[slot])
     return text
 
 

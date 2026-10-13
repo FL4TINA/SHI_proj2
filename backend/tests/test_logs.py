@@ -9,7 +9,7 @@ from tests.test_decisions import AlwaysHitVerifier
 
 
 def _start(client) -> int:
-    return client.post("/api/conversations", json={"category": "식품"}).json()["conversation_id"]
+    return client.post("/api/conversations", json={"category": "식품", "auto_reply": False}).json()["conversation_id"]
 
 
 def _send(client, conversation_id, text) -> dict:

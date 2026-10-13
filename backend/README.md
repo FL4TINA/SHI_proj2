@@ -253,3 +253,11 @@ docker compose exec -T postgres psql -U semcache -d semcache -c "ALTER TABLE app
 ```bash
 docker compose exec -T postgres psql -U semcache -d semcache -c "ALTER TABLE app.decisions ADD COLUMN IF NOT EXISTS reason varchar(30);"
 ```
+
+| 2026-10-13 | 대화별 자동 답장(`auto_reply`) 추가. 이전 대화도 켜짐(true)으로 시작 | 아래 |
+
+```bash
+docker compose exec -T postgres psql -U semcache -d semcache -c "ALTER TABLE app.conversations ADD COLUMN IF NOT EXISTS auto_reply boolean NOT NULL DEFAULT true;"
+```
+
+쿠버네티스 DB는 같은 SQL을 `kubectl -n semcache exec -it postgres-0 -- psql -U semcache -d semcache -c "..."`로 실행한다.

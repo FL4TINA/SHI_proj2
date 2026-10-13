@@ -36,7 +36,7 @@ def _client(settings, budget):
     app.state.models.verifier = HitOnDelivery()
     app.state.llm = CountingLLM(app.state.llm)
     client = TestClient(app)
-    conversation_id = client.post("/api/conversations", json={"category": "식품"}).json()["conversation_id"]
+    conversation_id = client.post("/api/conversations", json={"category": "식품", "auto_reply": False}).json()["conversation_id"]
 
     def send(text):
         return client.post(f"/api/conversations/{conversation_id}/messages", json={"text": text, "category": "식품"}).json()
