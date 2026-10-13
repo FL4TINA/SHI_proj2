@@ -4,6 +4,9 @@ import { INQUIRY_LABELS, formatListTime } from '../format.js'
 // 목록 위 필터 버튼 순서. 'all'은 전체
 const FILTERS = ['all', 'delivery', 'refund', 'purchase', 'question']
 
+// 마지막 메시지 미리보기 앞에 붙이는 말 (고객 메시지는 없음)
+const PREVIEW_PREFIX = { owner: '나: ', bot: 'AI: ' }
+
 // 왼쪽 고객 목록 (메신저의 채팅방 목록처럼).
 // 목록(conversations)과 선택된 고객(selectedId)은 부모(App)가 가지고, 고르면 onSelect로 알려준다.
 // disabled: 답장을 기다리는 중에는 다른 고객으로 바꾸지 못하게 한다 (응답이 엉뚱한 고객 화면에 붙지 않게)
@@ -71,9 +74,13 @@ function CustomerList({ conversations, selectedId, onSelect, onCreate, disabled,
                       {INQUIRY_LABELS[conversation.inquiry_type]}
                     </span>
                   )}
+                  {/* 자동 답장 켜짐(AI가 바로 답함) / 꺼짐(사장님이 직접 응대) */}
+                  <span className={`tag ${conversation.auto_reply ? 'tag--auto' : 'tag--manual'}`}>
+                    {conversation.auto_reply ? '자동' : '직접'}
+                  </span>
                 </span>
                 <span className="customer-preview">
-                  {last ? `${last.role === 'owner' ? '나: ' : ''}${last.text}` : '새 대화'}
+                  {last ? `${PREVIEW_PREFIX[last.role] ?? ''}${last.text}` : '새 대화'}
                 </span>
                 {/* 마지막 메시지가 고객 메시지면 = 사장님이 아직 답하지 않은 대화 */}
                 {conversation.waiting && (

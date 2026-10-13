@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import './App.css'
 import {
   createConversation,
@@ -8,6 +8,8 @@ import {
   regenerate,
   sendFeedback,
   sendMessage,
+  sendOwnerMessage,
+  setAutoReply,
 } from './api.js'
 import CategorySelect from './components/CategorySelect.jsx'
 import ChatPanel from './components/ChatPanel.jsx'
@@ -15,6 +17,7 @@ import CustomerList from './components/CustomerList.jsx'
 import MobileViewSwitch from './components/MobileViewSwitch.jsx'
 import SuggestionCard from './components/SuggestionCard.jsx'
 import TabBar from './components/TabBar.jsx'
+import { useOwnerEvents } from './useOwnerEvents.js'
 // 채팅 외의 탭은 그 탭을 처음 열 때 불러온다 (화면별 나눠 불러오기).
 // 특히 시뮬레이션의 그래프 라이브러리(Recharts)가 커서, 첫 화면(채팅)을 열 때는 받지 않게 한다.
 const DashboardPage = lazy(() => import('./pages/DashboardPage.jsx'))
@@ -38,6 +41,13 @@ const CATEGORIES = [
 ]
 const DEFAULT_CATEGORY = '식품' // 처음 선택된 업종
 
+// 메시지 목록 합치기: 같은 메시지가 실시간 연결과 API 응답으로 두 번 와도 id로 한 번만 둔다
+function mergeMessages(previous, incoming) {
+  const byId = new Map(previous.map((m) => [m.id, m]))
+  for (const m of incoming) byId.set(m.id, m)
+  return [...byId.values()].sort((a, b) => a.id - b.id)
+}
+
 // 여러 컴포넌트가 함께 쓰는 상태는 공통 부모인 App이 가진다.
 function App() {
   // 지금 보이는 화면. 라우터 없이 이 값 하나로 화면을 바꾼다
@@ -51,12 +61,14 @@ function App() {
   const [conversationId, setConversationId] = useState(null) // 지금 고른 고객(대화)
   const [messages, setMessages] = useState([]) // 고른 고객의 대화 내역
   const [result, setResult] = useState(null) // 고른 고객의 처리하지 않은 답장 추천
-  // 무엇을 기다리는 중인지: 'send'(메시지) | 'regenerate'(다른 답장) | 'feedback'(버튼 기록) | null
+  // 무엇을 기다리는 중인지: 'send'(고객 메시지) | 'owner'(사장님 메시지) | 'regenerate'(다른 답장) | 'feedback'(버튼 기록) | null
   const [pending, setPending] = useState(null)
   const [error, setError] = useState(null)
   const [notice, setNotice] = useState(null) // 답장을 보냈거나 거절한 뒤 카드에 보여줄 안내
+  const [typing, setTyping] = useState({}) // 대화별 "AI 답장 작성 중" ({대화 번호: true})
   // 휴대폰에서 채팅 탭의 어느 화면을 크게 보여줄지: 'customers' | 'chat' | 'suggestion' (넓은 화면에서는 쓰지 않는다)
   const [mobileView, setMobileView] = useState('chat')
+  const listTimerRef = useRef(null)
 
   // 화면이 처음 열릴 때 고객 목록을 불러와 가장 최근 고객을 고른다. 고객이 한 명도 없으면 한 명 만든다.
   // 개발 모드의 StrictMode는 이 effect를 일부러 두 번 실행하므로, 먼저 실행된 쪽의 결과는 ignore로 버린다.
@@ -130,7 +142,7 @@ function App() {
     }
   }, [conversationId]) // conversationId가 바뀔 때마다 다시 실행
 
-  // 메시지를 보내거나 답장한 뒤 목록을 다시 불러온다 (마지막 메시지·답장 대기·순서가 바뀌므로)
+  // 고객 목록을 다시 불러온다 (마지막 메시지·답장 대기·순서가 바뀌므로)
   async function refreshConversations() {
     try {
       setConversations(await listConversations())
@@ -139,6 +151,47 @@ function App() {
       setListError(e.message)
     }
   }
+
+  // 실시간 이벤트가 몰려 와도 목록은 0.3초에 한 번만 다시 불러온다
+  function scheduleListRefresh() {
+    clearTimeout(listTimerRef.current)
+    listTimerRef.current = setTimeout(refreshConversations, 300)
+  }
+
+  // 지금 고객의 메시지를 서버에서 다시 받아 합친다 (실시간 연결이 끊겼을 때도 화면이 맞도록)
+  async function reloadMessages(id, { withPending = false } = {}) {
+    try {
+      const data = await getConversation(id)
+      setMessages((previous) => mergeMessages(previous, data.messages))
+      if (withPending) setResult(data.pending)
+    } catch {
+      // 다음 이벤트·고객 선택 때 다시 맞춰진다
+    }
+  }
+
+  // 목록에서 지금 고른 고객 (이름·자동 답장 표시용). 상태를 따로 두지 않고 목록과 id로 계산한다
+  const selectedCustomer = conversations.find((c) => c.conversation_id === conversationId)
+  const autoReply = selectedCustomer?.auto_reply ?? true
+  const waitingCount = conversations.filter((c) => c.waiting).length
+
+  // 실시간 이벤트 처리 (useOwnerEvents.js). 고객 화면(/chat)에서 온 메시지도 여기로 바로 들어온다
+  useOwnerEvents((type, data) => {
+    const isCurrent = data.conversation_id === conversationId
+    if (type === 'message') {
+      if (isCurrent) setMessages((previous) => mergeMessages(previous, [data]))
+      scheduleListRefresh()
+    } else if (type === 'typing') {
+      setTyping((previous) => ({ ...previous, [data.conversation_id]: data.active }))
+    } else if (type === 'decision') {
+      // 자동 답장이 꺼진 고객: 새 답장 추천을 카드에 띄운다 (켜진 고객은 AI가 바로 답하므로 카드가 없다)
+      if (isCurrent && !autoReply && pending === null) reloadMessages(conversationId, { withPending: true })
+    } else if (type === 'conversation') {
+      scheduleListRefresh()
+    } else if (type === 'reconnected') {
+      refreshConversations()
+      if (conversationId !== null) reloadMessages(conversationId, { withPending: !autoReply })
+    }
+  })
 
   // "+ 새 고객": 대화를 하나 만들고 그 고객을 고른다
   async function handleCreateCustomer() {
@@ -151,33 +204,79 @@ function App() {
     }
   }
 
-  async function handleSend(text) {
-    setMessages((previous) => [...previous, { id: crypto.randomUUID(), role: 'customer', text }])
+  // 시연용 고객 메시지 입력 (실제 고객은 /chat 화면에서 보낸다)
+  async function handleSendCustomer(text) {
+    const id = conversationId
     setPending('send')
     setError(null)
     setNotice(null)
     try {
-      setResult(await sendMessage(conversationId, { text, category, threshold }))
+      const data = await sendMessage(id, { text, category, threshold })
+      if (data.auto_reply) {
+        setResult(null)
+        setNotice('자동 답장을 보냈습니다.')
+      } else {
+        setResult(data)
+      }
     } catch (e) {
       setResult(null)
       setError(e.message)
     } finally {
       setPending(null)
-      setMobileView('suggestion') // 휴대폰: 답장 추천(또는 오류)이 오면 추천 화면으로
+      setMobileView(autoReply ? 'chat' : 'suggestion') // 휴대폰: 자동 답장이면 대화, 아니면 추천 화면으로
+      reloadMessages(id)
       refreshConversations()
     }
   }
 
-  // "이 답장 사용" / "수정 후 사용": 서버에 기록한 뒤 사장님 말풍선으로 대화에 넣는다
+  // 사장님 직접 메시지 (자동 답장이 켜져 있어도 언제든)
+  async function handleSendOwner(text) {
+    const id = conversationId
+    setPending('owner')
+    setError(null)
+    try {
+      const message = await sendOwnerMessage(id, text)
+      setMessages((previous) => mergeMessages(previous, [message]))
+      if (result) {
+        // 직접 답했으니 남은 추천은 처리할 필요가 없다 (서버도 마지막 메시지가 사장님이면 추천을 보여주지 않는다)
+        setResult(null)
+        setNotice('직접 답장을 보냈습니다.')
+      }
+      refreshConversations()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setPending(null)
+    }
+  }
+
+  // "자동 답장" 스위치: 그 고객만 켜고 끈다. 목록을 먼저 바꿔 두고(바로 반응), 실패하면 되돌린다
+  async function handleToggleAutoReply() {
+    const id = conversationId
+    const next = !autoReply
+    const apply = (value) =>
+      setConversations((previous) => previous.map((c) => (c.conversation_id === id ? { ...c, auto_reply: value } : c)))
+    apply(next)
+    try {
+      await setAutoReply(id, next)
+      if (!next) reloadMessages(id, { withPending: true }) // 끄면 남아 있던 추천이 있으면 카드에 보여준다
+    } catch (e) {
+      apply(!next)
+      setError(e.message)
+    }
+  }
+
+  // "이 답장 사용" / "수정 후 사용": 서버에 기록하면 사장님 메시지로 대화에 들어간다 (실시간 연결로도 온다)
   async function handleUse(text, action) {
+    const id = conversationId
     setPending('feedback')
     setError(null)
     try {
       await sendFeedback(result.decision_id, { action, finalText: text })
-      setMessages((previous) => [...previous, { id: crypto.randomUUID(), role: 'owner', text }])
       setResult(null)
       setNotice('답장을 보냈습니다. 다음 고객 메시지를 기다리는 중입니다.')
       setMobileView('chat') // 휴대폰: 보낸 답장이 보이는 대화 화면으로
+      reloadMessages(id)
       refreshConversations()
     } catch (e) {
       setError(e.message) // 추천은 그대로 두고 에러만 보여준다
@@ -216,10 +315,6 @@ function App() {
     }
   }
 
-  // 목록에서 지금 고른 고객 (이름 표시용). 상태를 따로 두지 않고 목록과 id로 계산한다
-  const selectedCustomer = conversations.find((c) => c.conversation_id === conversationId)
-  const waitingCount = conversations.filter((c) => c.waiting).length
-
   return (
     <div className="app">
       <header className="app-header">
@@ -251,9 +346,13 @@ function App() {
           <ChatPanel
             customerName={selectedCustomer?.customer_name}
             messages={messages}
-            onSend={handleSend}
+            onSendCustomer={handleSendCustomer}
+            onSendOwner={handleSendOwner}
             sending={pending !== null || conversationId === null}
             examples={examples}
+            autoReply={autoReply}
+            onToggleAutoReply={handleToggleAutoReply}
+            typing={Boolean(typing[conversationId])}
           />
           <SuggestionCard
             category={category}
@@ -261,6 +360,7 @@ function App() {
             pending={pending}
             error={error}
             notice={notice}
+            autoReply={autoReply}
             onUse={handleUse}
             onRegenerate={handleRegenerate}
             onReject={handleReject}

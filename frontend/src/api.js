@@ -44,7 +44,20 @@ export function getConversation(conversationId) {
   return request(`/conversations/${conversationId}`)
 }
 
-// POST /api/conversations/{id}/messages → 답장 초안과 판정 정보
+// PATCH /api/conversations/{id} → 그 고객의 자동 답장 켜기·끄기
+export function setAutoReply(conversationId, autoReply) {
+  return request(`/conversations/${conversationId}`, { method: 'PATCH', body: { auto_reply: autoReply } })
+}
+
+// POST /api/conversations/{id}/owner-messages → 사장님 직접 메시지 (자동 답장이 켜져 있어도 언제든). 저장된 메시지를 돌려준다
+export function sendOwnerMessage(conversationId, text) {
+  return request(`/conversations/${conversationId}/owner-messages`, { method: 'POST', body: { text } })
+}
+
+// 사장님 화면 실시간 연결 주소 (SSE). 이벤트: message, typing, decision, conversation
+export const OWNER_EVENTS_URL = '/api/events'
+
+// POST /api/conversations/{id}/messages → 답장 초안과 판정 정보 (자동 답장이 켜져 있으면 auto_reply에 보낸 답장)
 export function sendMessage(conversationId, { text, category, threshold }) {
   return request(`/conversations/${conversationId}/messages`, {
     method: 'POST',

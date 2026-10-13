@@ -5,8 +5,12 @@ import SlotText from './SlotText.jsx'
 
 const PENDING_MESSAGES = {
   send: '답장 초안을 만드는 중…',
+  sendAuto: 'AI가 자동 답장을 보내는 중…',
   regenerate: '새 AI 답장을 만드는 중…',
 }
+
+// 자동 답장이 켜진 고객: 추천을 고르지 않고 AI가 바로 보낸다
+const AUTO_REPLY_NOTICE = '자동 답장이 켜져 있어 AI가 바로 답합니다. 추천을 직접 고르려면 대화 위의 "자동 답장"을 끄세요.'
 
 function badgeFor(result) {
   if (result.source === 'cache') return { label: '캐시 · 비용 0원', className: 'badge badge--cache' }
@@ -18,8 +22,10 @@ function badgeFor(result) {
 // 오른쪽 답장 추천 카드.
 // pending: 'send' | 'regenerate' | 'feedback' | null (무엇을 기다리는 중인지)
 // notice: 답장을 보냈거나 거절한 뒤 보여줄 안내
-function SuggestionCard({ category, result, pending, error, notice, onUse, onRegenerate, onReject }) {
+// autoReply: 이 고객의 자동 답장이 켜져 있으면 추천 대신 안내를 보여준다
+function SuggestionCard({ category, result, pending, error, notice, autoReply, onUse, onRegenerate, onReject }) {
   const waiting = pending === 'send' || pending === 'regenerate'
+  const waitingMessage = pending === 'send' && autoReply ? PENDING_MESSAGES.sendAuto : PENDING_MESSAGES[pending]
   const badge = result && !waiting ? badgeFor(result) : null
 
   return (
@@ -34,7 +40,7 @@ function SuggestionCard({ category, result, pending, error, notice, onUse, onReg
       {/* 상태에 따라 하나만 보여준다 */}
       {waiting ? (
         <p className="card-status" role="status">
-          {PENDING_MESSAGES[pending]}
+          {waitingMessage}
         </p>
       ) : result ? (
         // key가 바뀌면(새 추천) 컴포넌트를 새로 만들어서, 고른 답장·편집 상태가 초기화된다
@@ -52,7 +58,14 @@ function SuggestionCard({ category, result, pending, error, notice, onUse, onReg
           {error}
         </p>
       ) : (
-        <p className="card-status">{notice ?? '고객 메시지를 보내면 답장 초안이 여기에 표시됩니다.'}</p>
+        <>
+          {notice && <p className="card-status">{notice}</p>}
+          {autoReply ? (
+            <p className="card-status">{AUTO_REPLY_NOTICE}</p>
+          ) : (
+            !notice && <p className="card-status">고객 메시지가 오면 답장 초안이 여기에 표시됩니다.</p>
+          )}
+        </>
       )}
     </aside>
   )
