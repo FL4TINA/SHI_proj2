@@ -11,7 +11,7 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
-from .db import ConversationRow, DecisionRow, EventRow, FeedbackRow, MessageRow
+from .db import ConversationRow, CustomerRow, DecisionRow, EventRow, FeedbackRow, MessageRow
 from .inquiry import classify
 
 KST = timezone(timedelta(hours=9))  # 하루 비용 한도의 "오늘"은 한국 시간 0시부터
@@ -24,6 +24,18 @@ class Conversation:
     category: str | None
     created_at: datetime
     auto_reply: bool = True  # 자동 답장 켜짐
+    customer_id: int | None = None  # 로그인한 고객. None이면 게스트(또는 사장님 화면에서 만든 대화)
+
+
+@dataclass
+class Customer:
+    """고객 계정 (고객 화면 이메일 로그인, accounts.py)."""
+
+    id: int
+    email: str
+    name: str
+    password_hash: str
+    created_at: datetime
 
 
 @dataclass
@@ -129,7 +141,11 @@ def _to_decision(row: DecisionRow) -> Decision:
 
 
 def _to_conversation(row: ConversationRow) -> Conversation:
-    return Conversation(row.id, row.customer_name, row.category, row.created_at, row.auto_reply)
+    return Conversation(row.id, row.customer_name, row.category, row.created_at, row.auto_reply, row.customer_id)
+
+
+def _to_customer(row: CustomerRow) -> Customer:
+    return Customer(row.id, row.email, row.name, row.password_hash, row.created_at)
 
 
 def _message_dict(row: MessageRow) -> dict:
@@ -173,13 +189,24 @@ class ConversationStore:
         })
 
     # ---------- 대화 ----------
-    def create(self, category: str | None = None, customer_name: str | None = None, auto_reply: bool = True) -> Conversation:
+    def create(
+        self,
+        category: str | None = None,
+        customer_name: str | None = None,
+        auto_reply: bool = True,
+        *,
+        customer_id: int | None = None,
+        name_prefix: str = "고객",
+    ) -> Conversation:
+        """대화 만들기. 이름을 주지 않으면 "{name_prefix} {id}" (고객 화면 게스트는 "게스트 {id}")."""
         with self._begin() as s:
-            row = ConversationRow(category=category, customer_name=customer_name or "", auto_reply=auto_reply)
+            row = ConversationRow(
+                category=category, customer_name=customer_name or "", auto_reply=auto_reply, customer_id=customer_id
+            )
             s.add(row)
             s.flush()  # 여기서 id가 정해진다
             if not customer_name:
-                row.customer_name = f"고객 {row.id}"
+                row.customer_name = f"{name_prefix} {row.id}"
             conversation = _to_conversation(row)
         self._publish_conversation(conversation, "created")
         return conversation
@@ -309,6 +336,78 @@ class ConversationStore:
                 .limit(turns * 2)
             ).all()
         return [{"role": r.role, "text": r.text} for r in reversed(rows)]
+
+    # ---------- 고객 계정 (고객 화면 로그인) ----------
+    def create_customer(self, email: str, name: str, password_hash: str) -> Customer:
+        """email은 accounts.normalize_email로 다듬은 값을 준다."""
+        with self._begin() as s:
+            row = CustomerRow(email=email, name=name, password_hash=password_hash)
+            s.add(row)
+            s.flush()
+            return _to_customer(row)
+
+    def get_customer(self, customer_id: int) -> Customer | None:
+        with self._session() as s:
+            row = s.get(CustomerRow, customer_id)
+            return _to_customer(row) if row else None
+
+    def find_customer(self, email: str) -> Customer | None:
+        with self._session() as s:
+            row = s.scalar(select(CustomerRow).where(CustomerRow.email == email))
+            return _to_customer(row) if row else None
+
+    def customer_conversations(self, customer_id: int) -> list[dict]:
+        """고객의 "내 문의 기록". 최근에 메시지가 오간 대화부터.
+
+        [{id, category, created_at, updated_at, last_message({id, role, text, created_at} 또는 None)}]
+        """
+        last = (
+            select(MessageRow.conversation_id, func.max(MessageRow.id).label("message_id"))
+            .group_by(MessageRow.conversation_id)
+            .subquery()
+        )
+        query = (
+            select(ConversationRow, MessageRow)
+            .where(ConversationRow.customer_id == customer_id)
+            .outerjoin(last, last.c.conversation_id == ConversationRow.id)
+            .outerjoin(MessageRow, MessageRow.id == last.c.message_id)
+        )
+        with self._session() as s:
+            rows = s.execute(query).all()
+        items = [
+            {
+                "id": conversation.id,
+                "category": conversation.category,
+                "created_at": conversation.created_at,
+                "updated_at": message.created_at if message else conversation.created_at,
+                "last_message": _message_dict(message) if message else None,
+            }
+            for conversation, message in rows
+        ]
+        items.sort(key=lambda c: (c["updated_at"], c["id"]), reverse=True)
+        return items
+
+    def import_conversation(
+        self, *, customer_id: int, customer_name: str, category: str, messages: list[dict], started_at: datetime
+    ) -> int:
+        """지난 대화를 한 번에 넣는다 (시연 계정용, accounts.seed_demo_accounts).
+
+        messages: [{role, text}]. 1분 간격으로 시각을 매긴다. 판정·LLM 호출 없이 메시지만 넣고, 실시간으로 알리지 않는다.
+        """
+        with self._begin() as s:
+            row = ConversationRow(
+                category=category, customer_name=customer_name, customer_id=customer_id, created_at=started_at
+            )
+            s.add(row)
+            s.flush()
+            for i, message in enumerate(messages):
+                s.add(MessageRow(
+                    conversation_id=row.id,
+                    role=message["role"],
+                    text=message["text"],
+                    created_at=started_at + timedelta(minutes=i),
+                ))
+            return row.id
 
     # ---------- 판정 ----------
     def add_decision(self, *, text: str, **fields) -> Decision:

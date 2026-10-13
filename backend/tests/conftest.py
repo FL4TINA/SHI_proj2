@@ -35,6 +35,7 @@ def settings() -> Settings:
         llm_price_out_usd_per_1m=10.0,
         usd_krw=1400,
         database_url=TEST_DATABASE_URL,
+        seed_demo_accounts=False,  # 시연 계정은 test_accounts.py에서만 (대화 개수를 세는 테스트가 있어서)
     )
 
 

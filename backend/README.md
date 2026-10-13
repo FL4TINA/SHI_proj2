@@ -261,4 +261,12 @@ docker compose exec -T postgres psql -U semcache -d semcache -c "ALTER TABLE app
 docker compose exec -T postgres psql -U semcache -d semcache -c "ALTER TABLE app.conversations ADD COLUMN IF NOT EXISTS auto_reply boolean NOT NULL DEFAULT true;"
 ```
 
+| 2026-10-14 | 고객 계정 표(`customers`)와 대화 ↔ 고객 연결(`conversations.customer_id`) 추가 (고객 화면 이메일 로그인). 이전 대화는 빈 값 = 게스트로 본다. 시연 계정은 서버가 켜질 때 자동으로 넣는다 | 아래 |
+
+```bash
+docker compose exec -T postgres psql -U semcache -d semcache -c "CREATE TABLE IF NOT EXISTS app.customers (id serial PRIMARY KEY, email varchar(255) NOT NULL UNIQUE, name varchar(50) NOT NULL, password_hash varchar(255) NOT NULL, created_at timestamptz NOT NULL); ALTER TABLE app.conversations ADD COLUMN IF NOT EXISTS customer_id integer REFERENCES app.customers(id); CREATE INDEX IF NOT EXISTS ix_app_conversations_customer_id ON app.conversations (customer_id);"
+```
+
+`customers` 표는 서버가 새로 만들 수 있지만, 칸 검사(`check_schema`)에서 멈추면 같은 작업이 함께 취소되므로 위 SQL에 표 만들기도 넣었다.
+
 쿠버네티스 DB는 같은 SQL을 `kubectl -n semcache exec -it postgres-0 -- psql -U semcache -d semcache -c "..."`로 실행한다.

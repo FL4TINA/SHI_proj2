@@ -1,0 +1,51 @@
+{
+  "_설명": "시연용 고객 계정 (고객 화면 이메일 로그인, 2026-10-14). 비밀번호는 실제 비밀이 아닌 시연 값이다. 서버가 켜질 때 없는 이메일만 넣는다 (accounts.seed_demo_accounts). 지난 대화는 메시지만 넣고 판정·비용 기록은 없다. role: customer(고객) / bot(자동 답장) / owner(사장님). days_ago: 며칠 전 대화인지",
+  "accounts": [
+    {
+      "email": "demo1@tocr.kr",
+      "name": "김민지",
+      "password": "demo1234",
+      "conversations": [
+        {
+          "category": "음식점",
+          "days_ago": 3,
+          "messages": [
+            {"role": "customer", "text": "김치찌개 덜 맵게 가능한가요?"},
+            {"role": "bot", "text": "네, 김치찌개(9,000원)는 중간 맵기이고 주문하실 때 요청사항에 '덜 맵게'라고 적어 주시면 맞춰 드립니다."},
+            {"role": "customer", "text": "배달은 얼마나 걸려요?"},
+            {"role": "bot", "text": "배달은 보통 30~40분 걸리고, 점심 12~13시에는 10분 정도 더 걸릴 수 있습니다."},
+            {"role": "customer", "text": "감사합니다!"},
+            {"role": "owner", "text": "주문 감사합니다. 맛있게 드세요!"}
+          ]
+        },
+        {
+          "category": "식품",
+          "days_ago": 7,
+          "messages": [
+            {"role": "customer", "text": "사과 선물용도 있어요?"},
+            {"role": "bot", "text": "네, 국내산 사과 3kg는 선물용(+3,000원)으로도 주문하실 수 있습니다. 선물용은 28,900원입니다."},
+            {"role": "customer", "text": "오늘 주문하면 언제 받을 수 있나요?"},
+            {"role": "bot", "text": "오후 2시 이전에 결제하시면 당일 CJ대한통운으로 출고되고, 출고 후 1~2일 안에 받으실 수 있습니다."}
+          ]
+        }
+      ]
+    },
+    {
+      "email": "demo2@tocr.kr",
+      "name": "이준호",
+      "password": "demo1234",
+      "conversations": [
+        {
+          "category": "의류",
+          "days_ago": 2,
+          "messages": [
+            {"role": "customer", "text": "청바지 진청 S 있어요?"},
+            {"role": "bot", "text": "와이드 데님 팬츠 진청 S는 지금 품절이고 다음 주에 재입고될 예정입니다. 연청 S는 바로 주문하실 수 있습니다."},
+            {"role": "customer", "text": "재입고되면 알려주실 수 있나요?"},
+            {"role": "owner", "text": "네, 재입고되면 이 대화로 바로 안내드리겠습니다."}
+          ]
+        }
+      ]
+    }
+  ]
+}

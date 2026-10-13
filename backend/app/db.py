@@ -40,6 +40,19 @@ class Base(DeclarativeBase):
     pass
 
 
+class CustomerRow(Base):
+    """고객 계정 (고객 화면 이메일 로그인, accounts.py). 2026-10-14 추가. 회원가입은 없고 시연 계정만 넣는다."""
+
+    __tablename__ = "customers"
+    __table_args__ = {"schema": SCHEMA}
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(255), unique=True)  # 소문자로 저장
+    name: Mapped[str] = mapped_column(String(50))  # 사장님 화면 고객 목록에 보이는 이름
+    password_hash: Mapped[str] = mapped_column(String(255))  # scrypt (평문 저장 안 함)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class ConversationRow(Base):
     __tablename__ = "conversations"
     __table_args__ = {"schema": SCHEMA}
@@ -49,6 +62,8 @@ class ConversationRow(Base):
     category: Mapped[str | None] = mapped_column(String(50))
     # 자동 답장: 켜져 있으면 판정 뒤 첫 번째 답장을 빈칸을 채워 바로 보낸다 (pipeline.send_auto_reply). 2026-10-13 추가
     auto_reply: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    # 로그인한 고객의 대화면 그 고객. 비어 있으면 게스트(또는 사장님 화면에서 만든 대화). 2026-10-14 추가
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey(f"{SCHEMA}.customers.id"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

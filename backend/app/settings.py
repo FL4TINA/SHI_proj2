@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     # 고객 화면 대화 토큰을 만드는 비밀 키 (public.py). 비어 있으면 서버가 켜질 때마다 새로 만든다
     # (그러면 서버를 다시 켜면 고객 화면의 대화가 끊기고 새 대화로 시작한다)
     public_token_secret: str = ""
+    # 서버가 켜질 때 시연 고객 계정(backend/data/demo_accounts.json)과 지난 대화를 넣는다 (이미 있는 이메일은 건너뜀)
+    seed_demo_accounts: bool = True
 
     # PostgreSQL (루트 docker-compose.yml의 postgres 서비스).
     # 백엔드는 dev container 안에서 돌기 때문에 Windows에 열린 5432 포트를 host.docker.internal로 찾아간다.

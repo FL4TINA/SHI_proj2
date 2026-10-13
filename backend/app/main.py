@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from . import public
+from .accounts import seed_demo_accounts
 from .db import init_db, is_db_ready, make_engine
 from .events import SSE_HEADERS, EventHub, event_stream
 from .llm import LLMError, get_llm
@@ -234,6 +235,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.store = ConversationStore(app.state.engine, hub=app.state.hub)
     # 고객 화면 대화 토큰의 비밀 키 (public.py). 설정이 없으면 이번 실행에서만 쓰는 값
     app.state.token_secret = settings.public_token_secret or secrets.token_hex(32)
+    if settings.seed_demo_accounts:  # 시연 고객 계정 (없는 이메일만, accounts.py)
+        for email in seed_demo_accounts(app.state.store):
+            app.state.store.add_event("conversation", f"시연 고객 계정 추가: {email} (지난 대화 포함)")
 
     def default_threshold(verifier=None) -> float:
         """기본 기준값: 실제 모델이면 그 모델의 thresholds.json, 아니면 .env의 DEFAULT_THRESHOLD."""
