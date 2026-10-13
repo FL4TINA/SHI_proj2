@@ -59,7 +59,7 @@ spec:
           imagePullPolicy: IfNotPresent  # 이 PC에서 빌드한 이미지를 쓴다 (내려받지 않는다)
           envFrom:
             - configMapRef: { name: semcache-config }
-            - secretRef: { name: semcache-secrets }  # OPENAI_API_KEY, POSTGRES_PASSWORD, MODEL_ADMIN_TOKEN
+            - secretRef: { name: semcache-secrets }  # OPENAI_API_KEY, POSTGRES_PASSWORD, MODEL_ADMIN_TOKEN, PUBLIC_TOKEN_SECRET
           ports:
             - containerPort: 8000
           volumeMounts:

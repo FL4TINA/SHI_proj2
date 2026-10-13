@@ -71,7 +71,16 @@ docker compose exec postgres psql -U semcache -d semcache
 
 ## 웹으로 공유 (Cloudflare 임시 터널)
 
-서비스(쿠버네티스 또는 compose)를 켠 뒤 아무 폴더의 터미널에서 `cloudflared tunnel --url http://localhost:80` → 나오는 `https://….trycloudflare.com` 주소를 공유한다. 공유 전에 `.env`의 `SITE_USER`·`SITE_PASSWORD`(접속 비밀번호)를 채우고 반영한다. 하루 AI 비용 한도는 `LLM_DAILY_BUDGET_KRW`(기본 2,000원). 자세한 내용은 `docs/PROGRESS.md` 7장.
+서비스(쿠버네티스 또는 compose)를 켠 뒤 아무 폴더의 터미널에서 `cloudflared tunnel --url http://localhost:80` → 나오는 `https://….trycloudflare.com` 주소를 공유한다. 공유 전에 `.env`의 `SITE_USER`·`SITE_PASSWORD`(접속 비밀번호)를 채우고 반영한다.
+
+| 공유할 주소 | 누가 | 비밀번호 |
+|---|---|---|
+| `https://….trycloudflare.com/chat` | 고객 (가게를 고르고 문의, AI 자동 답장·사장님 답장을 실시간으로 받음) | 없음 |
+| `https://….trycloudflare.com/` | 사장님 (고객 목록, 자동 답장 켜기·끄기, 직접 답장, 대시보드) | `SITE_USER`·`SITE_PASSWORD` |
+
+개발 중에는 http://localhost:5173/chat (고객) 과 http://localhost:5173 (사장님)을 창 두 개로 띄워 본다.
+
+임시 터널(trycloudflare)은 실시간 연결(SSE)을 지원하지 않는다. 그래서 터널로 들어온 화면은 자동으로 **3초마다 확인하는 방식**으로 바뀐다 (새 메시지가 최대 몇 초 늦게 보인다). 바로바로 보이게 하려면 이름 있는 터널(고정 주소)을 쓴다. 하루 AI 비용 한도는 `LLM_DAILY_BUDGET_KRW`(기본 2,000원). 자세한 내용은 `docs/PROGRESS.md` 7장.
 
 ## Git에 없는 파일 (다른 PC에서 실행할 때 따로 준비)
 
@@ -94,7 +103,8 @@ docker compose exec postgres psql -U semcache -d semcache
 | `OPENAI_API_KEY` | OpenAI 키. 비우면 목업 답장(MockLLM) | ✅ |
 | `POSTGRES_PASSWORD` | DB 비밀번호 (`POSTGRES_USER`·`POSTGRES_DB`·`POSTGRES_HOST`·`POSTGRES_PORT`도 함께) | ✅ |
 | `MODEL_ADMIN_TOKEN` | 모델 교체(`/admin/reload`) 관리자 토큰. 비우면 교체 불가 | ✅ |
-| `SITE_USER`, `SITE_PASSWORD` | 화면 접속 비밀번호 (배포 형태·쿠버네티스의 nginx). 비우면 비밀번호 없이 열림. 웹으로 공유할 때는 꼭 채운다 | ✅ |
+| `SITE_USER`, `SITE_PASSWORD` | 사장님 화면 접속 비밀번호 (배포 형태·쿠버네티스의 nginx). 고객 화면 `/chat`에는 걸리지 않는다. 비우면 비밀번호 없이 열림. 웹으로 공유할 때는 꼭 채운다 | ✅ |
+| `PUBLIC_TOKEN_SECRET` | 고객 화면 대화 토큰을 만드는 비밀 키 (아무 긴 글자). 비우면 서버를 다시 켤 때마다 고객 화면 대화가 새로 시작된다 | ✅ |
 | `MODEL_SOURCE` | `local`(실제 모델) / `mock`(가짜 판정기) / `none` | |
 | `MODEL_DIR`, `MODEL_VERSION` | 모델 폴더 위치와 이름 (dev container 기준 `/workspace/ml-pipeline/data/10_delivery`, `precision95-20261012-point-selected-contract1`) | |
 | `MODEL_REQUIRE_READY` | 로딩 때 샘플 10건 검증 (`true` 권장) | |
@@ -103,7 +113,7 @@ docker compose exec postgres psql -U semcache -d semcache
 | `DEFAULT_THRESHOLD` | 모델이 없을 때(none/mock)만 쓰는 기준값 | |
 
 - `.env`는 Git에 올리지 않고, 메신저·드라이브로 보내지 않는다. PC마다 직접 만든다.
-- 쿠버네티스는 `.env`에서 **비밀 값 5개**(`OPENAI_API_KEY`, `POSTGRES_PASSWORD`, `MODEL_ADMIN_TOKEN`, `SITE_USER`, `SITE_PASSWORD`)만 Secret으로 읽고, 나머지 설정은 `k8s/configmap.yaml`을 쓴다.
+- 쿠버네티스는 `.env`에서 **비밀 값 6개**(`OPENAI_API_KEY`, `POSTGRES_PASSWORD`, `MODEL_ADMIN_TOKEN`, `SITE_USER`, `SITE_PASSWORD`, `PUBLIC_TOKEN_SECRET`)만 Secret으로 읽고, 나머지 설정은 `k8s/configmap.yaml`을 쓴다.
 
 ## 쿠버네티스로 실행 (B4)
 

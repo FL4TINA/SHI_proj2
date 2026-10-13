@@ -69,6 +69,11 @@ function App() {
   // 휴대폰에서 채팅 탭의 어느 화면을 크게 보여줄지: 'customers' | 'chat' | 'suggestion' (넓은 화면에서는 쓰지 않는다)
   const [mobileView, setMobileView] = useState('chat')
   const listTimerRef = useRef(null)
+  // 지금 고른 고객 (늦게 도착한 응답이 지금 고객의 것인지 확인할 때 쓴다)
+  const currentIdRef = useRef(null)
+  useEffect(() => {
+    currentIdRef.current = conversationId
+  }, [conversationId])
 
   // 화면이 처음 열릴 때 고객 목록을 불러와 가장 최근 고객을 고른다. 고객이 한 명도 없으면 한 명 만든다.
   // 개발 모드의 StrictMode는 이 effect를 일부러 두 번 실행하므로, 먼저 실행된 쪽의 결과는 ignore로 버린다.
@@ -162,6 +167,8 @@ function App() {
   async function reloadMessages(id, { withPending = false } = {}) {
     try {
       const data = await getConversation(id)
+      // 기다리는 사이 다른 고객을 골랐으면 버린다 (앞 고객의 메시지가 지금 고객 화면에 섞이지 않게)
+      if (currentIdRef.current !== id) return
       setMessages((previous) => mergeMessages(previous, data.messages))
       if (withPending) setResult(data.pending)
     } catch {
@@ -187,9 +194,11 @@ function App() {
       if (isCurrent && !autoReply && pending === null) reloadMessages(conversationId, { withPending: true })
     } else if (type === 'conversation') {
       scheduleListRefresh()
-    } else if (type === 'reconnected') {
+    } else if (type === 'reconnected' || type === 'poll') {
+      // 다시 연결됐거나, 실시간이 막혀 직접 확인할 때(poll, 3초마다): 목록과 지금 대화를 다시 불러온다.
+      // 버튼 처리 중(pending)에는 추천 카드를 건드리지 않는다
       refreshConversations()
-      if (conversationId !== null) reloadMessages(conversationId, { withPending: !autoReply })
+      if (conversationId !== null) reloadMessages(conversationId, { withPending: !autoReply && pending === null })
     }
   })
 

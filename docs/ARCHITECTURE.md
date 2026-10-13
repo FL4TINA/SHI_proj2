@@ -1,8 +1,9 @@
 # 프로그램 구조와 흐름
 
-> 기준: 2026-10-08 (B2 가짜 판정기까지) · 진행 현황·할 일은 [`PROGRESS.md`](PROGRESS.md), 규칙은 [`../CLAUDE.md`](../CLAUDE.md)
+> 기준: 2026-10-08 (B2 가짜 판정기까지), 고객 화면·자동 답장·실시간은 2026-10-13 (1장 머리말, 3장, 4-4) · 진행 현황·할 일은 [`PROGRESS.md`](PROGRESS.md), 규칙은 [`../CLAUDE.md`](../CLAUDE.md)
 
-사장님용 답장 도우미다. 고객 메시지가 오면 **캐시(저장된 답장 틀)**로 답할 수 있는지 먼저 판정하고, 안 되면 **LLM(OpenAI)**으로 답장 초안을 만든다. 사장님은 초안을 고르거나 고쳐서 보낸다. 목적은 LLM 비용 절감이다.
+소상공인 고객 문의 자동 답장 챗봇이다. 고객 메시지가 오면 **캐시(저장된 답장 틀)**로 답할 수 있는지 먼저 판정하고, 안 되면 **LLM(OpenAI)**으로 답장을 만든다. 목적은 LLM 비용 절감이다.
+2026-10-13부터 고객은 **고객 화면(`/chat`)**에서 문의하고 **AI가 바로 답한다**(자동 답장). 사장님은 관리 화면(`/`)에서 모든 대화를 실시간으로 보고, 고객별로 자동 답장을 끄고 직접 답하거나 초안을 골라 보낸다 (아래 4-4). 그 전의 "사장님이 초안을 골라 보내는" 방식은 "자동 답장 꺼짐"으로 남아 있다.
 
 ---
 
@@ -94,7 +95,7 @@ SHI_proj2/
 - 빈칸 `{날짜}` 등은 노란색. 빈칸이 남아 있으면 바로 보내지 않고 편집창을 연다
 - 버튼 4개: **이 답장 사용 / 수정 후 사용 / 다른 답장(AI) / 거절**
 
-고객 메시지는 지금 **시연용으로 사장님 화면 입력창에 직접** 입력한다 (실제 메신저 연동 없음).
+고객 메시지는 **고객 화면 `/chat`**에서 온다 (2026-10-13). 사장님 화면 입력창은 기본이 사장님 직접 메시지이고, "고객으로 입력(시연)"으로 바꾸면 예전처럼 고객 메시지를 직접 넣을 수 있다.
 
 ---
 
@@ -138,6 +139,25 @@ POST /api/conversations/{id}/messages  {text, category, threshold?}
 | 다른 답장(AI) | `POST /api/decisions/{id}/regenerate` | 같은 메시지로 새 판정(LLM) | — |
 
 빈칸만 채운 경우는 "그 답장 사용"으로, 다른 글자까지 고치면 `edited`로 기록한다. 한 판정에는 피드백을 한 번만 받는다 (중복이면 409).
+
+### 4-4. 고객 화면 · 자동 답장 · 실시간 (2026-10-13)
+```
+고객 화면 /chat                       백엔드                                  사장님 화면 /
+ 가게 선택 → POST /api/public/conversations → 대화 + 토큰(HMAC)        ──[conversation]──▶ 목록에 새 고객
+ 문의 → POST /api/public/conversations/{id}/messages
+                                      ├ [typing on] ─────────────────────▶ "작성 중…"
+        ◀──[message customer]─────────┤ 고객 메시지 저장 ────────────────▶ 말풍선
+                                      ├ 판정 (4-2와 같음) ──[decision]──▶ (자동 답장 꺼짐이면 추천 카드)
+                                      ├ 자동 답장 켜짐: 빈칸을 모두 채워 저장 (role bot, 처리 기록 auto)
+        ◀──[message bot]──────────────┤ ─────────────────────────────────▶ "AI 자동 답장" 말풍선
+                                      └ [typing off]
+        ◀──[message owner]──── POST /api/conversations/{id}/owner-messages ◀── 사장님 직접 답장 (언제든)
+```
+- 실시간은 **SSE**: 고객 `GET /api/public/conversations/{id}/stream?token=`(그 대화의 message·typing만), 사장님 `GET /api/events`(전부 + decision·conversation). 이벤트는 저장소(`store.py`)가 DB 커밋 뒤에 `events.EventHub`로 발행한다. 서버 메모리 안 전달이라 backend 1개일 때만 정확하다 (CLAUDE.md 임시 구현 표).
+- 끊기면 브라우저 `EventSource`가 다시 연결하고, 화면은 놓친 메시지를 다시 받는다 (고객 `?after=`, 사장님은 목록·대화 다시 불러오기). 같은 메시지가 실시간·API 응답 양쪽으로 와도 id로 합친다.
+- 자동 답장 빈칸 값: 가게 정보(택배사) → 업종 `auto_fill`({시간}) → 공통 `_auto_fill`(상품명 "주문하신 상품", 날짜 "내일" …). `backend/data/category_profiles.json`.
+- 사장님 화면 "자동 답장" 스위치 = `PATCH /api/conversations/{id}` {auto_reply}. 끄면 4-2·4-3의 추천 카드 방식.
+- 배포(nginx): `/chat`·`/api/public/`·`/assets/`는 비밀번호 없음, `/`·`/api/`(사장님)는 `SITE_USER`·`SITE_PASSWORD`. 실시간 주소는 버퍼링 끔.
 
 ---
 

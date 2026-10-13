@@ -16,8 +16,12 @@ import threading
 from dataclasses import dataclass
 from datetime import datetime
 
-# 이 시간 동안 보낼 것이 없으면 빈 신호(주석 줄)를 보낸다. Cloudflare 터널·프록시가 조용한 연결을 끊지 않게
+# 이 시간 동안 보낼 것이 없으면 ping 이벤트를 보낸다. 프록시가 조용한 연결을 끊지 않게 하고,
+# 화면은 ping이 오는지로 실시간 연결이 살아 있는지 안다 (안 오면 주기적 확인으로 바꾼다).
+# SSE 주석 줄(": ...")은 브라우저 EventSource가 화면에 알려 주지 않아서 이름 있는 이벤트로 보낸다.
+# Cloudflare 임시 터널(trycloudflare)은 SSE를 지원하지 않아 이벤트를 모아 뒀다가 연결이 끝날 때 넘긴다 (2026-10-13 확인)
 HEARTBEAT_SECONDS = 15
+PING = "event: ping\ndata: {}\n\n"
 
 
 @dataclass(eq=False)
@@ -83,12 +87,12 @@ async def event_stream(hub: EventHub, request, conversation_id: int | None = Non
     """StreamingResponse에 넘기는 비동기 생성기. 화면이 연결을 끊으면 구독을 지운다."""
     subscriber = hub.subscribe(conversation_id)
     try:
-        yield ": connected\n\n"  # 연결되자마자 한 줄 보내서 프록시가 응답을 붙잡아 두지 않게
+        yield PING  # 연결되자마자 보낸다: 프록시가 응답을 붙잡아 두지 않게, 화면이 "실시간 됨"을 바로 알게
         while not await request.is_disconnected():
             try:
                 event = await asyncio.wait_for(subscriber.queue.get(), HEARTBEAT_SECONDS)
             except asyncio.TimeoutError:
-                yield ": ping\n\n"
+                yield PING
                 continue
             yield format_sse(event)
     finally:

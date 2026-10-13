@@ -14,7 +14,7 @@ F7에서 만든 이미지 두 개(`semcache-backend:local`, `semcache-frontend:l
 |---|---|
 | `namespace.yaml` | `semcache` 네임스페이스 |
 | `configmap.yaml` | 비밀이 아닌 설정 (LLM 모델·단가, MODEL_SOURCE·MODEL_VERSION, DB 주소) |
-| `make-secret.ps1` | `.env`에서 비밀 값 5개(OPENAI_API_KEY, POSTGRES_PASSWORD, MODEL_ADMIN_TOKEN, SITE_USER, SITE_PASSWORD)를 읽어 Secret을 만든다. 파일로 남기지 않는다 |
+| `make-secret.ps1` | `.env`에서 비밀 값 6개(OPENAI_API_KEY, POSTGRES_PASSWORD, MODEL_ADMIN_TOKEN, SITE_USER, SITE_PASSWORD, PUBLIC_TOKEN_SECRET)를 읽어 Secret을 만든다. 파일로 남기지 않는다 |
 | `postgres.yaml` | StatefulSet + PVC 2Gi + Service |
 | `backend.yaml` | Deployment(1개) + Service `backend` + NodePort `backend-admin`(30801). DB 기다리기(init 컨테이너), startup/readiness/liveness 확인, 메모리 2.5~3.5Gi |
 | `frontend.yaml` | Deployment + Service `frontend`(LoadBalancer → http://localhost) |

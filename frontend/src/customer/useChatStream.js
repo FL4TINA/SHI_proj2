@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { watchStream } from '../streamWatch.js'
 import { chatStreamUrl, getChatMessages } from './customerApi.js'
 
 // 대화 하나의 메시지를 실시간으로 받는다 (SSE).
@@ -58,8 +59,14 @@ export function useChatStream(chat, onExpired) {
 
     fetchMissed()
     const source = new EventSource(chatStreamUrl(chat))
-    source.addEventListener('message', (event) => addMessages(chat.conversationId, [JSON.parse(event.data)]))
+    // 실시간이 막힌 곳(Cloudflare 임시 터널 등)에서는 3초마다 놓친 메시지를 직접 받는다 (streamWatch.js)
+    const watch = watchStream(source, fetchMissed)
+    source.addEventListener('message', (event) => {
+      watch.mark()
+      addMessages(chat.conversationId, [JSON.parse(event.data)])
+    })
     source.addEventListener('typing', (event) => {
+      watch.mark()
       const { active } = JSON.parse(event.data)
       update(chat.conversationId, (previous) => ({ ...previous, typing: active }))
     })
@@ -67,6 +74,7 @@ export function useChatStream(chat, onExpired) {
 
     return () => {
       ignore = true
+      watch.stop()
       source.close()
     }
   }, [chat, addMessages, update])
