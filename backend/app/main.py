@@ -2,14 +2,16 @@ import secrets
 from datetime import datetime
 from typing import Literal
 
-from fastapi import FastAPI, Header, HTTPException, Query
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, Header, HTTPException, Query, Request
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from . import public
 from .db import init_db, is_db_ready, make_engine
+from .events import SSE_HEADERS, EventHub, event_stream
 from .llm import LLMError, get_llm
 from .model_manager import ModelManager, ReloadBusyError
-from .pipeline import decision_response, handle_message, regenerate, send_auto_reply
+from .pipeline import decision_response, regenerate, respond_to_customer
 from .settings import Settings, get_settings
 from .store import ConversationStore, FeedbackExistsError
 from .verifier import DATA_DIR, get_verifier, model_source, read_csv
@@ -228,13 +230,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.llm = get_llm(settings)
     app.state.engine = make_engine(settings.db_url)
     init_db(app.state.engine)
-    app.state.store = ConversationStore(app.state.engine)
+    app.state.hub = EventHub()  # 실시간 이벤트 (events.py)
+    app.state.store = ConversationStore(app.state.engine, hub=app.state.hub)
+    # 고객 화면 대화 토큰의 비밀 키 (public.py). 설정이 없으면 이번 실행에서만 쓰는 값
+    app.state.token_secret = settings.public_token_secret or secrets.token_hex(32)
 
     def default_threshold(verifier=None) -> float:
         """기본 기준값: 실제 모델이면 그 모델의 thresholds.json, 아니면 .env의 DEFAULT_THRESHOLD."""
         verifier = verifier or app.state.models.verifier
         value = getattr(verifier, "default_threshold", None)
         return value if value is not None else settings.default_threshold
+
+    app.state.default_threshold = default_threshold
+    app.include_router(public.router)  # 고객 화면 API (/api/public/...)
 
     def get_decision_or_404(decision_id: int):
         decision = app.state.store.get_decision(decision_id)
@@ -331,14 +339,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=503, detail="판정 모델을 아직 불러오지 못했습니다")
         threshold = body.threshold if body.threshold is not None else default_threshold(verifier)
         try:
-            decision = handle_message(
-                conversation_id, body.text, body.category, threshold,
+            decision, auto_reply = respond_to_customer(
+                conversation, body.text, body.category, threshold,
                 app.state.store, verifier, app.state.llm, budget_krw=settings.llm_daily_budget_krw,
             )
         except LLMError as e:
             log_error(f"답장 생성 실패: {e}", conversation_id=conversation_id)
             raise HTTPException(status_code=502, detail=str(e)) from e
-        auto_reply = send_auto_reply(decision, app.state.store) if conversation.auto_reply else None
         return {**decision_response(decision), "auto_reply": auto_reply}
 
     @app.post("/api/decisions/{decision_id}/regenerate", response_model=MessageOut)
@@ -412,6 +419,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             }
             for e in app.state.store.list_events(limit, type)
         ]
+
+    @app.get("/api/events")
+    async def owner_events(request: Request):
+        """사장님 화면 실시간 연결 (SSE). 모든 대화의 이벤트:
+        message(새 메시지), typing({active}), decision(새 답장 추천), conversation({change: created | auto_reply})."""
+        return StreamingResponse(event_stream(app.state.hub, request), media_type="text/event-stream", headers=SSE_HEADERS)
 
     @app.get("/api/stats", response_model=StatsOut)
     def stats() -> dict:

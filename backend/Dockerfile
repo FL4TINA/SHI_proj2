@@ -29,4 +29,5 @@ USER semcache
 
 ENV PYTHONUNBUFFERED=1
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# --timeout-graceful-shutdown: 실시간 연결(SSE)이 열려 있어도 5초 뒤 끊고 꺼진다 (없으면 끝나기를 기다려 꺼지지 않는다)
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "5"]

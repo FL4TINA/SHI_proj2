@@ -145,13 +145,32 @@ def _to_event(row: EventRow) -> Event:
 
 
 class ConversationStore:
-    def __init__(self, engine: Engine):
+    def __init__(self, engine: Engine, hub=None):
         # expire_on_commit=False: 커밋 뒤에도 행의 값(id 등)을 다시 읽지 않고 쓸 수 있게
         self._session = sessionmaker(engine, expire_on_commit=False)
+        # 실시간 이벤트 전달 (events.EventHub). 저장이 끝난(커밋된) 뒤에 알린다. None이면 알리지 않는다
+        self.hub = hub
 
     def _begin(self):
         """with 블록이 끝나면 커밋, 에러가 나면 되돌린다."""
         return self._session.begin()
+
+    def _publish(self, type: str, conversation_id: int, data: dict, *, public: bool = False) -> None:
+        if self.hub is not None:
+            self.hub.publish(type, conversation_id, data, public=public)
+
+    def publish_typing(self, conversation_id: int, active: bool) -> None:
+        """"답장 작성 중…" 표시 켜기·끄기 (고객 화면·사장님 화면). 저장하지 않는다."""
+        self._publish("typing", conversation_id, {"active": active}, public=True)
+
+    def _publish_conversation(self, conversation: Conversation, change: str) -> None:
+        """사장님 화면용: 새 대화(created) 또는 자동 답장 변경(auto_reply)."""
+        self._publish("conversation", conversation.id, {
+            "change": change,
+            "customer_name": conversation.customer_name,
+            "category": conversation.category,
+            "auto_reply": conversation.auto_reply,
+        })
 
     # ---------- 대화 ----------
     def create(self, category: str | None = None, customer_name: str | None = None, auto_reply: bool = True) -> Conversation:
@@ -161,7 +180,9 @@ class ConversationStore:
             s.flush()  # 여기서 id가 정해진다
             if not customer_name:
                 row.customer_name = f"고객 {row.id}"
-            return _to_conversation(row)
+            conversation = _to_conversation(row)
+        self._publish_conversation(conversation, "created")
+        return conversation
 
     def set_auto_reply(self, conversation_id: int, enabled: bool) -> Conversation | None:
         """자동 답장 켜기·끄기. 대화가 없으면 None."""
@@ -170,7 +191,9 @@ class ConversationStore:
             if row is None:
                 return None
             row.auto_reply = enabled
-            return _to_conversation(row)
+            conversation = _to_conversation(row)
+        self._publish_conversation(conversation, "auto_reply")
+        return conversation
 
     def exists(self, conversation_id: int) -> bool:
         with self._session() as s:
@@ -257,11 +280,24 @@ class ConversationStore:
             return None if has_feedback else _to_decision(decision)
 
     def add_message(self, conversation_id: int, role: str, text: str) -> int:
+        """메시지 저장. 고객 화면·사장님 화면에 실시간으로 알린다 (고객 메시지, 자동 답장, 사장님 답장 모두 여기를 지난다)."""
         with self._begin() as s:
             row = MessageRow(conversation_id=conversation_id, role=role, text=text)
             s.add(row)
             s.flush()
-            return row.id
+            message = _message_dict(row)
+        self._publish("message", conversation_id, message, public=True)
+        return message["id"]
+
+    def messages_after(self, conversation_id: int, after_id: int = 0) -> list[dict]:
+        """after_id보다 뒤의 메시지 (다시 연결된 화면이 놓친 것만 받을 때)."""
+        with self._session() as s:
+            rows = s.scalars(
+                select(MessageRow)
+                .where(MessageRow.conversation_id == conversation_id, MessageRow.id > after_id)
+                .order_by(MessageRow.id)
+            ).all()
+        return [_message_dict(r) for r in rows]
 
     def recent_messages(self, conversation_id: int, turns: int = 3) -> list[dict]:
         """최근 N턴(고객 메시지 + 사장님 답장 한 쌍 = 1턴), 오래된 것부터."""
@@ -282,7 +318,10 @@ class ConversationStore:
             s.add(row)
             s.flush()
             s.refresh(row)
-            return _to_decision(row)
+            decision = _to_decision(row)
+        # 사장님 화면용: 새 답장 추천이 생김 (자동 답장이 꺼진 대화는 추천 카드를 다시 불러온다)
+        self._publish("decision", decision.conversation_id, {"decision_id": decision.id, "source": decision.source})
+        return decision
 
     def get_decision(self, decision_id: int) -> Decision | None:
         with self._session() as s:

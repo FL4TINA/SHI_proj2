@@ -20,9 +20,10 @@ DB가 꺼져 있으면 백엔드가 시작하지 못하고 "PostgreSQL에 연결
 ```bash
 cd /workspace/backend
 pip install -r requirements.txt
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000 --timeout-graceful-shutdown 3
 ```
 
+- `--timeout-graceful-shutdown 3`: 실시간 연결(SSE, 화면이 열려 있는 동안 계속 열림)이 있으면 uvicorn이 끝나기를 기다리느라 **꺼지지 않고 `--reload`도 멈춘다** (2026-10-13 확인: 20초 넘게 안 꺼짐). 3초 뒤 연결을 끊고 끈다. 화면은 자동으로 다시 연결한다.
 - 설정은 저장소 루트의 `.env`를 읽는다 (`.env.example` 참고). DB 접속 값은 `POSTGRES_*`.
 - 서버가 시작할 때 `app` 스키마와 테이블 5개(conversations, messages, decisions, feedback, events)를 만든다. 이미 있으면 그대로 둔다.
 - `OPENAI_API_KEY`가 비어 있으면 목업 답장(MockLLM)으로 동작한다. `GET /api/model`의 `llm_provider`로 확인.

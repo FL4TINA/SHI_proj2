@@ -6,7 +6,7 @@ import time
 
 from .llm import LLMClient, LLMResult
 from .profiles import fill_all_slots, fill_templates
-from .store import ConversationStore, Decision
+from .store import Conversation, ConversationStore, Decision
 from .time_guard import drop_weekday_conflicts
 from .verifier import Verifier
 
@@ -257,6 +257,32 @@ def send_auto_reply(decision: Decision, store: ConversationStore) -> dict:
         "feedback", f'자동 답장 · "{reply}"', conversation_id=decision.conversation_id, decision_id=decision.id, action="auto"
     )
     return {"message_id": message_id, "text": reply}
+
+
+def respond_to_customer(
+    conversation: Conversation,
+    text: str,
+    category: str,
+    threshold: float,
+    store: ConversationStore,
+    verifier: Verifier,
+    llm: LLMClient,
+    budget_krw: float = 0,
+) -> tuple[Decision, dict | None]:
+    """고객 메시지 한 건 처리 (사장님 화면의 입력과 고객 화면 모두): 판정 → 자동 답장이 켜져 있으면 바로 전송.
+
+    자동 답장이 켜져 있으면 처리하는 동안 "작성 중" 신호를 보낸다 (LLM 답장은 몇 초 걸린다).
+    돌려주는 값: (판정, 자동 답장 {message_id, text} 또는 None)
+    """
+    if conversation.auto_reply:
+        store.publish_typing(conversation.id, True)
+    try:
+        decision = handle_message(conversation.id, text, category, threshold, store, verifier, llm, budget_krw)
+        auto_reply = send_auto_reply(decision, store) if conversation.auto_reply else None
+    finally:
+        if conversation.auto_reply:
+            store.publish_typing(conversation.id, False)
+    return decision, auto_reply
 
 
 def regenerate(original: Decision, store: ConversationStore, llm: LLMClient, budget_krw: float = 0) -> Decision:

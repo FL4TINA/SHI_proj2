@@ -203,7 +203,7 @@ docker compose up -d --build
 
 ```bash
 cd /workspace/backend
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000 --timeout-graceful-shutdown 3
 ```
 
 프론트엔드: http://localhost:5173
