@@ -159,6 +159,22 @@ POST /api/conversations/{id}/messages  {text, category, threshold?}
 - 사장님 화면 "자동 답장" 스위치 = `PATCH /api/conversations/{id}` {auto_reply}. 끄면 4-2·4-3의 추천 카드 방식.
 - 배포(nginx): `/chat`·`/api/public/`·`/assets/`는 비밀번호 없음, `/`·`/api/`(사장님)는 `SITE_USER`·`SITE_PASSWORD`. 실시간 주소는 버퍼링 끔.
 
+### 4-5. 고객 로그인 · 내 문의 기록 · 게스트 (2026-10-14)
+```
+고객 화면 /chat                                   백엔드 (accounts.py, public.py)
+ 로그인 화면 ── POST /api/public/login {email, password} ──▶ scrypt 해시 확인 → 로그인 토큰 "{고객 번호}.HMAC"
+   │                                                      (틀린 이메일·비밀번호는 같은 401)
+   ├ 시작 화면 + 내 문의 기록 ── GET /api/public/me/conversations (X-Customer-Token) ──▶ 내 대화 + 대화 토큰
+   │    └ 기록을 누르면 받은 대화 토큰으로 지난 대화를 그대로 연다 (4-4와 같은 API)
+   ├ 새 문의 ── POST /api/public/conversations + X-Customer-Token ──▶ conversations.customer_id = 고객
+   └ [게스트로 시작] · /chat?guest ── 로그인 토큰 없이 ──▶ customer_id 비움, 이름 "게스트 N"(순번)
+```
+- 게스트 대화도 DB에 남는다 (사장님 실시간 보기·LLM 비용 기록). 고객 쪽 기록 목록에만 안 나온다. 자동 삭제 없음.
+- 사장님 화면 고객 목록(`GET /api/conversations`)의 `customer_email`: 회원이면 이메일([회원]), 비면 [게스트]. 사장님 화면에서 만든 시연 대화도 [게스트].
+- 로그인 상태는 브라우저 `localStorage`의 `tocr-session`. 로그인·로그아웃하면 열린 대화(`tocr-chat`)를 닫는다. 저장된 토큰이 틀리면(`GET /me` 401) 로그인 화면으로.
+- 회원가입은 없다. 시연 계정은 `backend/data/demo_accounts.json`을 서버가 켜질 때 넣는다 (없는 이메일만).
+- [관리자 모드]는 `/`로 보내기만 한다. 배포본은 nginx 비밀번호 창이 뜬다.
+
 ---
 
 ## 5. 캐시 판정 (Verifier)

@@ -75,10 +75,13 @@ docker compose exec postgres psql -U semcache -d semcache
 
 | 공유할 주소 | 누가 | 비밀번호 |
 |---|---|---|
-| `https://….trycloudflare.com/chat` | 고객 (가게를 고르고 문의, AI 자동 답장·사장님 답장을 실시간으로 받음) | 없음 |
+| `https://….trycloudflare.com/chat` | 고객 (로그인 또는 게스트 → 가게를 고르고 문의, AI 자동 답장·사장님 답장을 실시간으로 받음) | 없음 |
+| `https://….trycloudflare.com/chat?guest` | 시연 참여자 (로그인 화면 없이 바로 게스트) | 없음 |
 | `https://….trycloudflare.com/` | 사장님 (고객 목록, 자동 답장 켜기·끄기, 직접 답장, 대시보드) | `SITE_USER`·`SITE_PASSWORD` |
 
 개발 중에는 http://localhost:5173/chat (고객) 과 http://localhost:5173 (사장님)을 창 두 개로 띄워 본다.
+
+고객 화면 시연 계정 (지난 문의 기록 포함, 회원가입 없음): `demo1@tocr.kr` / `demo1234` (김민지), `demo2@tocr.kr` / `demo1234` (이준호). 로그인 화면에는 안내하지 않으므로 발표자가 직접 입력한다. 계정은 `backend/data/demo_accounts.json`.
 
 임시 터널(trycloudflare)은 실시간 연결(SSE)을 지원하지 않는다. 그래서 터널로 들어온 화면은 자동으로 **3초마다 확인하는 방식**으로 바뀐다 (새 메시지가 최대 몇 초 늦게 보인다). 바로바로 보이게 하려면 이름 있는 터널(고정 주소)을 쓴다. 하루 AI 비용 한도는 `LLM_DAILY_BUDGET_KRW`(기본 2,000원). 자세한 내용은 `docs/PROGRESS.md` 7장.
 

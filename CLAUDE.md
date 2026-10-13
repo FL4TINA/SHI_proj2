@@ -27,13 +27,14 @@ ML 답변은 ML 쪽 AI가 정리한 답변안이라, "제안 수용"·"수정 �
 - 업종별 답장 가이드·가게 정보는 `backend/data/category_profiles.json` 한 곳 (2026-10-12). LLM 지시문에 해당 업종 항목만 넣고, 가게 정보에 없는 사실은 지금처럼 빈칸으로 남긴다. 가게 정보는 **시연용 가상 값**(가게 이름 A식당·B가구 … N상점, 2026-10-13)이고, 설정 화면 편집은 아직 없다 (파일을 직접 고친다). 캐시 답장의 `{조직}` 빈칸은 답장 틀이 배송 이야기일 때만 택배사로 채운다 (`{조직}`이 브랜드로도 쓰이기 때문).
 - 시연 가게와 메뉴 표 (2026-10-13): 고객 화면에는 메뉴 표가 있는 **5곳만** 보인다 (A식당 음식점, C카페, E식품, G옷가게 의류, J전자 디지털가전). 업종 14개는 ML 값이라 백엔드·사장님 화면에 그대로 둔다. 메뉴·판매 품목은 `backend/data/shop_catalogs.json` 한 곳 (시연용 가상 값: 이름·가격·옵션·상태·특징, aliases, popular, 고객 화면 추천 질문 `suggestions` 4개). LLM 지시문에 넣고(나온 품목은 자세히, 나머지는 이름·가격), 캐시 답장의 `{상품명}`·`{가격}`을 채운다. LLM 규칙: 가게 정보·메뉴 표에 있으면 구체적으로 답하고, "언제 오나요"는 보통 일정(배달 30~40분, 당일 출고·1~2일)으로 안내한다.
 - 자동 답장 (2026-10-13): 대화마다 켜기·끄기(`conversations.auto_reply`, 기본 켜짐, 사장님 화면의 "자동 답장" 스위치). 켜져 있으면 첫 번째 답장(캐시·LLM)을 **빈칸을 모두 채워** 바로 보낸다 (`profiles.fill_all_slots`, 값은 JSON의 `auto_fill`·`_auto_fill`, 시연용 값). 사장님은 언제든 직접 메시지를 보낼 수 있다. 사장님 추천 카드(꺼져 있을 때)는 지금처럼 빈칸을 남긴다. 메시지 보낸 사람: customer / bot(자동 답장) / owner(사장님). 고객 화면에는 bot·owner 모두 가게 이름으로 보인다.
+- 고객 로그인 (2026-10-14): 고객 화면(`/chat`) 안의 로그인 화면에서 **이메일 + 비밀번호**(회원가입 없음, 시연 계정 2개 `backend/data/demo_accounts.json`, 서버가 켜질 때 없는 이메일만 넣음). 로그인하면 "내 문의 기록"에서 지난 대화를 다시 연다. [게스트로 시작]·시연 링크 `/chat?guest`는 게스트: DB에는 남지만(사장님 실시간 보기·비용 기록) 고객 쪽 기록 목록에 안 나온다. 대화 ↔ 고객은 `conversations.customer_id`(비면 게스트, 사장님 화면에서 만든 시연 대화 포함), 사장님 화면 고객 목록에 [회원]+이메일 / [게스트]. 자동 이름은 순번(`게스트 N`·`고객 N`, 대화 번호 아님). 비밀번호는 `hashlib.scrypt` 해시. [관리자 모드]는 사장님 화면 `/`로 보내기만 한다 (nginx 비밀번호 창, 관리자 로그인 화면 없음). 되돌리기: `docs/고객로그인_되돌리기.md`
 - ML 학습·서비스 환경은 Python 3.13이다. 판정 모델은 전달 폴더(`ensemble.joblib` + 지문)로 받는다. 라이브러리 버전은 전달본 `meta.json`과 같아야 한다 (다르면 로딩 거절). `backend/requirements-ml.txt`에 고정: torch **2.14.1+cpu**, transformers 5.19.0, sentence-transformers 6.1.0, scikit-learn 1.7.2, joblib 1.6.0, lightgbm 4.7.0 등 (2026-10-12 앙상블 전달본 기준).
 
 ## 핵심 설계 규칙
 - 캐시 판정은 Verifier 인터페이스 뒤에 숨긴다. MODEL_SOURCE=none|mock|local|mlflow 로 구현을 고른다.
 - LLM은 LLMClient 인터페이스 뒤에 숨긴다. 키가 없으면 MockLLM으로 자동 전환한다.
 - API 키는 백엔드에만 둔다. 프론트엔드에서 OpenAI를 직접 부르지 않는다.
-- 고객 API는 `/api/public/`으로 사장님 API(`/api/`)와 나눈다 (`backend/app/public.py`). 고객 응답에는 판정 정보·비용을 넣지 않는다. 고객 대화는 토큰(HMAC(`PUBLIC_TOKEN_SECRET`, 대화 번호))으로 보호하고, nginx는 `/chat`·`/api/public/`·`/assets/`만 비밀번호 없이 연다 (`frontend/nginx.conf`).
+- 고객 API는 `/api/public/`으로 사장님 API(`/api/`)와 나눈다 (`backend/app/public.py`). 고객 응답에는 판정 정보·비용을 넣지 않는다. 고객 대화는 토큰(HMAC(`PUBLIC_TOKEN_SECRET`, 대화 번호))으로 보호하고, 고객 로그인은 같은 비밀 키의 로그인 토큰(`X-Customer-Token`, `backend/app/accounts.py`)으로 확인하고, nginx는 `/chat`·`/api/public/`·`/assets/`만 비밀번호 없이 연다 (`frontend/nginx.conf`).
 - 실시간은 SSE다 (`backend/app/events.py`, 저장소가 커밋 뒤 발행). 화면은 같은 메시지를 실시간·API 응답 양쪽으로 받을 수 있으므로 메시지 id로 합친다. uvicorn은 `--timeout-graceful-shutdown`을 붙여 켠다 (열린 실시간 연결 때문에 꺼지지 않는 문제).
 - 모든 LLM 호출의 토큰 수와 비용(원)을 DB에 기록한다.
 - ML 팀과 연결되는 곳에는 `# TODO(ML팀 연결)` 주석을 단다.
