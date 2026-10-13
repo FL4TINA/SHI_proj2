@@ -7,7 +7,7 @@ string.Template의 $이름 치환을 쓰면 중괄호는 손대지 않는다.
 import re
 from string import Template
 
-from .profiles import get_profile, profile_text
+from .profiles import catalog_text, get_profile, profile_text
 
 # 빈칸 10종: 개체명 9종(ML 데이터의 ent_* 컬럼과 같은 이름) + {숫자}.
 # {숫자}는 실제 캐시 답장 틀에 391번 나와서 추가했다 (ML 답변 L-08, 2026-10-07).
@@ -26,12 +26,14 @@ _SYSTEM_TEMPLATE = """너는 소상공인 사장님을 돕는 고객 문의 답�
 
 규칙:
 1. 한국어 존댓말, 1~2문장으로 짧게 쓴다.
-2. 주문마다 달라지는 정보($slot_list)는 절대 지어내지 않는다.
-   대신 $slot_blanks 빈칸으로 남긴다.
-3. 확인이 필요한 내용은 약속하지 말고 "확인 후 안내드리겠습니다"처럼 답한다.
-4. 아래 "참고 답장"이 있으면 말투와 형식을 참고한다.
-5. 아래 "가게 정보"에 있는 사실(영업시간, 출고 마감, 택배사, 배송비, 교환·반품 등)은 그대로 써도 된다.
-   가게 정보에 없는 사실은 지어내지 말고 2번처럼 빈칸으로 남긴다. "업종 답장 가이드"를 지킨다.
+2. 아래 "가게 정보"와 "메뉴·판매 품목"에 있는 사실(메뉴, 가격, 옵션, 재고·품절, 영업시간, 배달·출고·배송 일정,
+   교환·반품 등)은 구체적으로 답한다. 있는 정보로 답할 수 있으면 "확인 후 안내"로 미루지 않는다.
+3. 가게 정보에 없는 사실은 지어내지 말고, 주문마다 달라지는 값($slot_list)을 알 수 없으면
+   $slot_blanks 빈칸으로 남긴다. 정말 확인이 필요한 것만 "확인 후 안내드리겠습니다"라고 한다.
+4. "언제 오나요", "언제 출고되나요"처럼 개별 주문의 상태를 물으면 정확한 상태를 지어내지 말고
+   가게 정보의 보통 일정으로 안내한다 (예: "배달은 보통 30~40분 걸립니다", "오후 2시 전 결제 건은 당일 출고되어
+   1~2일 안에 받으실 수 있습니다"). 늦어지면 다시 문의해 달라고 덧붙인다.
+5. 아래 "참고 답장"이 있으면 말투와 형식을 참고한다. "업종 답장 가이드"를 지킨다.
 $profile
 
 반드시 JSON으로만 답한다: {"reply": "답장 문장", "slots": ["날짜"]}"""
@@ -66,18 +68,25 @@ def _shorten(text: str) -> str:
     return text if len(text) <= HISTORY_MAX_CHARS else text[:HISTORY_MAX_CHARS] + "…"
 
 
-def _profile_section(category: str) -> str:
-    """해당 업종의 가이드·가게 정보 (backend/data/category_profiles.json). 없는 업종이면 빈 글."""
+def _profile_section(category: str, context: str = "") -> str:
+    """해당 업종의 가이드·가게 정보 (category_profiles.json)와 메뉴 표 (shop_catalogs.json, 시연 가게만).
+
+    context: 문의와 최근 대화. 여기 나온 품목은 메뉴 표에 자세히 넣는다. 가게 정보가 없는 업종이면 빈 글.
+    """
     profile = get_profile(category)
-    return f"\n{profile_text(profile)}\n" if profile else ""
+    if not profile:
+        return ""
+    catalog = catalog_text(category, context)
+    return f"\n{profile_text(profile)}\n" + (f"\n{catalog}\n" if catalog else "")
 
 
 def build_messages(category: str, history: list[dict], message: str, reference_templates: list[str]) -> list[dict]:
     recent = history[-HISTORY_TURNS * 2:]
     history_text = "\n".join(f"{ROLE_NAMES.get(m['role'], m['role'])}: {_shorten(m['text'])}" for m in recent) or "(없음)"
     references = "\n".join(f"- {t}" for t in reference_templates) or "(없음)"
+    context = "\n".join([*(m["text"] for m in recent), message])  # 메뉴 표에 자세히 넣을 품목을 찾는 범위
     return [
-        {"role": "system", "content": SYSTEM_PROMPT.substitute(category=category, profile=_profile_section(category))},
+        {"role": "system", "content": SYSTEM_PROMPT.substitute(category=category, profile=_profile_section(category, context))},
         {
             "role": "user",
             "content": USER_PROMPT.substitute(history=history_text, reference_templates=references, message=message),

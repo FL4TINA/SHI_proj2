@@ -45,6 +45,8 @@ export const REASON_LABELS = {
   no_cache: { short: '캐시 끔', long: '캐시 판정을 쓰지 않는 설정입니다.' },
   regenerated: { short: '다시 생성', long: '사장님이 다른 AI 답장을 요청했습니다.' },
   llm_budget_exceeded: { short: 'AI 한도', long: '오늘 AI 답장 비용 한도에 도달해 기본 안내 문구를 드립니다.' },
+  no_shipping: { short: '배송 제외', long: '택배 배송이 없는 가게라 배송 이야기의 캐시 답장을 빼고 AI 답장을 만들었습니다.' },
+  unfilled_slots: { short: '빈칸 못 채움', long: '캐시 답장의 메뉴·가격 빈칸을 채울 수 없어 AI 답장을 만들었습니다.' },
 }
 
 export function reasonLabel(reason, kind = 'long') {

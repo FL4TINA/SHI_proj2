@@ -1,9 +1,12 @@
-"""업종별 답장 가이드와 시연용 가게 정보 (backend/data/category_profiles.json).
+"""업종별 답장 가이드와 시연용 가게 정보 (backend/data/category_profiles.json),
+시연 가게의 메뉴·판매 품목 (backend/data/shop_catalogs.json).
 
-- LLM 지시문에 해당 업종의 가이드(말투·주의 사항)와 가게 정보를 넣는다 (prompts.build_messages).
+- LLM 지시문에 해당 업종의 가이드(말투·주의 사항)와 가게 정보, 메뉴 표를 넣는다 (prompts.build_messages).
 - 캐시 답장 틀의 빈칸 중 slot_defaults에 있는 것을 채운다. 지금은 {조직}(택배사)만 있다.
   실제 캐시에서 {조직}은 택배사로도 브랜드로도 쓰여서("{조직} 정품", "{조직} AS"),
   답장 틀에 배송 관련 단어가 있을 때만 택배사로 채운다.
+- 메뉴 표가 있는 가게는 {상품명}·{가격}을 문의에 나온 품목으로 채운다 (fill_from_catalog).
+- 택배 배송이 없는 가게(음식점·카페 등)에는 출고·택배 이야기의 캐시 답장을 쓰지 않는다 (drop_shipping_templates).
 """
 
 import json
@@ -12,6 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 
 PROFILE_PATH = Path(__file__).resolve().parents[1] / "data" / "category_profiles.json"
+CATALOG_PATH = Path(__file__).resolve().parents[1] / "data" / "shop_catalogs.json"
 
 # 가게 정보 항목 이름 → 지시문에 쓸 한국어 이름 (shipping 안의 항목도 같은 표를 쓴다)
 LABELS = {
@@ -53,6 +57,79 @@ def profile_text(profile: dict) -> str:
     return "\n".join(lines)
 
 
+def has_shipping(category: str) -> bool:
+    """택배로 보내는 가게인가 (가게 정보에 shipping이 있음). 음식점·카페·병원·슈퍼는 배달·방문이라 아니다."""
+    profile = get_profile(category)
+    return bool(profile and "shipping" in profile["shop"])
+
+
+# ---------- 메뉴·판매 품목 (시연 가게) ----------
+
+@lru_cache
+def _load_catalogs(path: Path = CATALOG_PATH) -> dict:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return {category: value for category, value in data.items() if not category.startswith("_")}
+
+
+def demo_categories() -> list[str]:
+    """고객 화면(/chat)에 보이는 시연 가게의 업종 = 메뉴 표가 있는 업종."""
+    return list(_load_catalogs())
+
+
+def get_catalog(category: str) -> list[dict] | None:
+    """그 업종 가게의 품목 목록. 메뉴 표가 없는 업종이면 None."""
+    entry = _load_catalogs().get(category)
+    return entry["items"] if entry else None
+
+
+def won(price: int) -> str:
+    return f"{price:,}원"
+
+
+def mentioned_items(category: str, text: str) -> list[dict]:
+    """문장에 나온 품목 (나온 순서). 이름이나 aliases(고객이 부르는 다른 이름)가 들어 있으면 나온 것으로 본다.
+
+    한 이름이 다른 이름 안에 들어 있으면("라떼"는 "바닐라라떼" 안에) 긴 쪽만 센다.
+    """
+    matches = []  # (시작 위치, 끝 위치, 품목)
+    for item in get_catalog(category) or []:
+        best = None
+        for word in [item["name"], *item.get("aliases", [])]:
+            start = text.find(word)
+            if start >= 0 and (best is None or len(word) > best[1] - best[0]):
+                best = (start, start + len(word))
+        if best:
+            matches.append((*best, item))
+    kept = [
+        m for m in matches
+        if not any(o is not m and o[0] <= m[0] and m[1] <= o[1] and (o[1] - o[0]) > (m[1] - m[0]) for o in matches)
+    ]
+    kept.sort(key=lambda m: m[0])
+    return [item for _, _, item in kept]
+
+
+def catalog_text(category: str, context: str = "") -> str:
+    """LLM 지시문에 넣을 메뉴 표. context(문의·최근 대화)에 나온 품목은 옵션·상태·특징까지, 나머지는 이름·가격 한 줄.
+
+    메뉴 표가 없는 업종이면 빈 글. 토큰을 아끼려고 전체를 자세히 넣지 않는다.
+    """
+    items = get_catalog(category)
+    if not items:
+        return ""
+    detailed = {id(item) for item in mentioned_items(category, context)}
+    lines = ["[메뉴·판매 품목]"]
+    for item in items:
+        line = f"- {item['name']} {won(item['price'])}"
+        if id(item) in detailed:
+            parts = [f"옵션: {item['options']}" if item.get("options") else "", f"상태: {item['status']}",
+                     f"특징: {item['notes']}" if item.get("notes") else ""]
+            line += " · " + " · ".join(p for p in parts if p)
+        elif item["status"] != "판매 중":
+            line += f" ({item['status']})"  # 품절·입고 예정 등은 짧게라도 알려 준다
+        lines.append(line)
+    return "\n".join(lines)
+
+
 # ---------- 캐시 답장 빈칸 채우기 ----------
 
 # 뒤에 "에"를 붙이지 않는 시점 낱말 (자동 답장의 {날짜} 값이 이것이면 "{날짜}에"의 "에"를 뺀다)
@@ -62,14 +139,29 @@ RELATIVE_DAYS = ("오늘", "내일", "모레")
 PARTICLES = [("으로", "로"), ("을", "를"), ("은", "는"), ("과", "와"), ("이", "가")]
 
 
+# 한글이 아닌 끝 글자의 읽는 소리에 받침이 있는가 (상품 이름 "사과 3kg", "스피커 S1" 등)
+# 숫자: 영·일·삼·육·칠·팔은 받침 있음 / g = 그램(받침 있음). 나머지 영문(W 와트, h 에이치 등)은 받침 없음으로 본다
+_FINAL_BY_READING = {"0": True, "1": True, "3": True, "6": True, "7": True, "8": True, "g": True}
+
+
 def _has_final_consonant(word: str) -> bool:
     last = word[-1]
-    return "가" <= last <= "힣" and (ord(last) - ord("가")) % 28 != 0
+    if "가" <= last <= "힣":
+        return (ord(last) - ord("가")) % 28 != 0
+    return _FINAL_BY_READING.get(last.lower(), False)
+
+
+# 빈칸 뒤의 "이다" 활용: 받침이 없으면 "이"가 빠진다 (김치찌개이요 → 김치찌개요, 아메리카노이에요 → 아메리카노예요)
+COPULAS = [("이에요", "예요"), ("이요", "요"), ("이라서", "라서"), ("이라고", "라고"), ("이랍니다", "랍니다"), ("이며", "며")]
 
 
 def _rest_with_particle(word: str, rest: str) -> str:
     """빈칸 바로 뒤에 붙은 조사를 채운 말의 받침에 맞춘다. 예: CJ대한통운 + 로 발송 → 으로 발송."""
     batchim = _has_final_consonant(word)
+    for with_final, without_final in COPULAS:
+        for form in (with_final, without_final):
+            if rest.startswith(form):
+                return (with_final if batchim else without_final) + rest[len(form):]
     for with_final, without_final in PARTICLES:
         for particle in (with_final, without_final):
             # 조사 뒤가 한글이면 다른 낱말일 수 있다 ("이용") → 건드리지 않는다
@@ -117,16 +209,86 @@ def fill_all_slots(category: str, text: str) -> str:
     return text
 
 
-def fill_templates(category: str, templates: list[dict]) -> list[dict]:
-    """캐시 답장 틀의 빈칸 중 가게 정보로 알 수 있는 것을 채운다. 남은 빈칸 목록도 다시 계산한다."""
+def _replace_first(text: str, slot: str, value: str) -> str:
+    """첫 번째 {slot}만 value로 바꾼다 (조사 맞춤)."""
+    before, _, rest = text.partition(f"{{{slot}}}")
+    return before + value + _rest_with_particle(value, rest)
+
+
+def fill_from_catalog(category: str, query: str, text: str) -> str:
+    """메뉴 표로 알 수 있는 {상품명}·{가격}을 채운다. 알 수 없는 빈칸은 그대로 둔다.
+
+    - 문의에 품목이 나오면: {상품명}을 나온 순서대로, {가격}은 품목이 하나일 때만 그 가격으로
+      ("김치찌개 얼마예요?" + "{가격}입니다" → "9,000원입니다")
+    - 품목이 안 나오고 인기·추천을 묻는데 {상품명}만 있으면 대표 품목(popular)
+      ("인기 메뉴 뭐예요?" + "{상품명}이요" → "김치찌개요"). 다른 질문에는 대표 품목을 넣지 않는다
+    - 품목이 여러 개인데 {가격}이 있으면 어느 가격인지 몰라서 그대로 둔다
+    """
+    items = get_catalog(category)
+    if not items or ("{상품명}" not in text and "{가격}" not in text):
+        return text
+    found = mentioned_items(category, query)
+    name_count = text.count("{상품명}")
+    if found:
+        if name_count and len(found) >= name_count:
+            for item in found[:name_count]:
+                text = _replace_first(text, "상품명", item["name"])
+        if "{가격}" in text and len(found) == 1:
+            text = _replace_slot(text, "가격", won(found[0]["price"]))
+    elif name_count == 1 and "{가격}" not in text and POPULAR_WORDS.search(query):
+        popular = next((item for item in items if item.get("popular")), None)
+        if popular:
+            text = _replace_slot(text, "상품명", popular["name"])
+    return text
+
+
+# 인기·추천을 묻는 말 (대표 품목으로 {상품명}을 채워도 되는 질문)
+POPULAR_WORDS = re.compile(r"인기|추천|잘\s?나가|대표|베스트|시그니처|뭐가\s?맛있|제일\s?맛있")
+
+# 자동 답장에서 공통 값("2", "상세 페이지에 안내된 금액" 등)으로 때우면 틀린 답이 되는 빈칸.
+# 메뉴 표가 있는 시연 가게는 이 빈칸이 남은 캐시 답장을 보내지 않고 LLM으로 보낸다 (LLM은 메뉴 표를 보고 답한다)
+FACT_SLOTS = ("상품명", "가격", "숫자", "수량", "크기")
+# 이미 한 주문 이야기면 {상품명}을 "주문하신 상품"으로 써도 맞다 ("주문하신 상품은 내일 발송됩니다")
+ORDER_WORDS = re.compile(r"주문|발송|출고|배송|택배|도착|환불|교환|반품|취소")
+
+
+def auto_sendable(category: str, text: str, query: str = "") -> bool:
+    """자동 답장으로 보내도 되는 캐시 답장인가. 메뉴 표가 없는 업종은 지금처럼 공통 값으로 채워 보낸다."""
+    if get_catalog(category) is None:
+        return True
+    strict = [slot for slot in FACT_SLOTS if not (slot == "상품명" and ORDER_WORDS.search(f"{query} {text}"))]
+    return not any(f"{{{slot}}}" in text for slot in strict)
+
+
+# 택배 배송 이야기 (배송이 없는 가게에는 쓰지 않는다). "배달"·"픽업"·"포장"은 매장형 가게에도 맞으므로 넣지 않는다
+SHIPPING_WORDS = re.compile(r"발송|출고|택배|배송|물류")
+
+
+def drop_shipping_templates(category: str, templates: list[dict]) -> tuple[list[dict], list[dict]]:
+    """택배 배송이 없는 가게(음식점·카페·병원·슈퍼)에서 출고·택배 이야기의 답장 틀을 뺀다.
+
+    모델이 다른 업종(식품 등)의 캐시를 적중시키면 "어제 출고되어 배송 중"처럼 음식점에 맞지 않는 답장이 나가서 (2026-10-13).
+    돌려주는 값: (남은 답장 틀, 뺀 답장 틀). 가게 정보가 없는 업종(테스트의 "꽃집")은 그대로 둔다.
+    """
+    if get_profile(category) is None or has_shipping(category):
+        return templates, []
+    kept = [t for t in templates if not SHIPPING_WORDS.search(t["text"])]
+    dropped = [t for t in templates if SHIPPING_WORDS.search(t["text"])]
+    return kept, dropped
+
+
+def fill_templates(category: str, templates: list[dict], query: str = "") -> list[dict]:
+    """캐시 답장 틀의 빈칸 중 가게 정보·메뉴 표로 알 수 있는 것을 채운다. 남은 빈칸 목록도 다시 계산한다.
+
+    query: 고객 문의 (메뉴 표에서 품목을 찾을 때 쓴다)
+    """
     from .prompts import find_slots  # prompts가 이 모듈을 불러오므로 여기서 불러온다 (순환 import 방지)
 
     profile = get_profile(category)
     defaults = profile.get("slot_defaults", {}) if profile else {}
-    if not defaults:
-        return templates
     result = []
     for template in templates:
-        text = fill_defaults(template["text"], defaults)
+        text = fill_defaults(template["text"], defaults) if defaults else template["text"]
+        text = fill_from_catalog(category, query, text)
         result.append({**template, "text": text, "slots": find_slots(text)})
     return result

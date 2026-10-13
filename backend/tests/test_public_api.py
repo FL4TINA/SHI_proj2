@@ -39,12 +39,16 @@ def _send(client, chat, text, token=None):
     )
 
 
-def test_shops(client):
+def test_shops_are_demo_shops_only(client):
+    # 고객 화면에는 메뉴 표가 있는 시연 가게 5곳만 (업종 14개는 백엔드·사장님 화면에 그대로)
     shops = client.get("/api/public/shops").json()
-    assert len(shops) == len(CATEGORIES)
+    assert [s["name"] for s in shops] == ["A식당", "C카페", "E식품", "G옷가게", "J전자"]
     assert shops[0] == {"category": "음식점", "name": "A식당", "business_hours": shops[0]["business_hours"]}
-    assert shops[1]["name"] == "B가구"
-    assert [s["name"][0] for s in shops] == sorted(s["name"][0] for s in shops)
+    assert len(CATEGORIES) == 14
+
+
+def test_non_demo_shop_cannot_start(client):
+    assert client.post("/api/public/conversations", json={"category": "가구인테리어"}).status_code == 422
 
 
 def test_start_conversation_gives_token_and_shop(client):

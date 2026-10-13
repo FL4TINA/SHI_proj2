@@ -20,7 +20,7 @@ from starlette.concurrency import run_in_threadpool
 from .events import SSE_HEADERS, event_stream
 from .llm import LLMError
 from .pipeline import respond_to_customer
-from .profiles import load_profiles
+from .profiles import demo_categories, load_profiles
 
 router = APIRouter(prefix="/api/public", tags=["고객 화면"])
 
@@ -63,11 +63,15 @@ def make_token(secret: str, conversation_id: int) -> str:
 
 
 def _shops() -> dict[str, dict]:
-    """업종 → 가게 (가게 이름 순: A식당, B가구, …)."""
+    """업종 → 가게 (가게 이름 순: A식당, C카페, …). 시연 가게(메뉴 표가 있는 5곳)만.
+
+    업종 14개는 ML 데이터·모델의 값이라 백엔드·사장님 화면에는 그대로 두고, 고객 화면에만 줄인다 (2026-10-13).
+    """
     profiles = load_profiles()
     shops = {
         category: {"category": category, "name": p["shop"]["name"], "business_hours": p["shop"].get("business_hours")}
         for category, p in profiles.items()
+        if category in demo_categories()
     }
     return dict(sorted(shops.items(), key=lambda item: item[1]["name"]))
 

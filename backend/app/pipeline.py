@@ -5,7 +5,7 @@ import re
 import time
 
 from .llm import LLMClient, LLMResult
-from .profiles import fill_all_slots, fill_templates
+from .profiles import auto_sendable, drop_shipping_templates, fill_all_slots, fill_templates
 from .store import Conversation, ConversationStore, Decision
 from .time_guard import drop_weekday_conflicts
 from .verifier import Verifier
@@ -28,6 +28,8 @@ REASONS = {
     "no_cache": "캐시 판정 안 함",
     "regenerated": "다른 AI 답장 요청",
     "llm_budget_exceeded": "오늘 AI 비용 한도 도달",
+    "no_shipping": "택배 배송이 없는 가게라 배송 답장 제외",
+    "unfilled_slots": "답장 틀의 빈칸(메뉴·가격 등)을 채울 수 없음",
 }
 
 # 하루 LLM 비용 한도를 넘었을 때 LLM 대신 주는 답장 초안. 사장님이 그대로 보내도 어색하지 않은 문장
@@ -52,14 +54,17 @@ def _fallback_fields() -> dict:
     }
 
 
-def decide_reason(skipped: bool, result, cache_hit: bool, time_conflicts: int) -> str:
-    """최종 판정 이유. 서비스 규칙(문맥 필터·요일·답장 틀 없음)이 모델 판정보다 우선한다."""
+def decide_reason(skipped: bool, result, cache_hit: bool, time_conflicts: int, blocked_by: str | None = None) -> str:
+    """최종 판정 이유. 서비스 규칙(문맥 필터·요일·배송·빈칸·답장 틀 없음)이 모델 판정보다 우선한다.
+
+    blocked_by: 모델은 적중인데 서비스 규칙이 답장 틀을 모두 뺐을 때 그 규칙 (no_shipping | unfilled_slots)
+    """
     if skipped:
         return "context_filter"
     if cache_hit:
         return "accepted"
     if result.hit:  # 모델은 적중인데 보여줄 답장 틀이 남지 않았다
-        return "weekday_conflict" if time_conflicts else "no_template"
+        return blocked_by or ("weekday_conflict" if time_conflicts else "no_template")
     return result.reason or "below_threshold"
 
 
@@ -114,6 +119,8 @@ def log_decision(store: ConversationStore, decision: Decision, *, model_hit: boo
     elif decision.reason in ("ambiguous_intent", "too_short", "unknown_category", "no_template", "no_cache"):
         verdict = (f"캐시 미적중: {REASONS[decision.reason]} (유사도 {_score(decision.similarity)},"
                    f" 확률 {_score(decision.hit_prob)}) → AI 생성")
+    elif model_hit and not decision.hit and decision.reason in ("no_shipping", "unfilled_slots"):
+        verdict = f"모델은 적중 (확률 {_score(decision.hit_prob)})이지만 {REASONS[decision.reason]} → AI 생성"
     elif model_hit and not decision.hit and time_conflicts:
         verdict = (f"모델은 적중 (확률 {_score(decision.hit_prob)})이지만 요일이 답장 틀과 맞지 않아"
                    f" 답장 틀 {time_conflicts}개 제외 → AI 생성")
@@ -190,7 +197,10 @@ def handle_message(
     verifier: Verifier,
     llm: LLMClient,
     budget_krw: float = 0,
+    auto_reply: bool = False,
 ) -> Decision:
+    """auto_reply: 자동 답장으로 바로 보낼 판정인가. 그러면 메뉴 표가 있는 가게는 빈칸(메뉴·가격 등)을
+    채울 수 없는 캐시 답장을 쓰지 않고 LLM으로 보낸다 (공통 값으로 때우면 틀린 답이 되므로)."""
     start = time.perf_counter()
     history = store.recent_messages(conversation_id)
     message_id = store.add_message(conversation_id, "customer", text)
@@ -201,9 +211,19 @@ def handle_message(
     templates = unique_templates(result.templates) if result else []
     # 문의의 요일과 시점이 맞지 않는 답장 틀은 추천하지 않고, LLM 참고 답장에도 넣지 않는다 (time_guard.py)
     templates, conflicts = drop_weekday_conflicts(text, templates)
+    # 택배 배송이 없는 가게(음식점·카페 등)에는 출고·택배 이야기의 답장 틀을 쓰지 않는다 (profiles.py)
+    templates, shipping_dropped = drop_shipping_templates(category, templates)
     references = [t["text"] for t in templates]
-    # 적중이어도 보여줄 답장 틀이 없으면 LLM으로 보낸다
-    cache_hit = bool(result and result.hit and templates)
+    # 가게 정보(택배사)·메뉴 표로 알 수 있는 빈칸을 채운다
+    suggestions = fill_templates(category, templates[:2], text)
+    blocked_by = "no_shipping" if shipping_dropped and not templates else None
+    if auto_reply and suggestions:
+        sendable = [s for s in suggestions if auto_sendable(category, s["text"], text)]
+        if not sendable:
+            blocked_by = "unfilled_slots"
+        suggestions = sendable
+    # 적중이어도 보낼 답장 틀이 없으면 LLM으로 보낸다
+    cache_hit = bool(result and result.hit and suggestions)
 
     common = {
         "conversation_id": conversation_id,
@@ -220,15 +240,15 @@ def handle_message(
         "hit_prob": result.hit_prob if result else None,
         "cluster": result.cluster if result else None,
         "reference_templates": references,
-        "reason": decide_reason(skipped, result, cache_hit, len(conflicts)),
+        "reason": decide_reason(skipped, result, cache_hit, len(conflicts), blocked_by),
     }
 
     if cache_hit:
         decision = store.add_decision(
             **common,
             source="cache",
-            # 가게 정보로 알 수 있는 빈칸(택배사)은 채워서 보여준다 (profiles.py)
-            suggestions=fill_templates(category, templates[:2]),
+            # 가게 정보(택배사)·메뉴 표로 알 수 있는 빈칸은 채워서 보여준다 (profiles.py)
+            suggestions=suggestions,
             llm_model=None,
             input_tokens=0,
             output_tokens=0,
@@ -277,7 +297,9 @@ def respond_to_customer(
     if conversation.auto_reply:
         store.publish_typing(conversation.id, True)
     try:
-        decision = handle_message(conversation.id, text, category, threshold, store, verifier, llm, budget_krw)
+        decision = handle_message(
+            conversation.id, text, category, threshold, store, verifier, llm, budget_krw, auto_reply=conversation.auto_reply
+        )
         auto_reply = send_auto_reply(decision, store) if conversation.auto_reply else None
     finally:
         if conversation.auto_reply:

@@ -1,0 +1,60 @@
+{
+  "_설명": {
+    "용도": "시연 가게 5곳(고객 화면 /chat에 보이는 가게)의 메뉴·판매 품목. 모두 시연용 가상 값이다 (2026-10-13). 키는 업종(category_profiles.json과 같은 값).",
+    "LLM": "지시문에 넣는다. 문의·최근 대화에 나온 품목은 자세히, 나머지는 이름·가격 한 줄씩 (profiles.catalog_text).",
+    "캐시 답장 빈칸": "문의에 품목 이름(또는 aliases)이 나오면 {상품명}·{가격}을 그 품목으로 채운다. 품목이 안 나왔는데 {상품명}만 있으면 popular 품목. 못 채우면 자동 답장은 LLM으로 (profiles.fill_from_catalog).",
+    "항목": "name 이름, aliases 고객이 부르는 다른 이름, price 가격(원), options 옵션·사이즈, status 판매 상태, notes 특징(맛·소재·알레르기·보관 등), popular 대표 품목"
+  },
+  "음식점": {
+    "items": [
+      { "name": "김치찌개", "price": 9000, "options": "공기밥 포함, 돼지고기", "status": "판매 중", "notes": "중간 맵기, 덜 맵게 요청 가능", "popular": true },
+      { "name": "된장찌개", "price": 8500, "options": "공기밥 포함", "status": "판매 중", "notes": "맵지 않음, 두부·애호박" },
+      { "name": "제육볶음", "aliases": ["제육"], "price": 11000, "options": "공기밥 포함", "status": "판매 중", "notes": "매운맛, 2인 이상 주문 시 대자 21,000원" },
+      { "name": "순두부찌개", "aliases": ["순두부"], "price": 9000, "options": "해물 / 고기 중 선택", "status": "판매 중", "notes": "해물에 새우·조개 포함(갑각류 알레르기 주의)" },
+      { "name": "비빔밥", "price": 9500, "options": "돌솥 +1,000원", "status": "판매 중", "notes": "고추장 따로 요청 가능, 채식 가능(계란 제외 요청)" },
+      { "name": "어린이 돈가스", "aliases": ["돈가스", "돈까스"], "price": 7000, "options": "소스 따로 가능", "status": "판매 중", "notes": "맵지 않음, 아이 메뉴" },
+      { "name": "계란찜", "price": 4000, "options": "", "status": "판매 중", "notes": "맵지 않음, 아이가 먹기 좋음" },
+      { "name": "점심 특선", "aliases": ["점심특선", "런치"], "price": 8000, "options": "김치찌개 또는 된장찌개", "status": "평일 11~14시만", "notes": "주말·공휴일 없음" }
+    ]
+  },
+  "카페": {
+    "items": [
+      { "name": "아메리카노", "aliases": ["아아", "아메"], "price": 4000, "options": "핫/아이스, 샷 추가 +500원, 디카페인 +500원", "status": "판매 중", "notes": "원두: 브라질·콜롬비아 블렌드(고소한 맛)", "popular": true },
+      { "name": "카페라떼", "aliases": ["라떼"], "price": 4500, "options": "우유 → 오트밀크 +500원", "status": "판매 중", "notes": "" },
+      { "name": "바닐라라떼", "price": 5000, "options": "당도 조절 가능", "status": "판매 중", "notes": "" },
+      { "name": "자몽에이드", "aliases": ["에이드"], "price": 5500, "options": "아이스만", "status": "판매 중", "notes": "카페인 없음" },
+      { "name": "딸기라떼", "price": 6000, "options": "아이스만", "status": "계절 한정(12~4월), 지금은 판매하지 않음", "notes": "" },
+      { "name": "치즈케이크", "aliases": ["케이크 한 조각"], "price": 6500, "options": "", "status": "판매 중 (하루 10조각 한정)", "notes": "우유·밀·계란 포함" },
+      { "name": "소금빵", "price": 3500, "options": "", "status": "판매 중", "notes": "오전 10시·오후 2시에 구움" },
+      { "name": "홀케이크(1호)", "aliases": ["홀케이크", "생일 케이크", "생일케이크"], "price": 32000, "options": "레터링 무료", "status": "예약 주문 (2일 전 예약 필수)", "notes": "" }
+    ]
+  },
+  "식품": {
+    "items": [
+      { "name": "국내산 사과 3kg", "aliases": ["사과"], "price": 25900, "options": "가정용 / 선물용(+3,000원)", "status": "판매 중", "notes": "경북 청송, 냉장 보관", "popular": true },
+      { "name": "제주 감귤 5kg", "aliases": ["감귤", "귤"], "price": 19900, "options": "로얄과 / 중과", "status": "판매 중", "notes": "11~2월 출고" },
+      { "name": "한우 불고기 500g", "aliases": ["불고기", "한우"], "price": 29000, "options": "냉장", "status": "판매 중", "notes": "1+등급, 받은 날부터 3일 이내 섭취 권장" },
+      { "name": "수제 반찬 3종 세트", "aliases": ["반찬"], "price": 15000, "options": "구성 매주 변경", "status": "판매 중", "notes": "냉장 5일, 땅콩 들어간 반찬이 있을 수 있음" },
+      { "name": "유기농 현미 4kg", "aliases": ["현미"], "price": 22000, "options": "", "status": "판매 중", "notes": "올해 수확" },
+      { "name": "명절 선물세트 A", "aliases": ["선물세트"], "price": 49000, "options": "사과·배 혼합", "status": "입고 예정 (명절 2주 전부터 판매)", "notes": "" }
+    ]
+  },
+  "의류": {
+    "items": [
+      { "name": "기본 라운드 티셔츠", "aliases": ["티셔츠", "반팔"], "price": 19000, "options": "S·M·L·XL / 화이트·블랙·네이비", "status": "판매 중 (네이비 XL 품절)", "notes": "면 100%, 찬물 세탁", "popular": true },
+      { "name": "오버핏 맨투맨", "aliases": ["맨투맨"], "price": 39000, "options": "M·L / 그레이·아이보리", "status": "판매 중", "notes": "기모, 실측 가슴단면 M 60cm·L 63cm" },
+      { "name": "와이드 데님 팬츠", "aliases": ["데님", "청바지"], "price": 49000, "options": "S·M·L / 연청·진청", "status": "판매 중 (진청 S는 다음 주 재입고)", "notes": "허리 S 70cm·M 74cm·L 78cm" },
+      { "name": "경량 패딩 조끼", "aliases": ["패딩 조끼", "조끼"], "price": 59000, "options": "M·L / 블랙·베이지", "status": "판매 중", "notes": "세탁기 가능(울 코스)" },
+      { "name": "니트 가디건", "aliases": ["가디건"], "price": 45000, "options": "프리 사이즈 / 아이보리·민트", "status": "판매 중", "notes": "울 30%, 손세탁 권장" }
+    ]
+  },
+  "디지털가전": {
+    "items": [
+      { "name": "무선 이어폰 T5", "aliases": ["이어폰", "T5"], "price": 89000, "options": "블랙·화이트", "status": "판매 중", "notes": "노이즈 캔슬링, 재생 8시간, 블루투스 5.3, 안드로이드·아이폰 모두 사용", "popular": true },
+      { "name": "보조배터리 20000mAh", "aliases": ["보조배터리", "배터리"], "price": 39000, "options": "", "status": "판매 중", "notes": "고속 충전 PD 22.5W, 기내 반입 가능" },
+      { "name": "스마트 워치 W2", "aliases": ["스마트워치", "워치", "W2"], "price": 159000, "options": "40mm·44mm", "status": "판매 중 (44mm 품절, 다음 주 입고)", "notes": "아이폰은 알림만, 안드로이드는 전 기능" },
+      { "name": "블루투스 스피커 S1", "aliases": ["스피커", "S1"], "price": 59000, "options": "", "status": "판매 중", "notes": "방수 IPX7, 재생 12시간" },
+      { "name": "USB-C 충전기 65W", "aliases": ["충전기"], "price": 32000, "options": "", "status": "판매 중", "notes": "노트북 충전 가능(USB-C PD 지원 기기)" }
+    ]
+  }
+}
