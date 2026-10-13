@@ -1,4 +1,5 @@
 // 고객 화면(/chat)의 API 호출. 사장님 화면의 api.js와 나눠 둔다 (주소가 /api/public/…, 대화 토큰을 붙인다).
+// 로그인한 고객은 로그인 토큰도 붙인다 (X-Customer-Token, 2026-10-14)
 
 const BASE = '/api/public'
 const CONNECTION_ERROR = '연결이 원활하지 않습니다. 잠시 후 다시 시도해 주세요.'
@@ -11,10 +12,11 @@ export class ChatApiError extends Error {
   }
 }
 
-async function request(path, { method = 'GET', body, token } = {}) {
+async function request(path, { method = 'GET', body, token, customerToken } = {}) {
   const headers = {}
   if (body) headers['Content-Type'] = 'application/json'
   if (token) headers['X-Chat-Token'] = token
+  if (customerToken) headers['X-Customer-Token'] = customerToken
   let response
   try {
     response = await fetch(`${BASE}${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined })
@@ -34,9 +36,25 @@ export function getShops() {
   return request('/shops')
 }
 
+// 이메일·비밀번호 로그인 → {customer: {email, name}, token}. 틀리면 401
+export function login(email, password) {
+  return request('/login', { method: 'POST', body: { email, password } })
+}
+
+// 저장해 둔 로그인 토큰이 아직 맞는지 → {email, name}. 틀리면 401
+export function getMe(customerToken) {
+  return request('/me', { customerToken })
+}
+
+// 내 문의 기록 (최근 것부터) → [{conversation_id, token, shop, created_at, updated_at, last_message}]
+export function getMyChats(customerToken) {
+  return request('/me/conversations', { customerToken })
+}
+
 // 가게를 골라 대화 시작 → {conversation_id, token, shop}
-export function startChat(category) {
-  return request('/conversations', { method: 'POST', body: { category } })
+// customerToken이 있으면 그 고객의 대화(내 문의 기록에 남음), 없으면 게스트
+export function startChat(category, customerToken = null) {
+  return request('/conversations', { method: 'POST', body: { category }, customerToken })
 }
 
 // 고객 메시지 보내기 → {message, reply} (reply는 자동 답장. 꺼져 있으면 null이고 사장님 답장은 실시간으로 온다)

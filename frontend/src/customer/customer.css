@@ -19,12 +19,56 @@
   color: var(--cx-ink);
 }
 
-/* ---------- 시작 화면 ---------- */
+/* ---------- 위쪽 줄 (로그인 상태 · 로그아웃/로그인 · 관리자 모드) ---------- */
+.cx-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 10px 16px;
+  font-size: 0.85rem;
+  color: var(--cx-muted);
+}
+
+.cx-topbar-who {
+  color: var(--cx-ink);
+}
+
+.cx-topbar-link {
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--cx-accent);
+  cursor: pointer;
+}
+
+.cx-topbar-link:hover,
+.cx-topbar-admin:hover {
+  text-decoration: underline;
+}
+
+.cx-topbar-admin {
+  color: var(--cx-muted);
+  text-decoration: none;
+  border: 1px solid var(--cx-line);
+  border-radius: 999px;
+  padding: 3px 10px;
+  white-space: nowrap;
+}
+
+/* ---------- 시작 화면 · 로그인 화면 (위쪽 줄 아래 가운데) ---------- */
 .cx-start {
+  display: flex;
+  flex-direction: column;
+}
+
+.cx-center {
+  flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px 16px;
+  padding: 16px 16px 24px;
 }
 
 .cx-start-box {
@@ -71,6 +115,177 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+/* ---------- 로그인 화면 ---------- */
+.cx-login-box {
+  max-width: 400px;
+  gap: 20px;
+}
+
+.cx-login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cx-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.9rem;
+  color: var(--cx-muted);
+}
+
+.cx-field input {
+  border: 1px solid var(--cx-line);
+  border-radius: 10px;
+  background: var(--cx-surface);
+  color: var(--cx-ink);
+  font: inherit;
+  font-size: 1rem; /* 16px 이상: 휴대폰(iOS)에서 입력칸을 누를 때 화면이 확대되지 않게 */
+  padding: 10px 12px;
+  outline: none;
+}
+
+.cx-field input:focus {
+  border-color: var(--cx-accent);
+}
+
+.cx-primary,
+.cx-secondary {
+  width: 100%;
+  border-radius: 10px;
+  font: inherit;
+  font-weight: 600;
+  padding: 11px 16px;
+  cursor: pointer;
+}
+
+.cx-primary {
+  border: none;
+  background: var(--cx-accent);
+  color: #ffffff;
+}
+
+.cx-primary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.cx-secondary {
+  border: 1px solid var(--cx-line);
+  background: var(--cx-surface);
+  color: var(--cx-ink);
+}
+
+.cx-secondary:hover {
+  border-color: var(--cx-accent);
+  color: var(--cx-accent);
+}
+
+/* "또는" 양옆의 가는 선 */
+.cx-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--cx-faint);
+  font-size: 0.85rem;
+}
+
+.cx-divider::before,
+.cx-divider::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--cx-line-soft);
+}
+
+.cx-login-note {
+  margin-top: -8px;
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--cx-muted);
+}
+
+/* ---------- 내 문의 기록 (시작 화면 아래, 로그인한 고객만) ---------- */
+.cx-history {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cx-history-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--cx-muted);
+}
+
+.cx-history-empty {
+  font-size: 0.9rem;
+  color: var(--cx-faint);
+}
+
+.cx-history-list {
+  display: flex;
+  flex-direction: column;
+  background: var(--cx-surface);
+  border: 1px solid var(--cx-line-soft);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.cx-history-list li + li {
+  border-top: 1px solid var(--cx-line-soft);
+}
+
+.cx-history-item {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  border: none;
+  background: transparent;
+  color: var(--cx-ink);
+  font: inherit;
+  text-align: left;
+  padding: 12px 14px;
+  cursor: pointer;
+}
+
+.cx-history-item:hover {
+  background: var(--cx-bg);
+}
+
+.cx-history-body {
+  flex: 1;
+  min-width: 0; /* 미리보기 글이 길면 줄임표(…)가 되게 */
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cx-history-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cx-history-shop {
+  font-weight: 600;
+}
+
+.cx-history-when {
+  flex-shrink: 0;
+  font-size: 0.8rem;
+  color: var(--cx-faint);
+}
+
+.cx-history-preview {
+  font-size: 0.9rem;
+  color: var(--cx-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ---------- 가게 선택 (입력창 위 한 줄) ---------- */
