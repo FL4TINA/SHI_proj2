@@ -51,6 +51,7 @@ class ConversationSummary:
     waiting: bool  # 마지막 메시지가 고객 메시지 = 사장님이 아직 답하지 않음
     inquiry_type: str | None = None  # 가장 최근 고객 메시지의 문의 구분 (inquiry.TYPES). 고객 메시지가 없으면 None
     auto_reply: bool = True  # 자동 답장 켜짐
+    customer_email: str | None = None  # 로그인한 고객(회원)의 이메일. None이면 게스트(사장님 화면에서 만든 시연 대화 포함)
 
 
 @dataclass
@@ -198,18 +199,29 @@ class ConversationStore:
         customer_id: int | None = None,
         name_prefix: str = "고객",
     ) -> Conversation:
-        """대화 만들기. 이름을 주지 않으면 "{name_prefix} {id}" (고객 화면 게스트는 "게스트 {id}")."""
+        """대화 만들기. 이름을 주지 않으면 "{name_prefix} {순번}" (사장님 화면 "고객 3", 고객 화면 게스트 "게스트 9").
+
+        순번은 같은 접두어 이름 중 가장 큰 번호 + 1이다. 대화 번호(id)를 쓰면 회원 대화가 끼었을 때
+        게스트 8 다음이 게스트 10이 되어서 바꿨다 (2026-10-14). 동시에 시작하면 같은 번호가 날 수 있다 (이름 표시만 겹침).
+        """
         with self._begin() as s:
+            if not customer_name:
+                customer_name = f"{name_prefix} {self._next_name_number(s, name_prefix)}"
             row = ConversationRow(
-                category=category, customer_name=customer_name or "", auto_reply=auto_reply, customer_id=customer_id
+                category=category, customer_name=customer_name, auto_reply=auto_reply, customer_id=customer_id
             )
             s.add(row)
             s.flush()  # 여기서 id가 정해진다
-            if not customer_name:
-                row.customer_name = f"{name_prefix} {row.id}"
             conversation = _to_conversation(row)
         self._publish_conversation(conversation, "created")
         return conversation
+
+    @staticmethod
+    def _next_name_number(s, prefix: str) -> int:
+        """"{prefix} N" 이름 중 가장 큰 N + 1 (없으면 1). 직접 입력한 이름("고객 김씨" 등)은 건너뛴다."""
+        names = s.scalars(select(ConversationRow.customer_name).where(ConversationRow.customer_name.like(f"{prefix} %")))
+        numbers = [int(suffix) for name in names if (suffix := name[len(prefix) + 1:]).isdigit()]
+        return max(numbers, default=0) + 1
 
     def set_auto_reply(self, conversation_id: int, enabled: bool) -> Conversation | None:
         """자동 답장 켜기·끄기. 대화가 없으면 None."""
@@ -240,9 +252,10 @@ class ConversationStore:
             .subquery()
         )
         query = (
-            select(ConversationRow, MessageRow)
+            select(ConversationRow, MessageRow, CustomerRow.email)
             .outerjoin(last, last.c.conversation_id == ConversationRow.id)
             .outerjoin(MessageRow, MessageRow.id == last.c.message_id)
+            .outerjoin(CustomerRow, CustomerRow.id == ConversationRow.customer_id)
         )
         # 대화마다 가장 최근 고객 메시지와 그 판정 (다시 생성한 판정은 빼고 원래 판정)
         last_customer = (
@@ -260,7 +273,7 @@ class ConversationStore:
             rows = s.execute(query).all()
             latest = {conversation_id: (text, decision) for conversation_id, text, decision in s.execute(latest_query).all()}
         summaries = []
-        for conversation, message in rows:
+        for conversation, message, email in rows:
             text, decision = latest.get(conversation.id, (None, None))
             summaries.append(ConversationSummary(
                 id=conversation.id,
@@ -275,6 +288,7 @@ class ConversationStore:
                     text, (decision.cluster or {}).get("intent") if decision else None, decision.hit_prob if decision else None
                 ),
                 auto_reply=conversation.auto_reply,
+                customer_email=email,
             ))
         summaries.sort(key=lambda c: (c.updated_at, c.id), reverse=True)
         return summaries[:limit]

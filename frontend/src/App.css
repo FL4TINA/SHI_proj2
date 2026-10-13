@@ -131,6 +131,16 @@
   font-size: 0.8rem;
 }
 
+/* 회원 이메일: 이름 아래 한 줄 (길면 … 표시) */
+.customer-email {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
 .customer-preview {
   overflow: hidden; /* 긴 메시지는 한 줄로 자르고 … 표시 */
   white-space: nowrap;
@@ -184,6 +194,9 @@
 /* 자동 답장 켜짐 / 꺼짐 (사장님 직접 응대) */
 .tag--auto { background: #ece8fb; color: #4a3a8f; }
 .tag--manual { background: #fdf0dc; color: #8a4b00; }
+/* 회원(고객 화면에서 로그인) / 게스트 */
+.tag--member { background: #dff3f1; color: #0f5c55; }
+.tag--guest { background: var(--surface-muted); color: var(--muted); }
 
 .customer-waiting {
   padding: 1px 6px;

@@ -16,8 +16,10 @@ const MODES = {
 // examples: 눌러서 바로 보내는 예시 문장들 (고객 메시지로 보낸다)
 // autoReply / onToggleAutoReply: 이 고객의 자동 답장 켜짐 여부와 스위치
 // typing: AI 답장 작성 중 (실시간 연결로 받는다)
+// customerEmail: 회원(고객 화면에서 로그인)이면 이메일, 게스트면 없음
 function ChatPanel({
   customerName,
+  customerEmail,
   messages,
   onSendOwner,
   onSendCustomer,
@@ -49,7 +51,10 @@ function ChatPanel({
   return (
     <section className="chat-panel" aria-label="대화 내역">
       <div className="chat-header">
-        <h2 className="panel-title">{customerName ?? '대화 내역'}</h2>
+        <h2 className="panel-title">
+          {customerName ?? '대화 내역'}
+          {customerEmail && <span className="panel-subtitle"> · {customerEmail}</span>}
+        </h2>
         {/* 이 고객만 자동 답장을 켜고 끈다. 끄면 지금까지처럼 추천을 골라 보낸다 */}
         <button
           type="button"

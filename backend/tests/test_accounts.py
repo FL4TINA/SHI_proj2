@@ -103,19 +103,41 @@ def test_logged_in_conversation_is_linked(client):
     chat = start.json()
     history = client.get("/api/public/me/conversations", headers=_auth(login["token"])).json()
     assert history[0]["conversation_id"] == chat["conversation_id"]  # 새 대화가 맨 위
-    # 사장님 화면 고객 목록에는 고객 이름으로
+    # 사장님 화면 고객 목록에는 고객 이름과 이메일(회원)로
     summary = next(c for c in client.get("/api/conversations").json() if c["conversation_id"] == chat["conversation_id"])
     assert summary["customer_name"] == DEMO[0]["name"]
+    assert summary["customer_email"] == DEMO[0]["email"]
 
 
 def test_guest_conversation_not_in_any_history(client):
     chat = client.post("/api/public/conversations", json={"category": "카페"}).json()
     summary = next(c for c in client.get("/api/conversations").json() if c["conversation_id"] == chat["conversation_id"])
-    assert summary["customer_name"] == f"게스트 {chat['conversation_id']}"  # DB에는 남는다
+    assert summary["customer_name"].startswith("게스트 ")  # DB에는 남는다
+    assert summary["customer_email"] is None  # 사장님 화면에서 [게스트]로 보인다
     for account in DEMO:
         token = _login(client, account["email"], account["password"]).json()["token"]
         ids = [h["conversation_id"] for h in client.get("/api/public/me/conversations", headers=_auth(token)).json()]
         assert chat["conversation_id"] not in ids
+
+
+def test_guest_numbers_skip_member_conversations(client):
+    # 게스트 번호는 대화 번호가 아니라 게스트 순번: 사이에 회원 대화가 끼어도 건너뛰지 않는다
+    token = _login(client).json()["token"]
+    names = []
+    for headers in ({}, _auth(token), {}):
+        chat = client.post("/api/public/conversations", json={"category": "카페"}, headers=headers).json()
+        names.append(next(
+            c["customer_name"] for c in client.get("/api/conversations").json()
+            if c["conversation_id"] == chat["conversation_id"]
+        ))
+    assert names == ["게스트 1", DEMO[0]["name"], "게스트 2"]
+
+
+def test_owner_created_conversation_has_no_email(client):
+    # 사장님 화면에서 만든 시연 대화도 연결된 고객이 없어서 게스트로 보인다 (이름은 "고객 {id}")
+    created = client.post("/api/conversations", json={"category": "카페"}).json()
+    summary = next(c for c in client.get("/api/conversations").json() if c["conversation_id"] == created["conversation_id"])
+    assert summary["customer_email"] is None and summary["customer_name"].startswith("고객 ")
 
 
 def test_history_only_shows_own_conversations(client):

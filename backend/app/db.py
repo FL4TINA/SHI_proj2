@@ -58,7 +58,7 @@ class ConversationRow(Base):
     __table_args__ = {"schema": SCHEMA}
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    customer_name: Mapped[str] = mapped_column(String(50))  # 고객 목록에 보이는 이름 (주지 않으면 "고객 {id}")
+    customer_name: Mapped[str] = mapped_column(String(50))  # 고객 목록에 보이는 이름 (주지 않으면 "고객 N"·"게스트 N", N은 순번)
     category: Mapped[str | None] = mapped_column(String(50))
     # 자동 답장: 켜져 있으면 판정 뒤 첫 번째 답장을 빈칸을 채워 바로 보낸다 (pipeline.send_auto_reply). 2026-10-13 추가
     auto_reply: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))

@@ -354,6 +354,7 @@ function App() {
           />
           <ChatPanel
             customerName={selectedCustomer?.customer_name}
+            customerEmail={selectedCustomer?.customer_email}
             messages={messages}
             onSendCustomer={handleSendCustomer}
             onSendOwner={handleSendOwner}

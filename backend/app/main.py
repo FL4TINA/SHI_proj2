@@ -26,7 +26,7 @@ CATEGORIES = [
 
 class ConversationIn(BaseModel):
     category: str | None = None
-    customer_name: str | None = Field(default=None, max_length=50)  # 없으면 "고객 {id}"
+    customer_name: str | None = Field(default=None, max_length=50)  # 없으면 "고객 N" (N은 순번, store.create)
     auto_reply: bool = True  # 자동 답장 (끄면 지금까지처럼 추천만 만들고 사장님이 고른다)
 
 
@@ -90,6 +90,7 @@ class ConversationSummaryOut(BaseModel):
     waiting: bool  # 마지막 메시지가 고객 메시지 (사장님 답장 대기)
     inquiry_type: Literal["delivery", "refund", "purchase", "question"] | None  # 최근 고객 메시지의 문의 구분 (inquiry.py)
     auto_reply: bool  # 자동 답장 켜짐
+    customer_email: str | None = None  # 회원(고객 화면에서 로그인)의 이메일. null이면 게스트 (2026-10-14)
 
 
 class ConversationDetailOut(BaseModel):
@@ -283,6 +284,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "waiting": c.waiting,
                 "inquiry_type": c.inquiry_type,
                 "auto_reply": c.auto_reply,
+                "customer_email": c.customer_email,
             }
             for c in app.state.store.list_conversations(limit)
         ]

@@ -93,7 +93,7 @@ curl -s localhost:8000/api/conversations/1
 
 | 메서드 | 경로 | 설명 |
 |---|---|---|
-| POST | `/api/conversations` | 대화(고객) 생성 `{category?, customer_name?}` → `{conversation_id, customer_name}`. 이름이 없으면 `고객 {id}` |
+| POST | `/api/conversations` | 대화(고객) 생성 `{category?, customer_name?}` → `{conversation_id, customer_name}`. 이름이 없으면 `고객 N` (N은 순번. 고객 화면 게스트는 `게스트 N`) |
 | GET | `/api/conversations?limit=100` | 고객 목록 (최근 활동순): 이름, 업종, 마지막 메시지, `waiting`(마지막 메시지가 고객 메시지 = 답장 대기), `inquiry_type`(문의 구분 delivery/refund/purchase/question, 가장 최근 고객 메시지 기준. 적중 확률 ≥ 0.5면 캐시 의도(intent)로, 아니면 문장 단어로, 둘 다 아니면 문의 (`backend/app/inquiry.py`). 업종은 가장 최근 판정의 업종) |
 | GET | `/api/conversations/{id}` | 대화 하나: 메시지 전체, `pending`(아직 처리하지 않은 답장 추천, 메시지 API와 같은 형식. 없으면 null) |
 | POST | `/api/conversations/{id}/messages` | `{text, category, threshold?}` → 답장 초안 (`decision_id` 포함) |

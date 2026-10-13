@@ -11,6 +11,7 @@ const PREVIEW_PREFIX = { owner: '나: ', bot: 'AI: ' }
 // 목록(conversations)과 선택된 고객(selectedId)은 부모(App)가 가지고, 고르면 onSelect로 알려준다.
 // disabled: 답장을 기다리는 중에는 다른 고객으로 바꾸지 못하게 한다 (응답이 엉뚱한 고객 화면에 붙지 않게)
 // 각 고객에 업종과 문의 구분(가장 최근 고객 메시지 기준, 백엔드 inquiry.py)을 태그로 보여주고, 문의 구분으로 골라 볼 수 있다.
+// 회원(고객 화면에서 로그인)은 이름 아래에 이메일과 [회원], 그 밖(게스트, 사장님 화면에서 만든 시연 대화)은 [게스트] (2026-10-14)
 function CustomerList({ conversations, selectedId, onSelect, onCreate, disabled, error }) {
   const [filter, setFilter] = useState('all') // 필터는 이 목록 안에서만 쓰는 상태라 여기서 가진다
 
@@ -67,7 +68,11 @@ function CustomerList({ conversations, selectedId, onSelect, onCreate, disabled,
               >
                 <span className="customer-name">{conversation.customer_name}</span>
                 <span className="customer-time">{formatListTime(conversation.updated_at)}</span>
+                {conversation.customer_email && <span className="customer-email">{conversation.customer_email}</span>}
                 <span className="customer-tags">
+                  <span className={`tag ${conversation.customer_email ? 'tag--member' : 'tag--guest'}`}>
+                    {conversation.customer_email ? '회원' : '게스트'}
+                  </span>
                   {conversation.category && <span className="tag">{conversation.category}</span>}
                   {conversation.inquiry_type && (
                     <span className={`tag tag--${conversation.inquiry_type}`}>
