@@ -15,6 +15,11 @@ from .prompts import build_messages, find_slots
 from .settings import Settings
 
 
+# 출력이 최대 길이(LLM_MAX_OUTPUT_TOKENS)에서 잘렸을 때 대신 보내는 답장.
+# 잘린 JSON은 읽을 수 없지만 토큰은 이미 썼으므로 비용은 기록한다 (2026-10-15)
+TRUNCATED_REPLY = "가게 이용 관련 문의를 짧게 남겨 주시면 확인 후 안내드리겠습니다."
+
+
 class LLMError(Exception):
     """재시도 후에도 답장을 만들지 못했을 때."""
 
@@ -64,16 +69,21 @@ class OpenAILLM:
                 model=self.model,
                 messages=build_messages(category, history, message, reference_templates),
                 response_format={"type": "json_object"},
+                max_completion_tokens=self.settings.llm_max_output_tokens,
             )
         except openai.APIError as e:
             raise LLMError(f"LLM 호출 실패: {type(e).__name__}") from e
         latency_ms = int((time.perf_counter() - start) * 1000)
 
-        try:
-            data = json.loads(response.choices[0].message.content)
-            reply = str(data["reply"]).strip()
-        except (json.JSONDecodeError, KeyError, TypeError) as e:
-            raise LLMError("LLM 응답이 JSON 형식이 아닙니다") from e
+        choice = response.choices[0]
+        if getattr(choice, "finish_reason", None) == "length":
+            reply = TRUNCATED_REPLY  # 최대 길이에서 잘림 → 정해진 안내 (비용은 아래에서 기록)
+        else:
+            try:
+                data = json.loads(choice.message.content)
+                reply = str(data["reply"]).strip()
+            except (json.JSONDecodeError, KeyError, TypeError) as e:
+                raise LLMError("LLM 응답이 JSON 형식이 아닙니다") from e
         # 빈칸 목록은 답장 문장에 실제로 들어 있는 {빈칸}에서 뽑는다 (LLM이 준 slots와 어긋날 수 있어서)
         slots = find_slots(reply)
 

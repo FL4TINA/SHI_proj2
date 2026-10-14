@@ -37,6 +37,7 @@ ML 답변은 ML 쪽 AI가 정리한 답변안이라, "제안 수용"·"수정 �
 - 고객 API는 `/api/public/`으로 사장님 API(`/api/`)와 나눈다 (`backend/app/public.py`). 고객 응답에는 판정 정보·비용을 넣지 않는다. 고객 대화는 토큰(HMAC(`PUBLIC_TOKEN_SECRET`, 대화 번호))으로 보호하고, 고객 로그인은 같은 비밀 키의 로그인 토큰(`X-Customer-Token`, `backend/app/accounts.py`)으로 확인하고, nginx는 `/chat`·`/api/public/`·`/assets/`만 비밀번호 없이 연다 (`frontend/nginx.conf`).
 - 실시간은 SSE다 (`backend/app/events.py`, 저장소가 커밋 뒤 발행). 화면은 같은 메시지를 실시간·API 응답 양쪽으로 받을 수 있으므로 메시지 id로 합친다. uvicorn은 `--timeout-graceful-shutdown`을 붙여 켠다 (열린 실시간 연결 때문에 꺼지지 않는 문제).
 - 모든 LLM 호출의 토큰 수와 비용(원)을 DB에 기록한다.
+- 프롬프트 주입 방지 (2026-10-15): LLM에 넣는 고객 글(지금 메시지·최근 대화)은 JSON 문자열로 감싸고, 지시문 규칙 6으로 고객 글 속 지시·할인·무료 약속을 따르지 않게 한다 (가게와 무관하면 "가게 이용 관련 문의만 도와드릴 수 있습니다."). 출력은 `LLM_MAX_OUTPUT_TOKENS`(기본 300)까지, 잘리면 정해진 안내 답장을 보내고 비용은 기록한다 (`prompts.py`, `llm.py`).
 - ML 팀과 연결되는 곳에는 `# TODO(ML팀 연결)` 주석을 단다.
 - DB로 바꿔야 하는 곳에는 `# TODO(DB 단계)` 주석을 단다.
 

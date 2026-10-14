@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     llm_price_out_usd_per_1m: float = 10.00
     usd_krw: float = 1400
     llm_timeout_seconds: float = 15
+    # LLM 답장 한 건의 최대 출력 토큰. 답장은 1~2문장(보통 60~100토큰)이라 넉넉하다.
+    # "긴 글을 써 달라" 같은 요청으로 한 번에 큰 비용이 나가지 않게 막는다 (2026-10-15)
+    llm_max_output_tokens: int = 300
     # 하루(한국 시간 0시 기준) LLM 비용 한도(원). 넘으면 그날은 OpenAI를 부르지 않고 기본 안내 답장을 준다. 0이면 한도 없음
     llm_daily_budget_krw: float = 2000
 
