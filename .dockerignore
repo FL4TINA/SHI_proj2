@@ -7,4 +7,5 @@
 !backend/requirements-ml.txt
 !ml-pipeline/ML-model/*/wheels/*.whl
 !ml-pipeline/ML-model/*/*/dist/*.whl
+!ml-pipeline/ML-model/*/runtime/*.whl
 **/__pycache__

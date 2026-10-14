@@ -1,9 +1,10 @@
 # 실제 판정 모델(MODEL_SOURCE=local)용 라이브러리. none/mock만 쓸 때는 설치하지 않아도 된다.
-# 버전은 ML 전달본(2026-10-12 precision95 앙상블, semcache_core 1.0.0+ensemble1)의 meta.json과 같다.
+# 버전은 ML 전달본(2026-10-14 전체 데이터 모델, semcache_core 1.1.0+full20261014)의 meta.json과 같다 (2026-10-12 앙상블과 같은 버전).
 # 다르면 판정 패키지가 "Model environment mismatch"로 로딩을 거절한다 (+cpu 같은 꼬리표는 비교하지 않는다).
 # 설치 (dev container, 저장소 루트에서):
 #   pip install -r backend/requirements-ml.txt
-#   pip install --no-deps ml-pipeline/ML-model/precision95_delivery_20261012/semcache_contract_delivery/dist/semcache_core-1.0.0+ensemble1-py3-none-any.whl
+#   pip install --force-reinstall --no-deps ml-pipeline/ML-model/semantic_cache_handoff_full_20261014/runtime/semcache_core-1.1.0+full20261014-py3-none-any.whl
+# (옛 앙상블로 되돌릴 때: …/precision95_delivery_20261012/semcache_contract_delivery/dist/semcache_core-1.0.0+ensemble1-py3-none-any.whl)
 # 자세한 순서는 backend/README.md "실제 모델".
 
 # torch는 CPU판만 받는다 (기본 PyPI판은 CUDA 라이브러리까지 수 GB를 받는다)

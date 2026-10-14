@@ -16,7 +16,8 @@ COPY backend/requirements.txt backend/requirements-ml.txt ./
 RUN pip install --no-cache-dir -r requirements.txt -r requirements-ml.txt
 
 # ML 전달본의 판정 패키지 (다른 전달본을 쓰면 빌드할 때 --build-arg SEMCACHE_WHEEL=경로)
-ARG SEMCACHE_WHEEL=ml-pipeline/ML-model/precision95_delivery_20261012/semcache_contract_delivery/dist/semcache_core-1.0.0+ensemble1-py3-none-any.whl
+# 2026-10-14 전체 데이터 모델(1.1.0). 옛 앙상블 모델로 되돌릴 때는 1.0.0 wheel로 빌드한다 (1.1.0은 옛 모델을 읽지 못한다)
+ARG SEMCACHE_WHEEL=ml-pipeline/ML-model/semantic_cache_handoff_full_20261014/runtime/semcache_core-1.1.0+full20261014-py3-none-any.whl
 COPY ${SEMCACHE_WHEEL} /tmp/wheels/
 RUN pip install --no-cache-dir --no-deps /tmp/wheels/*.whl && rm -rf /tmp/wheels
 

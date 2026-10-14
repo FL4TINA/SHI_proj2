@@ -157,7 +157,7 @@ def test_validate_samples_needs_file(tmp_path):
 # ---------- 실제 전달 폴더 (선택) ----------
 
 MODEL_DIR = os.environ.get("TEST_MODEL_DIR", "/workspace/ml-pipeline/data/10_delivery")
-MODEL_VERSION = os.environ.get("TEST_MODEL_VERSION", "precision95-20261012-point-selected-contract1")
+MODEL_VERSION = os.environ.get("TEST_MODEL_VERSION", "full-source-split-20261014-precision95-maxcoverage-v1")
 real_model = pytest.mark.skipif(
     os.environ.get("RUN_MODEL_TESTS") != "1" or not (Path(MODEL_DIR) / MODEL_VERSION).is_dir(),
     reason="실제 모델 확인은 RUN_MODEL_TESTS=1과 전달 폴더가 있을 때만",
@@ -176,7 +176,12 @@ def test_real_bundle_end_to_end(settings):
     assert client.get("/readyz").status_code == 200, client.get("/readyz").json()
     info = client.get("/api/model").json()
     assert info["verifier"] == "local" and info["model_version"] == MODEL_VERSION
-    assert info["core_version"] == "1.0.0+ensemble1" and info["default_threshold"] == MODEL_THRESHOLD
+    # 패키지 버전·기준값은 그 전달 폴더의 meta.json·thresholds.json과 같다 (모델을 바꿔도 테스트를 고치지 않게)
+    folder = Path(MODEL_DIR) / MODEL_VERSION
+    meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
+    thresholds = json.loads((folder / "thresholds.json").read_text(encoding="utf-8"))
+    assert info["core_version"] == meta["core_version"]
+    assert info["default_threshold"] == thresholds["policies"]["all"]["verifier"]
     conversation_id = client.post("/api/conversations", json={"category": "의류"}).json()["conversation_id"]
 
     def send(text, category):
@@ -187,7 +192,8 @@ def test_real_bundle_end_to_end(settings):
     # 요일 규칙: 모델은 "금요일" 문의에 "오늘 출고" 답장을 적중시키지만 서비스 규칙이 뺀다
     friday = send("금요일 발송 가능한가요?", "식품")
     assert all("금일" not in s["text"] and "오늘" not in s["text"] for s in friday["suggestions"])
-    # 곡선·예시도 이 모델의 전달 폴더에서
+    # 곡선·예시도 이 모델의 전달 폴더에서. 곡선 파일이 없는 전달본(2026-10-14)은 임시 곡선
     simulation = client.get("/api/simulation").json()
-    assert simulation["source"] == "model" and any(row["threshold"] == 0.72 for row in simulation["rows"])
+    has_curve = (folder / "validation" / "threshold_curve.csv").is_file()
+    assert simulation["source"] == ("model" if has_curve else "mock")
     assert len(client.get("/api/examples").json()) == 10

@@ -16,7 +16,7 @@ data:
   # 캐시 판정: 실제 모델. 전달 폴더는 backend.yaml에서 /models로 연결한다
   MODEL_SOURCE: local
   MODEL_DIR: /models
-  MODEL_VERSION: precision95-20261012-point-selected-contract1
+  MODEL_VERSION: full-source-split-20261014-precision95-maxcoverage-v1  # 2026-10-14 전체 데이터 모델 (이미지의 semcache_core 1.1.0과 짝)
   MODEL_REQUIRE_READY: "true"
   # 모델이 없을 때(none/mock)만 쓰는 기준값. 실제 모델은 전달 폴더의 thresholds.json(0.723)
   DEFAULT_THRESHOLD: "0.8175606002894978"

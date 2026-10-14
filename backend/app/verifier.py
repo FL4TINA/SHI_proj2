@@ -127,10 +127,11 @@ BLOCKED_REASONS = {
 
 
 class LocalVerifier:
-    """ML 전달본의 판정 패키지 semcache_core(1.0.0+ensemble1)로 전달 폴더(MODEL_DIR/<버전>)를 읽는 실제 판정기.
+    """ML 전달본의 판정 패키지 semcache_core(1.1.0+full20261014)로 전달 폴더(MODEL_DIR/<버전>)를 읽는 실제 판정기.
 
-    판정은 패키지 안에 있다: BGE·E5 임베딩 2개로 가까운 캐시를 찾고 → 앙상블(LightGBM 25% + 문자 TF-IDF/SGD 75%) 점수
-    → 점수 ≥ 기준값(thresholds.json, 0.723)이면 적중. 여기서는 결과를 서비스의 VerifyResult 형식으로 바꾸기만 한다.
+    판정은 패키지 안에 있다: BGE·E5 임베딩 2개로 가까운 캐시를 찾고 → 앙상블(LightGBM 17.5% + 문자 TF-IDF/SGD 82.5%) 점수
+    → 점수 ≥ 기준값(thresholds.json, 0.7148)이면 적중. 여기서는 결과를 서비스의 VerifyResult 형식으로 바꾸기만 한다.
+    패키지와 전달 폴더는 짝이 맞아야 한다 (1.1.0은 2026-10-12 앙상블 폴더를 "implementation does not match"로 거절, 2026-10-14 확인).
     """
 
     name = "local"
