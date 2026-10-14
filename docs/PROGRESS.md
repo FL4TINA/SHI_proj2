@@ -2,6 +2,8 @@
 
 > 마지막 갱신: 2026-10-12 (**실제 ML 모델 연결**: ML 앙상블 전달본 `precision95-20261012-point-selected-contract1`(오후 교체, 오전에는 `bge_top5_lgbm_20261012_cpu`), 모델 로딩·교체 구조, 곡선·예시를 모델에서 읽기, 실제 OpenAI 사용 시작) · 이전: 2026-10-08 (B2 가짜 판정기, F6 설정·시뮬레이션) · 작업 브랜치: **`intergrated`** (백엔드·프론트엔드·`ml-pipeline/` 통합)
 >
+> **2026-10-14 모델 교체**: ML 전체 데이터 모델 `full-source-split-20261014-precision95-maxcoverage-v1` (`semcache_core` 1.1.0, 기준값 0.7148, test 정밀도 95.05%·추천율 28.90%), 브랜치 `New_Model` → 아래 2장 표 "모델 교체 (10-14)" 줄. 되돌리기는 `backend/README.md` "실제 모델"
+>
 > **2026-10-14에 한 것: 고객 이메일 로그인 · 내 문의 기록 · 게스트 · 관리자 모드** (브랜치 `EX`, 4단계 완료) → 아래 2장 표 "고객 로그인" 줄, 계획 [`계획_고객로그인.md`](계획_고객로그인.md), 되돌리기 [`고객로그인_되돌리기.md`](고객로그인_되돌리기.md). **DB 구조 변경 있음** (`customers` 표, `conversations.customer_id`)
 > 2026-10-13에 한 것: 자동 답장·고객 화면(`/chat`)·실시간(SSE)·메뉴 표·토큰 절감·고객 화면 디자인 → 아래 2장 표 맨 위 줄들, 되돌리기는 [`자동답장_되돌리기.md`](자동답장_되돌리기.md)
 >
@@ -18,7 +20,7 @@ API 주소와 응답 형식은 확정본이므로 프론트엔드는 그대로 �
 
 | # | 항목 | 지금 (임시) | 반드시 바꿀 것 | 위치 | 코드 표시 |
 |---|---|---|---|---|---|
-| 2 | **캐시 판정** | **`local` = ML 앙상블 전달본 `precision95-20261012-point-selected-contract1`** (10-12 오후, 5-4 ③). 샘플 10건 검증 통과, 단 ML 쪽 통합 확인용(정식 운영 승인 전). `mlflow` 없음. `none`/`mock`도 그대로 | 운영 승인된 묶음으로 교체, `mlflow` 방식. mock은 개발·테스트용으로 남김 | `backend/app/verifier.py` | `# TODO(ML팀 연결)` |
+| 2 | **캐시 판정** | **`local` = ML 전체 데이터 모델 `full-source-split-20261014-precision95-maxcoverage-v1`** (10-14, 그 전 10-12 앙상블). 샘플 10건 검증 통과, 정식 운영 승인·새 문의 독립 평가 전. 곡선 파일 없음(임시 곡선). `mlflow` 없음. `none`/`mock`도 그대로 | 운영 승인된 묶음으로 교체, `mlflow` 방식. mock은 개발·테스트용으로 남김 | `backend/app/verifier.py` | `# TODO(ML팀 연결)` |
 | 9 | **요일 불일치 막기** | 문의에 요일이 있는데 답장 틀의 시점 단어(금일·오늘·내일 등)와 겹치지 않으면 그 답장 틀을 빼고, 모두 빠지면 LLM (10-12, 8장 B안) | 모델이 시점 차이를 구분하면 규칙 삭제 | `backend/app/time_guard.py`, `pipeline.py` | 모듈 설명 |
 
 - 이 표는 `CLAUDE.md`의 "임시 구현" 표와 같은 내용이다. **교체를 끝내면 두 곳 모두에서 해당 줄을 지운다.**
@@ -28,8 +30,8 @@ API 주소와 응답 형식은 확정본이므로 프론트엔드는 그대로 �
 **⚠️ 지금 작업 PC 상태 (2026-10-12 확인)**
 - 루트 `.env` 있음: **실제 OpenAI 키** (`llm_provider: "openai"`, gpt-4o) + **`MODEL_SOURCE=local`** (실제 ML 모델). 캐시 미적중 메시지·다시 생성마다 **실제 요금**이 나간다
 - DB에는 MockLLM 시절(~10-08)의 **가짜 비용 기록과 실제 비용이 섞여 있다**. 대시보드 총비용을 그대로 믿지 말 것. 지울지는 8장에서 정한다 (방법: `backend/README.md` "DB 초기화")
-- 실제 모델 파일은 Git에 없다: `ml-pipeline/data/10_delivery/precision95-20261012-point-selected-contract1/` (전달본 `semcache_contract_delivery/model/` 복사본, 3.3GB). ML 라이브러리(torch 2.12.0+cpu 등)는 dev container를 만들거나 다시 빌드할 때 `.devcontainer/post-create.sh`가 `ml-pipeline/ML-model/*/wheels/semcache_core-*.whl`을 찾으면 자동으로 설치한다 (없으면 건너뜀) (1장 6번)
-- 확인: http://localhost:8000/api/model 의 `verifier`(`local`/`mock`/`none`), `default_threshold`(실제 모델 0.723), `llm_provider`(`openai`/`mock`)
+- 실제 모델 파일은 Git에 없다: `ml-pipeline/data/10_delivery/full-source-split-20261014-precision95-maxcoverage-v1/` (2026-10-14 전달본 `runtime/model/` 복사본, 3.3GB. 옛 10-12 모델 폴더도 되돌리기용으로 남아 있음). ML 라이브러리는 dev container를 만들거나 다시 빌드할 때 `.devcontainer/post-create.sh`가 `ml-pipeline/ML-model/*/runtime/semcache_core-*.whl`(없으면 `*/*/dist/`, `*/wheels/`)을 찾으면 자동으로 설치한다 (없으면 건너뜀) (1장 6번)
+- 확인: http://localhost:8000/api/model 의 `verifier`(`local`/`mock`/`none`), `default_threshold`(실제 모델 0.7147955…, 10-14), `llm_provider`(`openai`/`mock`)
 
 ---
 
@@ -119,6 +121,7 @@ git checkout intergrated
 | **IT-B** (10-12) | 모델 로딩 구조: `ModelManager`, `/readyz` 503(처음 로딩 전·실패), `POST /admin/reload`(Bearer 토큰, 200/422/409/401, 실패 시 기존 모델 유지), `/api/model` 버전 필드, 로그 종류 `model_reload` | ✅ |
 | **IT-C** (10-12) | 실제 모델 첫 연결 (`MODEL_SOURCE=local`, `semcache_core` 0.3.1, 개발용 묶음). 기본 기준값을 모델 `thresholds.json`에서, `requirements-ml.txt`, dev container에 `libgomp1` | ✅ (IT-D로 교체) |
 | **공유 보호 장치** (10-12) | 하루 AI 비용 한도(`LLM_DAILY_BUDGET_KRW`, 기본 2,000원): 넘으면 LLM 대신 기본 안내 답장(`source: fallback`, 이유 `llm_budget_exceeded`, 비용 0, 다시 생성도), 대시보드 "오늘 AI 비용". 접속 비밀번호: nginx Basic Auth(`SITE_USER`·`SITE_PASSWORD`가 있을 때만, `frontend/basic-auth.sh`), 쿠버네티스 상태 확인은 비밀번호 없는 `/healthz`. Cloudflare 임시 터널로 공유 확인 | ✅ |
+| **모델 교체** (10-14, 브랜치 `New_Model`, 코드 커밋 `18cfafc`) | ML 전달본 `semantic_cache_handoff_full_20261014`(전체 239만 건을 나눠 191만 건으로 분류기 학습). 원본 `ml-pipeline/ML-model/semantic_cache_handoff_full_20261014/`, 실행 폴더 `ml-pipeline/data/10_delivery/full-source-split-20261014-precision95-maxcoverage-v1/`(encoders 포함 3.3GB, 파일 지문 24개 확인). 바뀐 것: 패키지 1.0.0+ensemble1 → **1.1.0+full20261014**, 혼합 25/75 → **17.5/82.5**, 기준값 0.723 → **0.7148**. 같은 것: 임베딩(지문까지 같음)·캐시 647개·45특징·라이브러리 버전·호출 형식. 바꾼 곳: `Dockerfile`(wheel), `.dockerignore`(`*/runtime/*.whl`), `post-create.sh`(runtime 먼저 찾기), `.env`·`.env.example`·`k8s/configmap.yaml`의 `MODEL_VERSION`, 실제 모델 테스트가 버전·기준값을 전달 폴더에서 읽게. **1.1.0은 옛 모델 폴더를 거절**("implementation does not match") → 되돌릴 때 1.0.0 wheel도 다시 설치. 곡선 파일이 없어 시뮬레이션은 임시 곡선. 확인: `check.py` PASS 10건, 테스트 269개 + 실제 모델 통합 테스트, 실제 문의 5건(캐시 2·LLM 3), 쿠버네티스 무중단 교체 후 `/api/model` 1.1.0·0.7148. 옛 모델 폴더는 발표 뒤·드라이브 원본 확인 뒤 정리 | ✅ |
 | **고객 로그인** (10-14, 4단계) | 팀 메모: 이메일마다 기록을 남겨 다시 보기, 게스트, 관리자 모드. ① DB·백엔드(`30e6d9c`): `customers` 표(이메일·이름·scrypt 비밀번호 해시)·`conversations.customer_id`(**DB 변경**: `backend/README.md` "DB 변경 기록"), `POST /api/public/login`·`GET /me`·`GET /me/conversations`(대화 토큰 포함 → 지난 대화 다시 열기), 대화 시작에 `X-Customer-Token`(없으면 게스트), 로그인 토큰 = `{고객 번호}.HMAC`(DB 저장 없음, 만료 없음), 시연 계정 `demo1@tocr.kr`(김민지, A식당·E식품)·`demo2@tocr.kr`(이준호, G옷가게) 비밀번호 `demo1234`(서버 시작 때 없으면 넣음, 메시지만·판정·비용 없음, `SEED_DEMO_ACCOUNTS`) ② 고객 화면(`5d8906f`): `/chat` 로그인 화면(이메일·비밀번호, [게스트로 시작], 시연 계정 안내는 일부러 뺌), 내 문의 기록(시작 화면 아래, 다시 열 때마다 새로 불러옴), 위쪽 줄(이름·로그아웃 / 게스트·로그인, [관리자 모드] → `/`), `/chat?guest`는 바로 게스트, 로그인·로그아웃 때 열린 대화 닫음(`session.js`) ③ 사장님 화면(`d3d3024`): 고객 목록 [회원]+이메일 / [게스트], 대화 제목 옆 이메일, 자동 이름을 대화 번호 → 순번으로(회원 대화가 끼면 게스트 8 다음이 게스트 10이 되던 문제) ④ 쿠버네티스 DB SQL·재배포·문서. 확인: 테스트 269개, 브라우저(로그인 실패·성공, 기록 열기·이어서 문의, 새 문의가 기록 맨 위, 로그아웃, `?guest`, 틀린 토큰 → 로그인 화면), 배포본 http://localhost (비밀번호 없이 `/chat`·로그인·기록 200, 사장님 API 401) | ✅ |
 | **자동 답장 1단계** (10-13, 백엔드) | 고객용 화면·자동 응답으로 가는 5단계 중 1단계. 대화별 자동 답장 `conversations.auto_reply`(기본 켜짐, **DB 변경**: `backend/README.md` "DB 변경 기록"). 켜져 있으면 판정 뒤 첫 번째 답장(캐시·LLM 모두)을 빈칸 없이 채워 바로 보냄(메시지 role `bot`, 처리 기록 `auto`) → 추천 카드에 남지 않음. 빈칸: 가게 정보(택배사) → 업종 `auto_fill`({시간}=출고 마감) → 공통 `_auto_fill`(상품명 "주문하신 상품", 날짜 "내일" 등 시연용 값), 조사 맞춤, "내일에"→"내일". 사장님 추천 카드는 지금처럼 빈칸을 남김. API: `PATCH /api/conversations/{id}` {auto_reply}, `POST /api/conversations/{id}/owner-messages`(사장님 직접 메시지, 언제든), 메시지 응답 `auto_reply` {message_id, text}, 대화 만들 때 `auto_reply`. 가게 이름 A식당·B가구 … N상점. 남은 단계: 2 고객 API + 실시간(SSE) → 3 고객 화면 `/chat` → 4 사장님 화면(자동 답장 버튼·직접 메시지·실시간) → 5 nginx·배포·문서. 시작 지점 `01741de`, 1단계 커밋 `056637c`. 되돌리기: [`자동답장_되돌리기.md`](자동답장_되돌리기.md) | ✅ |
 | **고객 화면 디자인 변경** (10-13) | 피드백: Claude 첫 화면과 너무 닮음(베이지·✳·가운데 인사말). 깔끔한 AI 채팅 느낌은 유지하고 쿨톤(흰색·회색 + 파란색 #2F5BD3)으로, ✳ 대신 로고("T")·"TOCR 문의 도우미". 시작 화면 순서: 로고·제목 → **가게 선택**(입력창 위 한 줄, 고르면 이름·업종·영업시간) → **추천 질문 4개**(가게를 고르면 나타남, 누르면 바로 보냄) → 입력창. 추천 질문은 `shop_catalogs.json`의 `suggestions`(앞 2개 캐시로 답할 가능성 높은 질문, 뒤 2개 메뉴 표를 쓰는 LLM 질문), `GET /api/public/shops` 응답에 포함. 대화 화면: 가게 답장은 말풍선 없이 가게 아이콘 + 글, 내 메시지만 회색 말풍선. 확인(임시 DB): 요소 순서, 추천 질문 표시·누르면 전송·대화 화면 전환 | ✅ |

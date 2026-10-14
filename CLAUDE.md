@@ -17,10 +17,10 @@
 ## 결정 사항
 2026-10-06 회의(docs/meeting/2026-10-06_스택_아키텍처.md)에서 정하고, 2026-10-07 ML 답변(docs/meeting/ML_답변_2026-10-07.md)으로 고쳤다.
 ML 답변은 ML 쪽 AI가 정리한 답변안이라, "제안 수용"·"수정 제안" 항목은 ML 팀원의 사람 확인이 남아 있다 (docs/PROGRESS.md 5-2).
-2026-10-12 ML 전달본으로 판정 규칙이 다시 바뀌었다. 오전 `reply_helper_ml_20261012`(BGE + LightGBM)에 이어 **오후 `precision95_delivery_20261012`(앙상블)로 교체** (`ml-pipeline/ML-model/`, Git 제외, 아래 반영).
+2026-10-12 ML 전달본으로 판정 규칙이 다시 바뀌었다. 오전 `reply_helper_ml_20261012`(BGE + LightGBM)에 이어 **오후 `precision95_delivery_20261012`(앙상블)로 교체**, **2026-10-14 전체 데이터 모델 `semantic_cache_handoff_full_20261014`로 다시 교체** (`ml-pipeline/ML-model/`, Git 제외, 아래 반영).
 - 서비스 본체는 이 저장소의 React + FastAPI다. ML 팀원의 판정 로직은 Verifier로 연결하는 판정 엔진이다. ML 쪽이 판정 패키지 `semcache_core`(`load()` / `Engine.recommend()`)를 버전 고정 wheel로 제공하고, 백엔드는 특징 계산을 따로 만들지 않는다.
-- 판정은 정책 1개(`all`): BGE·E5 임베딩 2개로 가까운 캐시(캐시 **647개**)를 찾고 → **앙상블**(LightGBM 25% + 문자 TF-IDF/SGD 75%) 점수 ≥ 기준값이면 캐시 적중. 유사도 필터(옛 0.8)는 쓰지 않는다. 판정 패키지는 `semcache_core` **1.0.0+ensemble1** (`load(model_dir, device)` / `recommend(text, category, threshold)`). 예전 1.0.0과 이름이 같아 한 환경에 하나만 설치된다.
-- 기준값은 전달 폴더의 `thresholds.json`이 유일한 원천이다: 지금 **0.723** (선택 검증 정밀도 95.02%, 처리 비율 33.23%). 요청마다 보낸 `threshold`는 그 요청에만 적용한다. `.env`의 `DEFAULT_THRESHOLD`(0.8175606002894978)는 모델이 없을 때(none/mock)만 쓴다. `SIMILARITY_THRESHOLD`는 없앴다.
+- 판정은 정책 1개(`all`): BGE·E5 임베딩 2개로 가까운 캐시(캐시 **647개**)를 찾고 → **앙상블**(LightGBM 17.5% + 문자 TF-IDF/SGD 82.5%) 점수 ≥ 기준값이면 캐시 적중. 유사도 필터(옛 0.8)는 쓰지 않는다. 판정 패키지는 `semcache_core` **1.1.0+full20261014** (`load(model_dir, device)` / `recommend(text, category, threshold)`). 이름이 같아 한 환경에 하나만 설치되고, 1.1.0은 10-12 앙상블 폴더를 읽지 못한다 (되돌릴 때 1.0.0 wheel 재설치·이미지 재빌드, `backend/README.md` "실제 모델").
+- 기준값은 전달 폴더의 `thresholds.json`이 유일한 원천이다: 지금 **0.7147955298423767** (test 정밀도 95.05%, 추천율 28.90%, 분류기 학습 1,913,120건. 의도 라벨 일치 기준이고 새 문의 독립 평가는 남음). 요청마다 보낸 `threshold`는 그 요청에만 적용한다. `.env`의 `DEFAULT_THRESHOLD`(0.8175606002894978)는 모델이 없을 때(none/mock)만 쓴다. `SIMILARITY_THRESHOLD`는 없앴다.
 - 업종 14개: 가구인테리어, 건강, 기타, 디지털가전, 병원, 뷰티, 생활잡화, 슈퍼, 식품, 음식점, 의류, 출산육아, 카페, 패션 (데이터 category 값과 글자까지 같게).
 - 답장 빈칸은 개체명 9종 {가격} {수량} {크기} {장소} {조직} {사람} {시간} {날짜} {상품명}에 **{숫자}를 더한 10종**이다 (실제 캐시에 {숫자}가 391번 나와서 추가, 2026-10-08 반영). 백엔드 정의는 `backend/app/prompts.py`의 `SLOT_NAMES` 한 곳, 프론트엔드는 `frontend/src/slots.js`.
 - 캐시 답장 틀은 보통 2개지만 1개뿐이거나 두 개가 같은 캐시가 있다. 서비스 서버가 같은 답장을 하나로 합치고, 화면은 1개여도 정상 동작해야 한다.
@@ -28,7 +28,7 @@ ML 답변은 ML 쪽 AI가 정리한 답변안이라, "제안 수용"·"수정 �
 - 시연 가게와 메뉴 표 (2026-10-13): 고객 화면에는 메뉴 표가 있는 **5곳만** 보인다 (A식당 음식점, C카페, E식품, G옷가게 의류, J전자 디지털가전). 업종 14개는 ML 값이라 백엔드·사장님 화면에 그대로 둔다. 메뉴·판매 품목은 `backend/data/shop_catalogs.json` 한 곳 (시연용 가상 값: 이름·가격·옵션·상태·특징, aliases, popular, 고객 화면 추천 질문 `suggestions` 4개). LLM 지시문에 넣고(나온 품목은 자세히, 나머지는 이름·가격), 캐시 답장의 `{상품명}`·`{가격}`을 채운다. LLM 규칙: 가게 정보·메뉴 표에 있으면 구체적으로 답하고, "언제 오나요"는 보통 일정(배달 30~40분, 당일 출고·1~2일)으로 안내한다.
 - 자동 답장 (2026-10-13): 대화마다 켜기·끄기(`conversations.auto_reply`, 기본 켜짐, 사장님 화면의 "자동 답장" 스위치). 켜져 있으면 첫 번째 답장(캐시·LLM)을 **빈칸을 모두 채워** 바로 보낸다 (`profiles.fill_all_slots`, 값은 JSON의 `auto_fill`·`_auto_fill`, 시연용 값). 사장님은 언제든 직접 메시지를 보낼 수 있다. 사장님 추천 카드(꺼져 있을 때)는 지금처럼 빈칸을 남긴다. 메시지 보낸 사람: customer / bot(자동 답장) / owner(사장님). 고객 화면에는 bot·owner 모두 가게 이름으로 보인다.
 - 고객 로그인 (2026-10-14): 고객 화면(`/chat`) 안의 로그인 화면에서 **이메일 + 비밀번호**(회원가입 없음, 시연 계정 2개 `backend/data/demo_accounts.json`, 서버가 켜질 때 없는 이메일만 넣음). 로그인하면 "내 문의 기록"에서 지난 대화를 다시 연다. [게스트로 시작]·시연 링크 `/chat?guest`는 게스트: DB에는 남지만(사장님 실시간 보기·비용 기록) 고객 쪽 기록 목록에 안 나온다. 대화 ↔ 고객은 `conversations.customer_id`(비면 게스트, 사장님 화면에서 만든 시연 대화 포함), 사장님 화면 고객 목록에 [회원]+이메일 / [게스트]. 자동 이름은 순번(`게스트 N`·`고객 N`, 대화 번호 아님). 비밀번호는 `hashlib.scrypt` 해시. [관리자 모드]는 사장님 화면 `/`로 보내기만 한다 (nginx 비밀번호 창, 관리자 로그인 화면 없음). 되돌리기: `docs/고객로그인_되돌리기.md`
-- ML 학습·서비스 환경은 Python 3.13이다. 판정 모델은 전달 폴더(`ensemble.joblib` + 지문)로 받는다. 라이브러리 버전은 전달본 `meta.json`과 같아야 한다 (다르면 로딩 거절). `backend/requirements-ml.txt`에 고정: torch **2.14.1+cpu**, transformers 5.19.0, sentence-transformers 6.1.0, scikit-learn 1.7.2, joblib 1.6.0, lightgbm 4.7.0 등 (2026-10-12 앙상블 전달본 기준).
+- ML 학습·서비스 환경은 Python 3.13이다. 판정 모델은 전달 폴더(`ensemble.joblib` + 지문)로 받는다. 라이브러리 버전은 전달본 `meta.json`과 같아야 한다 (다르면 로딩 거절). `backend/requirements-ml.txt`에 고정: torch **2.14.1+cpu**, transformers 5.19.0, sentence-transformers 6.1.0, scikit-learn 1.7.2, joblib 1.6.0, lightgbm 4.7.0 등 (2026-10-12·10-14 전달본 모두 같은 버전).
 
 ## 핵심 설계 규칙
 - 캐시 판정은 Verifier 인터페이스 뒤에 숨긴다. MODEL_SOURCE=none|mock|local|mlflow 로 구현을 고른다.
@@ -46,7 +46,7 @@ ML 모델이 아직 없고 배포 구성 전이라 아래는 임시 구현이다
 
 | 항목 | 지금 (임시) | 교체 후 | 위치 |
 |---|---|---|---|
-| 캐시 판정 | `local` = ML 앙상블 전달본 `precision95-20261012-point-selected-contract1` (2026-10-12, 샘플 10건 검증 통과, Linux 포함). 단 ML 쪽 **통합 확인용**(정식 운영 승인·사람 품질 평가 전, 보조 검증 정밀도 94.85%). 업종별 예시가 없어 예시 버튼은 검증 샘플 10건. `mlflow`는 아직 없음 | 운영 승인된 묶음으로 교체, `mlflow` 방식 추가. mock은 개발·테스트용으로 남긴다 | `backend/app/verifier.py` |
+| 캐시 판정 | `local` = ML 전체 데이터 모델 `full-source-split-20261014-precision95-maxcoverage-v1` (2026-10-14, 샘플 10건 검증 통과). 정식 운영 승인·사람 품질 평가·새 문의 독립 평가 전. 전달본에 곡선 파일이 없어 시뮬레이션은 임시 곡선(ML 쪽에 `threshold_curve.csv` 요청), 예시 버튼은 검증 샘플 10건. `mlflow`는 아직 없음 | 운영 승인된 묶음으로 교체, `mlflow` 방식 추가. mock은 개발·테스트용으로 남긴다 | `backend/app/verifier.py` |
 | 실시간 이벤트 전달 (SSE) | 서버 프로세스 메모리 안에서 전달 (`EventHub`). backend가 **1개**일 때만 정확하다 (2026-10-13, 고객 화면·사장님 화면 실시간) | backend를 여러 개로 늘리면 PostgreSQL `LISTEN/NOTIFY` 같은 공용 통로로 교체 | `backend/app/events.py` |
 | 실시간 막힘 대비 (주기적 확인) | Cloudflare 임시 터널은 SSE를 지원하지 않아서, 화면이 `ping`을 못 받으면 3초마다 직접 확인한다 (2026-10-13) | 이름 있는 터널(고정 주소)로 바꾸면 그대로 둬도 되지만 확인은 불리지 않는다 | `frontend/src/streamWatch.js` |
 | 배송 없는 가게의 배송 답장 막기 | 모델이 다른 업종 캐시도 적중시켜서(음식점 "언제 오나요" → 식품 택배 답장), 가게 정보에 `shipping`이 없는 업종(음식점·카페·병원·슈퍼)은 출고·택배 말이 든 답장 틀을 빼고 LLM으로. 판정 이유 `no_shipping` (2026-10-13) | 모델이 업종을 구분해 적중하면 규칙 삭제 | `backend/app/profiles.py` `drop_shipping_templates`, `pipeline.py` |

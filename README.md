@@ -91,8 +91,8 @@ docker compose exec postgres psql -U semcache -d semcache
 
 | 무엇 | 경로 (저장소 기준) | 크기 | 없으면 |
 |---|---|---|---|
-| **모델 폴더** | `ml-pipeline/data/10_delivery/precision95-20261012-point-selected-contract1/` | 3.3GB | 실제 모델을 못 읽는다 (`/readyz` 503). `.env`의 `MODEL_SOURCE=mock`이면 가짜 판정기로 실행 |
-| **판정 패키지 wheel** | `ml-pipeline/ML-model/precision95_delivery_20261012/semcache_contract_delivery/dist/semcache_core-1.0.0+ensemble1-py3-none-any.whl` | 16KB | 백엔드 Docker 이미지 빌드 실패, dev container에 ML 라이브러리가 설치되지 않음 |
+| **모델 폴더** | `ml-pipeline/data/10_delivery/full-source-split-20261014-precision95-maxcoverage-v1/` (2026-10-14) | 3.3GB | 실제 모델을 못 읽는다 (`/readyz` 503). `.env`의 `MODEL_SOURCE=mock`이면 가짜 판정기로 실행 |
+| **판정 패키지 wheel** | `ml-pipeline/ML-model/semantic_cache_handoff_full_20261014/runtime/semcache_core-1.1.0+full20261014-py3-none-any.whl` | 15KB | 백엔드 Docker 이미지 빌드 실패, dev container에 ML 라이브러리가 설치되지 않음 |
 | **`.env`** | 저장소 루트 | 작음 | `.env.example`을 복사해서 값을 채운다 (아래 표) |
 
 - 모델 폴더는 ML 전달본의 `semcache_contract_delivery/model/`에 화면용 곡선(`semcache_contract_delivery/validation/threshold_curve.csv`, `.meta.json`)을 `validation/` 안에 더한 것이다. 이미 준비된 PC의 폴더를 **통째로** 복사하면 된다.
@@ -109,7 +109,7 @@ docker compose exec postgres psql -U semcache -d semcache
 | `SITE_USER`, `SITE_PASSWORD` | 사장님 화면 접속 비밀번호 (배포 형태·쿠버네티스의 nginx). 고객 화면 `/chat`에는 걸리지 않는다. 비우면 비밀번호 없이 열림. 웹으로 공유할 때는 꼭 채운다 | ✅ |
 | `PUBLIC_TOKEN_SECRET` | 고객 화면 대화 토큰을 만드는 비밀 키 (아무 긴 글자). 비우면 서버를 다시 켤 때마다 고객 화면 대화가 새로 시작된다 | ✅ |
 | `MODEL_SOURCE` | `local`(실제 모델) / `mock`(가짜 판정기) / `none` | |
-| `MODEL_DIR`, `MODEL_VERSION` | 모델 폴더 위치와 이름 (dev container 기준 `/workspace/ml-pipeline/data/10_delivery`, `precision95-20261012-point-selected-contract1`) | |
+| `MODEL_DIR`, `MODEL_VERSION` | 모델 폴더 위치와 이름 (dev container 기준 `/workspace/ml-pipeline/data/10_delivery`, `full-source-split-20261014-precision95-maxcoverage-v1`) | |
 | `MODEL_REQUIRE_READY` | 로딩 때 샘플 10건 검증 (`true` 권장) | |
 | `LLM_MODEL`, `LLM_PRICE_*`, `USD_KRW` | LLM 모델·단가·환율 | |
 | `LLM_DAILY_BUDGET_KRW` | 하루 AI 비용 한도(원). 넘으면 기본 안내 답장. 0이면 한도 없음 | |

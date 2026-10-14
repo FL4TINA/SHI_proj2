@@ -80,8 +80,9 @@ kubectl -n semcache logs deployment/backend --tail 30
 
 모델 교체 (같은 인코더 조건이면 약 2초, 실패하면 기존 모델 유지):
 ```bash
-curl -X POST http://localhost:30801/admin/reload -H "Authorization: Bearer <MODEL_ADMIN_TOKEN>" -H "Content-Type: application/json" -d "{\"version\": \"precision95-20261012-point-selected-contract1\"}"
+curl -X POST http://localhost:30801/admin/reload -H "Authorization: Bearer <MODEL_ADMIN_TOKEN>" -H "Content-Type: application/json" -d "{\"version\": \"full-source-split-20261014-precision95-maxcoverage-v1\"}"
 ```
+- 이미지에 설치된 판정 패키지(지금 1.1.0)로 읽을 수 있는 폴더만 바꿀 수 있다. 패키지가 다른 모델은 이미지를 다시 빌드한다 (`backend/README.md` "되돌리기").
 - 파드를 다시 시작하면 configmap의 `MODEL_VERSION`을 다시 읽는다. 교체한 버전을 계속 쓰려면 configmap의 `MODEL_VERSION`도 바꾼다.
 - 백엔드가 1개라서 교체도 한 곳에서만 일어난다. 2개 이상으로 늘리면 `/admin/reload`가 파드 하나만 바꾸므로 교체 방법을 다시 정해야 한다.
 
