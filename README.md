@@ -95,8 +95,9 @@ docker compose exec postgres psql -U semcache -d semcache
 | **판정 패키지 wheel** | `ml-pipeline/ML-model/semantic_cache_handoff_full_20261014/runtime/semcache_core-1.1.0+full20261014-py3-none-any.whl` | 15KB | 백엔드 Docker 이미지 빌드 실패, dev container에 ML 라이브러리가 설치되지 않음 |
 | **`.env`** | 저장소 루트 | 작음 | `.env.example`을 복사해서 값을 채운다 (아래 표) |
 
-- 모델 폴더는 ML 전달본의 `semcache_contract_delivery/model/`에 화면용 곡선(`semcache_contract_delivery/validation/threshold_curve.csv`, `.meta.json`)을 `validation/` 안에 더한 것이다. 이미 준비된 PC의 폴더를 **통째로** 복사하면 된다.
-- wheel은 `semcache_contract_delivery/` 폴더째 옮겨도 된다 (문서·검증 자료 포함, 수십 KB).
+- 모델 폴더는 ML 전달본(`ml-pipeline/ML-model/semantic_cache_handoff_full_20261014/`)의 `runtime/model/` **내용**을 복사한 것이다 (임베딩 `encoders/` 포함). 이미 준비된 PC의 폴더를 **통째로** 복사해도 된다.
+- 전달본 폴더 하나를 옮기면 wheel(`runtime/`)과 모델(`runtime/model/`)이 함께 간다. 설치 확인: 전달본 폴더에서 `python runtime/check.py --model-dir <모델 폴더>` → `PASS`.
+- 이 전달본에는 화면용 곡선(`validation/threshold_curve.csv`)이 없어서 시뮬레이션 화면은 "임시 데이터"로 나온다.
 - dev container를 만들기 **전에** wheel을 넣어 두면 ML 라이브러리(torch 등 약 1GB)가 자동으로 설치된다 (`.devcontainer/post-create.sh`).
 
 `.env`에 채울 값 (`.env.example`에 예시와 설명이 있다):

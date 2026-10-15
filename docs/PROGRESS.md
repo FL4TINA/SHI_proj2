@@ -1,14 +1,24 @@
 # 진행 현황 · 인수인계 문서
 
-> 마지막 갱신: 2026-10-12 (**실제 ML 모델 연결**: ML 앙상블 전달본 `precision95-20261012-point-selected-contract1`(오후 교체, 오전에는 `bge_top5_lgbm_20261012_cpu`), 모델 로딩·교체 구조, 곡선·예시를 모델에서 읽기, 실제 OpenAI 사용 시작) · 이전: 2026-10-08 (B2 가짜 판정기, F6 설정·시뮬레이션) · 작업 브랜치: **`intergrated`** (백엔드·프론트엔드·`ml-pipeline/` 통합)
+> **마지막 갱신: 2026-10-15 — 개발 완료, 발표·질문만 남음.** 최신 브랜치 **`New_Model`** (GitHub에 올라가 있음, `EX`보다 앞섬).
+> 발표 준비(핵심 숫자, 슬라이드 수정 사항, 예상 질문과 답, 시연 순서)는 **[`발표_준비.md`](발표_준비.md)**. 공부용 코드 해설 PDF는 `docs/백엔드_코드_해설.pdf`·`docs/프론트엔드_코드_해설.pdf` (Git에 안 올림, 필요하면 다시 만들어 달라고 한다).
 >
-> **2026-10-14 모델 교체**: ML 전체 데이터 모델 `full-source-split-20261014-precision95-maxcoverage-v1` (`semcache_core` 1.1.0, 기준값 0.7148, test 정밀도 95.05%·추천율 28.90%), 브랜치 `New_Model` → 아래 2장 표 "모델 교체 (10-14)" 줄. 되돌리기는 `backend/README.md` "실제 모델"
+> **지금 상태 한눈에**
+> - 서비스: 고객 화면 `/chat`(로그인·게스트, AI 자동 답장) + 사장님 화면 `/`(실시간 보기, 자동 답장 끄고 직접 답장·추천 고르기, 대시보드·로그·시뮬레이션·설정)
+> - 판정 모델: ML 전체 데이터 모델 `full-source-split-20261014-precision95-maxcoverage-v1` (`semcache_core` 1.1.0, 기준값 0.7148, test 정밀도 95.05%·추천율 28.90%)
+> - LLM: OpenAI gpt-4o, 하루 비용 한도 2,000원, 프롬프트 주입 방지(2026-10-15)
+> - 배포: 쿠버네티스(Docker Desktop) http://localhost, 웹 공유는 Cloudflare 임시 터널 (7장)
+> - 테스트: 백엔드 272개 통과 (+ 실제 모델 통합 테스트), 프론트엔드 oxlint 0건
 >
-> **2026-10-14에 한 것: 고객 이메일 로그인 · 내 문의 기록 · 게스트 · 관리자 모드** (브랜치 `EX`, 4단계 완료) → 아래 2장 표 "고객 로그인" 줄, 계획 [`계획_고객로그인.md`](계획_고객로그인.md), 되돌리기 [`고객로그인_되돌리기.md`](고객로그인_되돌리기.md). **DB 구조 변경 있음** (`customers` 표, `conversations.customer_id`)
-> 2026-10-13에 한 것: 자동 답장·고객 화면(`/chat`)·실시간(SSE)·메뉴 표·토큰 절감·고객 화면 디자인 → 아래 2장 표 맨 위 줄들, 되돌리기는 [`자동답장_되돌리기.md`](자동답장_되돌리기.md)
+> **최근 작업 (최신이 위)**
+> - 2026-10-15 프롬프트 주입 방지 (`e161e6b`) → 2장 표 "프롬프트 주입 방지"
+> - 2026-10-14 모델 교체 (`18cfafc`, 브랜치 `New_Model`) → 2장 표 "모델 교체", 되돌리기는 `backend/README.md` "실제 모델 → 되돌리기"
+> - 2026-10-14 고객 이메일 로그인·게스트·관리자 모드 (G1~G4, 브랜치 `EX`) → 2장 표 "고객 로그인", 되돌리기 [`고객로그인_되돌리기.md`](고객로그인_되돌리기.md). **DB 구조 변경 있음**
+> - 2026-10-13 자동 답장·고객 화면·실시간(SSE)·메뉴 표·토큰 절감 → 2장 표, 되돌리기 [`자동답장_되돌리기.md`](자동답장_되돌리기.md)
+> - 2026-10-12 실제 ML 모델 연결, 쿠버네티스 배포, 웹 공유
 >
-> 다른 PC에서 이어서 작업할 때 이 문서부터 읽는다. 프로젝트 규칙은 루트 [`CLAUDE.md`](../CLAUDE.md), 단계별 작업 안내는 [`docs/prompts/`](prompts/README.md).
-> ML 쪽 자료는 [`docs/meeting/`](meeting/) (회의 정리, 연결 합의서, 질문 목록)과 [`docs/답장도우미_모델_성능_비교_보고서.docx`](답장도우미_모델_성능_비교_보고서.docx). 10-12 ML 전달본과 그 답변(`docs/ML_답변_2026-10-12.md`, `docs/API_연결.md`)은 `ml-pipeline/ML-model/reply_helper_ml_20261012/` 안에 있다 (Git 제외, 드라이브로 전달). 진행 상황은 아래 5장.
+> 다른 PC에서 이어서 볼 때 이 문서부터 읽는다 (1장: 준비 파일과 실행 순서). 프로젝트 규칙은 루트 [`CLAUDE.md`](../CLAUDE.md).
+> ML 쪽 자료는 [`docs/meeting/`](meeting/)과 [`docs/답장도우미_모델_성능_비교_보고서.docx`](답장도우미_모델_성능_비교_보고서.docx), 10-14 전달본 설명은 `ml-pipeline/ML-model/semantic_cache_handoff_full_20261014/reference/MODEL_GUIDE.md` (Git 제외).
 
 ---
 
@@ -27,9 +37,9 @@ API 주소와 응답 형식은 확정본이므로 프론트엔드는 그대로 �
 - 남은 임시 코드 찾기: `grep -rn "TODO(" backend/app frontend/src`
 - **시뮬레이션 곡선·예시 문의**는 지금 쓰는 모델의 전달 폴더에서 읽는다 (10-12, 5-4 ①②). 모델이 없으면(none/mock) `backend/data/mock_*.csv`. 지금 곡선은 ML 쪽 **과거 GPU validation** 곡선이라 화면에 "실제 운영 성능과 다를 수 있음" 안내가 나온다.
 
-**⚠️ 지금 작업 PC 상태 (2026-10-12 확인)**
+**⚠️ 지금 작업 PC 상태 (2026-10-15 확인)**
 - 루트 `.env` 있음: **실제 OpenAI 키** (`llm_provider: "openai"`, gpt-4o) + **`MODEL_SOURCE=local`** (실제 ML 모델). 캐시 미적중 메시지·다시 생성마다 **실제 요금**이 나간다
-- DB에는 MockLLM 시절(~10-08)의 **가짜 비용 기록과 실제 비용이 섞여 있다**. 대시보드 총비용을 그대로 믿지 말 것. 지울지는 8장에서 정한다 (방법: `backend/README.md` "DB 초기화")
+- DB는 두 개다: 개발용 compose DB(개발 서버 8000·5173)와 쿠버네티스 DB(http://localhost). 기록이 서로 따로이고, 발표·시연은 쿠버네티스 쪽을 쓴다
 - 실제 모델 파일은 Git에 없다: `ml-pipeline/data/10_delivery/full-source-split-20261014-precision95-maxcoverage-v1/` (2026-10-14 전달본 `runtime/model/` 복사본, 3.3GB. 옛 10-12 모델 폴더도 되돌리기용으로 남아 있음). ML 라이브러리는 dev container를 만들거나 다시 빌드할 때 `.devcontainer/post-create.sh`가 `ml-pipeline/ML-model/*/runtime/semcache_core-*.whl`(없으면 `*/*/dist/`, `*/wheels/`)을 찾으면 자동으로 설치한다 (없으면 건너뜀) (1장 6번)
 - 확인: http://localhost:8000/api/model 의 `verifier`(`local`/`mock`/`none`), `default_threshold`(실제 모델 0.7147955…, 10-14), `llm_provider`(`openai`/`mock`)
 
@@ -38,58 +48,68 @@ API 주소와 응답 형식은 확정본이므로 프론트엔드는 그대로 �
 ## 1. 다른 PC에서 시작하기
 
 ### 준비물
-- Docker Desktop (실행 중이어야 함)
-- VS Code + **Dev Containers** 확장 (`ms-vscode-remote.remote-containers`)
+- Docker Desktop (Settings → Kubernetes → Enable Kubernetes, 클러스터 종류 **Kubeadm**)
+- VS Code + **Dev Containers** 확장 (개발할 때만)
 - OpenAI API 키 (없어도 됨 → 목업 답장으로 동작)
-- 실제 모델을 쓰려면: ML 앙상블 전달본 `precision95_delivery_20261012/` (드라이브, 그중 `semcache_contract_delivery/`만 필요). 없으면 `MODEL_SOURCE=mock`(가짜 판정기)으로 동작한다
+- cloudflared (웹으로 공유할 때만)
 
-### 순서
+### Git에 없는 파일 3가지 (이 PC에서 USB·팀 드라이브로 옮긴다, 같은 경로에)
+| 무엇 | 경로 (저장소 기준) | 크기 |
+|---|---|---:|
+| 모델 폴더 | `ml-pipeline/data/10_delivery/full-source-split-20261014-precision95-maxcoverage-v1/` | 3.3GB |
+| 판정 패키지 wheel | `ml-pipeline/ML-model/semantic_cache_handoff_full_20261014/runtime/semcache_core-1.1.0+full20261014-py3-none-any.whl` | 15KB |
+| `.env` | 저장소 루트 (`.env.example`을 복사해 그 PC에서 직접 채운다, 보내지 않는다) | 작음 |
+
+- 가장 쉬운 방법: 전달본 폴더 `ml-pipeline/ML-model/semantic_cache_handoff_full_20261014/` 하나를 옮기고, 그 안의 `runtime/model/` **내용**을 위 모델 폴더 경로로 복사한다 (wheel도 그 안에 있다)
+- `.env`에 채울 것: 비밀 값 6개(`OPENAI_API_KEY`, `POSTGRES_PASSWORD`, `MODEL_ADMIN_TOKEN`, `SITE_USER`, `SITE_PASSWORD`, `PUBLIC_TOKEN_SECRET`) + `MODEL_SOURCE=local`, `MODEL_DIR`, `MODEL_VERSION=full-source-split-20261014-precision95-maxcoverage-v1`
+- 모델이 없으면 `.env`의 `MODEL_SOURCE=mock`으로 가짜 판정기로 돈다
+- 저장소 위치가 `C:\Users\samsung\SHI_proj2\SHI_proj2`가 아니면 `k8s/backend.yaml`의 `hostPath`(모델 폴더 경로)를 고친다
+- DB는 새로 만들어진다 (표·시연 계정 자동). 이 PC의 대화 기록은 따라가지 않는다
+
+### 받기
 ```bash
 git clone https://github.com/FL4TINA/SHI_proj2.git
 cd SHI_proj2
-git checkout intergrated
+git checkout New_Model
 ```
 
-1. VS Code로 폴더를 열고 `Ctrl+Shift+P` → **Dev Containers: Reopen in Container**
-   - 처음에는 이미지 빌드로 몇 분 걸린다. `backend/requirements.txt`, `frontend/package.json` 패키지가 자동 설치된다.
-   - 왼쪽 아래에 `Dev Container: semcache-dev`가 보이면 성공.
-2. 루트에 `.env` 만들기 (**`.env`는 git에 올라가지 않으므로 PC마다 새로 만든다**)
-   ```bash
-   cp .env.example .env
-   ```
-   `OPENAI_API_KEY=` 뒤에 키를 붙여 넣는다 (따옴표·공백 없이). 비워 두면 목업 답장.
-   실제 모델이 없으면 `MODEL_SOURCE=mock`으로 바꾼다 (`.env.example` 기본값은 `local` 설정 예시).
-3. PostgreSQL 켜기: **Windows 터미널(PowerShell)**에서 저장소 루트로 가서 실행 (dev container 안에서는 docker 명령이 없다)
-   ```bash
-   docker compose up -d postgres
-   ```
-   `docker compose ps`에서 `healthy`가 보이면 준비 완료. 한 번 켜 두면 Docker Desktop과 함께 자동으로 켜진다.
-   데이터는 Docker 볼륨(`pgdata`)에 저장되어 컨테이너를 다시 만들어도 남는다. **PC마다 DB가 따로**라 다른 PC의 대화 기록은 보이지 않는다.
-4. 컨테이너 터미널 **2개**를 열어 각각 실행
+### A. 서비스로 켜기 (발표·시연용, 쿠버네티스) — Windows PowerShell, 저장소 루트
+처음 한 번:
+```bash
+docker compose build backend frontend
+kubectl apply -f k8s/namespace.yaml -f k8s/configmap.yaml
+powershell -ExecutionPolicy Bypass -File k8s\make-secret.ps1
+kubectl apply -f k8s/postgres.yaml -f k8s/backend.yaml -f k8s/frontend.yaml
+```
+그 뒤로는 Docker Desktop만 켜면 파드도 저절로 켜진다 (백엔드는 모델을 읽느라 약 30초).
+```bash
+kubectl -n semcache get pods
+```
+세 파드가 `1/1 Running`이면 http://localhost/chat (고객), http://localhost/ (사장님, `SITE_USER`·`SITE_PASSWORD`).
+코드를 바꿨으면 `docker compose build backend frontend` → `kubectl -n semcache rollout restart deployment/backend deployment/frontend`. 자세한 것은 [`k8s/README.md`](../k8s/README.md).
 
-   터미널 ① 백엔드 → http://localhost:8000/docs
+### B. 개발 서버로 켜기 (코드를 고칠 때)
+1. VS Code로 폴더를 열고 `Ctrl+Shift+P` → **Dev Containers: Reopen in Container**. wheel을 미리 넣어 두면 ML 라이브러리(약 1GB)도 자동 설치된다 (`.devcontainer/post-create.sh`)
+2. PostgreSQL: Windows 터미널에서 `docker compose up -d postgres`
+3. 컨테이너 터미널 두 개
    ```bash
-   cd /workspace/backend
-   uvicorn app.main:app --reload --host 0.0.0.0 --port 8000 --timeout-graceful-shutdown 3
+   cd /workspace/backend && uvicorn app.main:app --reload --host 0.0.0.0 --port 8000 --timeout-graceful-shutdown 3
    ```
-   요금 없이 확인하려면: `OPENAI_API_KEY= uvicorn app.main:app --reload --host 0.0.0.0 --port 8000 --timeout-graceful-shutdown 3`
+   ```bash
+   cd /workspace/frontend && npm run dev
+   ```
+   → http://localhost:5173/chat (고객), http://localhost:5173 (사장님, 비밀번호 없음)
+4. 테스트
+   ```bash
+   cd /workspace/backend && pytest
+   cd /workspace/backend && RUN_MODEL_TESTS=1 pytest tests/test_local_verifier.py
+   cd /workspace/frontend && npm run lint
+   ```
+5. 이미 DB가 있던 PC라면 `backend/README.md` "DB 변경 기록"의 SQL을 실행한다 (빠뜨리면 서버가 시작할 때 빠진 칸을 알려 주며 멈춘다)
 
-   터미널 ② 프론트엔드 → **http://localhost:5173** (브라우저는 이 주소만 연다)
-   ```bash
-   cd /workspace/frontend
-   npm run dev
-   ```
-5. 테스트
-   ```bash
-   cd /workspace/backend && pytest          # 백엔드 (실제 API·실제 모델 호출 없음, SQLite 메모리 DB 사용)
-   cd /workspace/backend && RUN_MODEL_TESTS=1 pytest   # 실제 모델 통합 테스트까지 (약 20초, 6번 준비 필요)
-   cd /workspace/frontend && npm run lint   # 프론트 코드 검사 (oxlint)
-   ```
-6. **실제 모델 준비** (선택, 자세한 순서는 `backend/README.md` "실제 모델")
-   - 전달본을 `ml-pipeline/ML-model/precision95_delivery_20261012/`에 두고, `semcache_contract_delivery/model/`을 `ml-pipeline/data/10_delivery/precision95-20261012-point-selected-contract1/`로 복사 + 곡선 파일 (`backend/README.md` "실제 모델")
-   - 라이브러리: 전달본을 둔 뒤 컨테이너를 만들면(Reopen in Container / Rebuild) 자동 설치. 이미 만든 컨테이너면 `pip install -r backend/requirements-ml.txt` 후 `pip install --no-deps ml-pipeline/ML-model/reply_helper_ml_20261012/wheels/semcache_core-1.0.0-py3-none-any.whl`
-   - `.env`의 `MODEL_SOURCE=local`, `MODEL_DIR`, `MODEL_VERSION`. 백엔드를 켜면 약 20초 뒤 `/readyz`가 `ready`
-7. **ML 파이프라인** (학습·MLflow를 볼 때만): Windows에서 `ml-pipeline/Start-Workbench.cmd` (코드를 안 바꿨으면 `-SkipBuild`). 작업실 http://localhost:8081/editor/workbench, MLflow http://localhost:5000. 백엔드 테스트에는 필요 없다
+### 확인
+- 모델: http://localhost:30801/api/model (쿠버네티스) 또는 http://localhost:8000/api/model (개발) → `model_version`이 `full-source-split-20261014-…`, `default_threshold` 0.7147…
+- 시연 계정: `demo1@tocr.kr` / `demo1234` (김민지), `demo2@tocr.kr` / `demo1234` (이준호)
 
 ---
 
@@ -145,15 +165,25 @@ git checkout intergrated
 | **IT-D** (10-12) | **ML 전달본 연결** (`semcache_core` 1.0.0, `bge_top5_lgbm_20261012_cpu`): 상위 5개 재판정, 기준값 0.88 + 의도 점수 차이 0.10, 샘플 10건 검증(Linux 통과), 교체 시 BGE 공유. 곡선·예시를 모델 전달 폴더에서 읽기, 시뮬레이션 "과거 검증 자료" 안내. 테스트 96개 | ✅ |
 
 ### 화면에서 지금 되는 것 / 안 되는 것
-- ✅ 메시지 전송 → **실제 ML 모델 판정** → 적중이면 캐시 답장(비용 0원), 미적중이면 실제 OpenAI 답장. 확률·유사도·비용·응답 시간 표시
-- ✅ 업종 선택이 답장 말투에 반영됨 (메시지마다 업종을 함께 보냄)
-- ✅ 추천 카드 버튼 4개, 빈칸 10종 색칠·편집, 대시보드, 처리 이력 로그
-- ✅ 왼쪽 고객 목록: 고객별 대화 전환, 새로고침해도 대화·처리 안 한 추천이 남음 (고객 메시지는 시연용으로 사장님 화면 입력창에 직접 입력). 업종·문의 구분(배송/환불/구매/문의) 태그와 필터 버튼
-- ✅ 설정(기준값, 기본값은 모델의 0.723), 시뮬레이션(모델의 선택 검증 곡선), 예시 버튼(모델의 검증 샘플 10건) — 이전 모델의 예시 70건)
-- ✅ 휴대폰: 채팅 탭은 [고객] [대화] [추천] 전환 버튼으로 한 화면씩 크게 (고객을 고르면 대화로, 추천이 오면 추천으로, 답장을 보내면 대화로 자동 전환). 탭·표는 가로 스크롤
-- ✅ 대시보드 절감률·추정 절감액 (LLM 호출 평균 비용 기준 추정, 5-1 4번)
-- ✅ 판정 이유: 추천 카드에 "판정: …"(왜 캐시 / 왜 AI 답장인지), 대시보드 최근 판정 표에 짧게
-- ⚠️ 예시 버튼: 가구인테리어·병원·음식점·의류·패션은 예시 5건이 모두 미적중이라 버튼으로는 적중 장면이 안 나온다 (모델 문제 아님, 5-4 ②)
+**고객 화면 (`/chat`)**
+- ✅ 로그인(이메일·비밀번호, 시연 계정 2개) 또는 게스트(`/chat?guest` 바로 게스트), 내 문의 기록에서 지난 대화 다시 열기
+- ✅ 시연 가게 5곳 선택 → 추천 질문 4개 → 문의 → **AI 자동 답장** (캐시 적중이면 저장된 답장 + 빈칸 채움, 아니면 가게 정보·메뉴 표를 본 GPT 답장)
+- ✅ 실시간: 답장 작성 중 표시, 사장님 직접 답장이 바로 보임. 임시 터널에서는 3초마다 확인으로 자동 전환
+- ✅ 위쪽 [관리자 모드] → 사장님 화면
+
+**사장님 화면 (`/`)**
+- ✅ 모든 대화를 실시간으로 봄 (고객 목록: 회원+이메일 / 게스트, 업종·문의 구분·자동/직접 태그, 답장 대기)
+- ✅ 고객별 "자동 답장" 스위치. 끄면 답장 추천 카드(캐시 답장·AI 답장, 빈칸 노란색, 사용·수정·다른 답장·거절)
+- ✅ 사장님 직접 메시지 (언제든), 시연용 "고객으로 입력"
+- ✅ 대시보드(비용·절감률·최근 판정과 이유), 로그, 시뮬레이션(지금 모델은 곡선 파일이 없어 "임시 데이터"), 설정(기준값, 기본 0.7148)
+- ✅ 휴대폰: [고객] [대화] [추천] 전환
+
+**안전장치**
+- ✅ 하루 AI 비용 한도 2,000원 (넘으면 기본 안내 답장), 답장 최대 길이 300토큰
+- ✅ 프롬프트 주입 방지: 고객 글 속 지시·할인·무료 약속 요구는 "가게 이용 관련 문의만 도와드릴 수 있습니다."
+- ✅ 서비스 규칙: 요일 불일치, 배송 없는 가게의 택배 답장, 메뉴 표로 못 채우는 빈칸·"내일"이 안 맞는 날짜 → 캐시 대신 LLM
+- ⚠️ 한 사람이 반복 요청해 하루 한도를 다 쓰는 것은 막지 못함 (요청 횟수 제한 보류, 2장 "프롬프트 주입 방지")
+- ⚠️ 로그 탭의 "서버 메모리에 최근 5000개…" 안내 문장은 옛 문구 (실제로는 DB에 저장)
 
 ---
 
@@ -456,7 +486,7 @@ ML 쪽은 **학습 담당**(임베딩·캐시·분류기)과 **파이프라인 �
 - [x] **데이터 전달** (2026-10-08): ML 쪽 `data/`·`mlruns/`는 `.gitignore`로 Git에 오지 않는다 (용량·데이터 권리). 모델 묶음(`data/10_delivery/<버전>/`)·곡선 CSV(`data/08_reporting/backend/validation_threshold_curve_all.csv`) 등은 **드라이브로 옮겨** 같은 경로에 둔다
 - [x] **Airflow 사용 안 함** (2026-10-08): 재학습·모델 교체는 수동. 파이프라인 담당이 스크립트·curl로 `/admin/reload` 호출 (ML 답변 P-12의 "처음에는 수동 재학습"과 같음)
 - [x] **ML 문서 전달·답변**: 답변 요청서 → `ML_답변_2026-10-07.md` 받음 (10-08). `{숫자}`는 10번째 빈칸으로 지원하기로 함
-- [x] **최종 모델·교체 방식** (2026-10-13): `precision95-20261012-point-selected-contract1`을 **최종 모델**로 쓴다. 교체 방식은 `local`(전달 폴더 + `.env`의 `MODEL_VERSION`). 모델을 더 바꾸지 않으므로 ML 답변 **P-08**(reload 뒤 재시작 시 활성 버전)은 문제없음 — 재시작하면 늘 `.env`의 최종 모델로 켜진다
+- [x] **최종 모델·교체 방식** (2026-10-13 → **2026-10-14 갱신**: 최종 모델은 `full-source-split-20261014-precision95-maxcoverage-v1`, 패키지 1.1.0. 아래는 10-13 당시 기록) `precision95-20261012-point-selected-contract1`을 **최종 모델**로 쓴다. 교체 방식은 `local`(전달 폴더 + `.env`의 `MODEL_VERSION`). 모델을 더 바꾸지 않으므로 ML 답변 **P-08**(reload 뒤 재시작 시 활성 버전)은 문제없음 — 재시작하면 늘 `.env`의 최종 모델로 켜진다
 - [ ] **ML 답변 후속**: `ML_답변_2026-10-12`의 수정 제안 항목(대부분 반영함) 팀원 확인, 운영 승인 일정(`production_approved=false`, 지금 모델은 "통합 확인용") (5-2). 피드백 문서는 보내지 않기로 함 (10-12)
 - [ ] **`mlflow` 방식** (나중에, 10-13 보류): 백엔드가 MLflow에서 모델을 직접 내려받는 방식. ML 답변 **P-07**(별칭 champion·candidate·previous와 시작 시 읽을 별칭)·**P-09**(MLflow 담당·주소·인증·저장 위치)를 그때 함께 정한다. 지금은 `local`로 충분
 - [x] **`.env.example`의 `MODEL_SOURCE` 예시 값**: `mock`으로 변경 (B2-1, 10-08). 코드 기본값은 `none`
@@ -465,6 +495,8 @@ ML 쪽은 **학습 담당**(임베딩·캐시·분류기)과 **파이프라인 �
 - [x] **OpenAI 요금 보호**: 자동 충전 끔(선불 잔액이 최종 한도) + 앱의 하루 AI 비용 한도 2,000원 (10-12)
 - [x] **웹 공유**: Cloudflare 임시 터널 + 접속 비밀번호 (10-12, 7장)
 - [x] **요일 불일치 규칙**: B안 (2026-10-12). 문의에 요일이 있을 때만 검사한다 — 상대 시점("어제 주문 → 오늘 출고")까지 검사하면 맞는 답장을 막기 때문 (ML 샘플 2번)
+- [ ] **시뮬레이션 곡선** (10-14): 새 모델 전달본에 `threshold_curve.csv`가 없다. ML 팀에 요청, 받으면 모델 폴더 `validation/`에 넣고 백엔드를 다시 켜면 된다
+- [ ] **옛 모델 폴더 정리** (발표 뒤): `ml-pipeline/data/10_delivery/precision95-20261012-point-selected-contract1/`(3.3GB). 드라이브 원본 확인 뒤 지운다
 - [ ] **고정 주소** (보류, 10-13): Cloudflare 이름 있는 터널. 계정·도메인·토큰이 준비되면 진행. 임시 터널은 SSE를 지원하지 않아 화면이 3초 확인으로 바뀌므로, 완전한 실시간에는 이것이 필요
 - [x] **고객 로그인·게스트·관리자 모드** (2026-10-14): 이메일 + 비밀번호, 게스트는 DB에 남고 고객 쪽 기록에만 안 보임, 관리자 모드는 `/`로 보내기만 (nginx 비밀번호). [`계획_고객로그인.md`](계획_고객로그인.md)
 - [ ] (나중에, 확장) 회원가입·비밀번호 찾기·로그인 만료, 가게별 사장님 계정, 로그인 시도 횟수 제한
