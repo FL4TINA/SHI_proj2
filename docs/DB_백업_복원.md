@@ -5,17 +5,17 @@
 
 ---
 
-## 1. 백업 파일 (Git에 없음)
+## 1. 백업 파일
 
-위치: `C:\Users\samsung\SHI_proj2\db_backup_20261019\` (저장소 **밖**. USB·팀 드라이브에 한 부 더 둔다)
+DB 백업은 **저장소 안 `backup\db_20261019\`**에 있다 (비공개 저장소라 함께 커밋, 2026-10-19). GitHub에서 받으면 같이 온다.
+대화 원문·AI 답장·시연 계정의 비밀번호 해시가 들어 있으니 **저장소를 공개로 바꾸기 전에는 이 폴더를 지운다.**
+처음 백업한 곳(저장소 밖 `C:\Users\samsung\SHI_proj2\db_backup_20261019\`)에도 같은 파일과 프론트엔드 백업이 남아 있다 (이 PC에만).
 
 | 파일 | 내용 | 행 수 |
 |---|---|---|
 | `k8s_semcache.sql` | **쿠버네티스 DB** (발표·시연 기록) | 대화 75 · 메시지 365 · 판정 195 · 피드백 158 · 로그 797 · 고객 2 |
 | `compose_semcache.sql` | 개발용 compose DB | 대화 23 · 메시지 64 · 판정 24 · 피드백 23 · 로그 110 · 고객 2 |
-| `frontend_source_e161e6b\` | 저장소에서 빠진 프론트엔드 파일 5개 (아래 3장) | — |
-| `frontend_full_source_e161e6b.zip` | 프론트엔드 소스 전체 (커밋 `e161e6b`) | — |
-| `frontend_dist_build.zip` | 위 소스를 빌드한 화면 결과물 | — |
+| (저장소 밖에만) `frontend_source_e161e6b\`, `frontend_full_source_e161e6b.zip`, `frontend_dist_build.zip` | 프론트엔드 백업. 파일 5개를 저장소에 되살려 커밋했으므로(`3f14214`) 이제 없어도 된다 | — |
 
 - 백업 방식: `pg_dump --no-owner` (표 정의 + 데이터 + 번호 이어 붙이기 값). 스키마 `app`을 통째로 만든다
 - 백업 시점의 코드: 브랜치 `New_Model` (커밋 `a87fb13`). 표 구조가 이 코드와 맞는다 (`customers` 표, `conversations.customer_id` 포함)
@@ -40,9 +40,10 @@ DROP SCHEMA IF EXISTS app CASCADE;
 
 ---
 
-## 3. 먼저: 저장소의 프론트엔드 파일 5개 되살리기
+## 3. 프론트엔드 파일 5개 (되살림 완료)
 
-커밋 `8140cab`에서 프론트엔드 파일 5개가 지워졌다. 이대로는 화면을 빌드할 수 없다.
+커밋 `8140cab`에서 프론트엔드 파일 5개가 지워졌다가 **커밋 `3f14214`에서 되살렸다.** 그 뒤 커밋을 받으면 이 단계는 필요 없다.
+혹시 다시 빠져 있으면(`frontend\index.html`이 없으면) 아래처럼 되살린다.
 `frontend_source_e161e6b\`의 파일을 `frontend\`에 넣거나, Git에서 바로 꺼낸다:
 ```bash
 git checkout e161e6b -- frontend/index.html frontend/package.json frontend/package-lock.json frontend/vite.config.js frontend/nginx.conf
@@ -60,7 +61,7 @@ docker compose up -d postgres
 docker compose exec postgres psql -U semcache -d semcache -c "DROP SCHEMA IF EXISTS app CASCADE;"
 ```
 ```bash
-docker compose cp "C:\Users\samsung\SHI_proj2\db_backup_20261019\k8s_semcache.sql" postgres:/tmp/restore.sql
+docker compose cp backup\db_20261019\k8s_semcache.sql postgres:/tmp/restore.sql
 ```
 ```bash
 docker compose exec postgres psql -U semcache -d semcache -v ON_ERROR_STOP=1 -q -f /tmp/restore.sql
@@ -94,7 +95,7 @@ kubectl -n semcache rollout status statefulset/postgres
 ```
 복원:
 ```bash
-kubectl -n semcache cp "C:\Users\samsung\SHI_proj2\db_backup_20261019\k8s_semcache.sql" postgres-0:/tmp/restore.sql
+kubectl -n semcache cp backup\db_20261019\k8s_semcache.sql postgres-0:/tmp/restore.sql
 ```
 ```bash
 kubectl -n semcache exec postgres-0 -- psql -U semcache -d semcache -v ON_ERROR_STOP=1 -q -f /tmp/restore.sql

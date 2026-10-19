@@ -94,7 +94,7 @@ docker compose exec postgres psql -U semcache -d semcache
 | **모델 폴더** | `ml-pipeline/data/10_delivery/full-source-split-20261014-precision95-maxcoverage-v1/` (2026-10-14) | 3.3GB | 실제 모델을 못 읽는다 (`/readyz` 503). `.env`의 `MODEL_SOURCE=mock`이면 가짜 판정기로 실행 |
 | **판정 패키지 wheel** | `ml-pipeline/ML-model/semantic_cache_handoff_full_20261014/runtime/semcache_core-1.1.0+full20261014-py3-none-any.whl` | 15KB | 백엔드 Docker 이미지 빌드 실패, dev container에 ML 라이브러리가 설치되지 않음 |
 | **`.env`** | 저장소 루트 | 작음 | `.env.example`을 복사해서 값을 채운다 (아래 표) |
-| DB 백업 (선택) | 저장소 밖 `db_backup_20261019` 폴더 | 수백 KB | 예전 대화·판정·비용 기록 없이 새 DB로 시작한다. 되살리는 법은 [`docs/DB_백업_복원.md`](docs/DB_백업_복원.md) |
+| DB 백업 (선택) | `backup/db_20261019/` (**Git에 있음**, 비공개 저장소라 커밋. 공개로 바꾸기 전에 지운다) | 수백 KB | 그냥 실행하면 새 DB로 시작한다. 예전 대화·판정·비용 기록을 되살리는 법은 [`docs/DB_백업_복원.md`](docs/DB_백업_복원.md) |
 
 - 모델 폴더는 ML 전달본(`ml-pipeline/ML-model/semantic_cache_handoff_full_20261014/`)의 `runtime/model/` **내용**을 복사한 것이다 (임베딩 `encoders/` 포함). 이미 준비된 PC의 폴더를 **통째로** 복사해도 된다.
 - 전달본 폴더 하나를 옮기면 wheel(`runtime/`)과 모델(`runtime/model/`)이 함께 간다. 설치 확인: 전달본 폴더에서 `python runtime/check.py --model-dir <모델 폴더>` → `PASS`.

@@ -10,7 +10,7 @@
 > - 배포: 쿠버네티스(Docker Desktop) http://localhost, 웹 공유는 Cloudflare 임시 터널 (7장)
 > - 테스트: 백엔드 272개 통과 (+ 실제 모델 통합 테스트), 프론트엔드 oxlint 0건
 >
-> **2026-10-19 프로젝트 종료 정리**: DB 두 개와 프론트엔드를 백업하고 Docker 데이터를 정리함. 다시 실행할 때 기록을 되살리는 방법은 **[`DB_백업_복원.md`](DB_백업_복원.md)** (백업 파일은 Git 밖 `C:\Users\samsung\SHI_proj2\db_backup_20261019\`). **커밋 `8140cab`에서 프론트엔드 파일 5개가 지워졌으니 실행 전에 되살린다** (그 문서 3장).
+> **2026-10-19 프로젝트 종료 정리**: DB 두 개와 프론트엔드를 백업하고 Docker 데이터를 정리함. 다시 실행할 때 기록을 되살리는 방법은 **[`DB_백업_복원.md`](DB_백업_복원.md)** (DB 백업 파일은 저장소 안 `backup\db_20261019\`, 비공개 저장소라 커밋함). 커밋 `8140cab`에서 지워졌던 프론트엔드 파일 5개는 `3f14214`에서 되살렸다.
 >
 > **최근 작업 (최신이 위)**
 > - 2026-10-15 프롬프트 주입 방지 (`e161e6b`) → 2장 표 "프롬프트 주입 방지"
@@ -67,7 +67,7 @@ API 주소와 응답 형식은 확정본이므로 프론트엔드는 그대로 �
 - 모델이 없으면 `.env`의 `MODEL_SOURCE=mock`으로 가짜 판정기로 돈다
 - 저장소 위치가 `C:\Users\samsung\SHI_proj2\SHI_proj2`가 아니면 `k8s/backend.yaml`의 `hostPath`(모델 폴더 경로)를 고친다
 - DB는 새로 만들어진다 (표·시연 계정 자동). 예전 대화·판정·비용 기록을 되살리려면 **백엔드를 켜기 전에** [`DB_백업_복원.md`](DB_백업_복원.md)대로 백업을 넣는다
-- 커밋 `8140cab`에서 지워진 프론트엔드 파일 5개를 먼저 되살린다: `git checkout e161e6b -- frontend/index.html frontend/package.json frontend/package-lock.json frontend/vite.config.js frontend/nginx.conf`
+- 프론트엔드 파일 5개(`index.html`, `package.json`, `package-lock.json`, `vite.config.js`, `nginx.conf`)는 `8140cab`에서 지워졌다가 `3f14214`에서 되살렸다. `frontend\index.html`이 없으면 `git checkout e161e6b -- frontend/index.html frontend/package.json frontend/package-lock.json frontend/vite.config.js frontend/nginx.conf`
 
 ### 받기
 ```bash
