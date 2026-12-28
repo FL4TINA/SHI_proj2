@@ -1,0 +1,50 @@
+# Git에 올릴 코드와 제외할 실제 데이터·모델·로컬 설정·캐시를 구분한다.
+# Machine configuration and credentials
+.env
+.env.*
+!.env.example
+.telemetry
+conf/local/**
+!conf/local/.gitkeep
+conf/**/*credentials*
+
+# Data, generated runtime records and distributions
+data/**
+!data/**/
+!data/**/.gitkeep
+.viz/
+dist/
+# ML 담당에게 받은 전달본 (BGE 가중치 2.2GB 포함, 드라이브로 옮긴다). 문서는 필요하면 docs/meeting/으로 복사해 커밋한다
+ML-model/
+logs/
+*.log
+
+# Python and notebook caches
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
+.venv/
+venv/
+
+# Editors and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# 프로젝트 밖 기본 MLflow 경로를 실수로 써도 Git에 실험/DB가 올라가지 않는다.
+mlruns/
+mlartifacts/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+# 배포 ZIP 내부에서 자동 생성하는 파일 목록.
+/release-manifest.json

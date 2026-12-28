@@ -1,0 +1,11 @@
+# 저장소 루트를 기준 폴더로 쓰는 이미지(backend/Dockerfile)에 보낼 파일만 고른다.
+# 모두 막고 필요한 것만 연다. 안 그러면 ml-pipeline/data·모델 묶음(수 GB)을 빌드할 때마다 복사한다.
+*
+!backend/app
+!backend/data
+!backend/requirements.txt
+!backend/requirements-ml.txt
+!ml-pipeline/ML-model/*/wheels/*.whl
+!ml-pipeline/ML-model/*/*/dist/*.whl
+!ml-pipeline/ML-model/*/runtime/*.whl
+**/__pycache__

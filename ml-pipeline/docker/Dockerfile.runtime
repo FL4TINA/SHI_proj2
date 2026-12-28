@@ -1,0 +1,57 @@
+# syntax=docker/dockerfile:1
+# 무거운 설치 환경. 평소 코드 빌드와 따로 보관한다.
+ARG TRAINING_ENV_BASE=python:3.13-slim-bookworm
+FROM python:3.13-slim-bookworm AS base
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgomp1 fonts-noto-cjk \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+
+# 웹 의존성은 웹 목록이 바뀔 때만 설치한다.
+FROM base AS web
+COPY requirements/requirements-web.lock.txt requirements/requirements-web.lock.txt
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python -m pip install setuptools==81.0.0 -r requirements/requirements-web.lock.txt \
+    && python -m pip check
+ARG RUNTIME_LOCK
+ARG RUNTIME_RECIPE
+LABEL io.shi.runtime.kind="web" io.shi.runtime.lock=$RUNTIME_LOCK io.shi.runtime.recipe=$RUNTIME_RECIPE
+
+# CUDA·PyTorch 먼저 설치. 소스·다른 설치 목록·사용자 ID는 이 층에 영향을 주지 않는다.
+FROM base AS torch
+ARG TORCH_VERSION=2.11.0
+ARG TORCH_INDEX_URL=https://download.pytorch.org/whl/cu126
+ARG CUDA_REQUIRED=1
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python -m pip install "torch==${TORCH_VERSION}" --index-url "${TORCH_INDEX_URL}" \
+    && printf 'torch==%s\n' "${TORCH_VERSION}" > /tmp/torch-constraints.txt \
+    && CUDA_REQUIRED="${CUDA_REQUIRED}" python -c "import os,torch; assert bool(torch.version.cuda)==bool(int(os.environ['CUDA_REQUIRED'])), 'Unexpected torch wheel type'"
+
+# 나머지 학습 패키지만 추가. 이 목록이 바뀌어도 위 PyTorch 층은 재사용한다.
+FROM torch AS training
+COPY requirements/requirements-training.lock.txt requirements/requirements-training.lock.txt
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python -m pip install -c /tmp/torch-constraints.txt -r requirements/requirements-training.lock.txt \
+    && python -m pip check
+ARG RUNTIME_LOCK
+ARG RUNTIME_RECIPE
+LABEL io.shi.runtime.kind="training" io.shi.runtime.lock=$RUNTIME_LOCK io.shi.runtime.recipe=$RUNTIME_RECIPE \
+    io.shi.runtime.torch=$TORCH_VERSION io.shi.runtime.index=$TORCH_INDEX_URL io.shi.runtime.cuda=$CUDA_REQUIRED
+
+# CUDA 설정은 그대로인데 다른 학습 패키지만 바뀌었을 때 쓰는 경로.
+# 이미 설치한 CUDA·PyTorch 위에서 나머지 목록만 갱신한다. 최초 이미지 가져오기 뒤에도 재다운로드 없음.
+FROM ${TRAINING_ENV_BASE} AS training-update
+USER root
+ARG TORCH_VERSION=2.11.0
+ARG TORCH_INDEX_URL=https://download.pytorch.org/whl/cu126
+ARG CUDA_REQUIRED=1
+COPY requirements/requirements-training.lock.txt /app/requirements/requirements-training.lock.txt
+RUN --mount=type=cache,target=/root/.cache/pip \
+    printf 'torch==%s\n' "${TORCH_VERSION}" > /tmp/torch-constraints.txt \
+    && python -m pip install -c /tmp/torch-constraints.txt -r /app/requirements/requirements-training.lock.txt \
+    && python -m pip check \
+    && CUDA_REQUIRED="${CUDA_REQUIRED}" python -c "import os,torch; assert bool(torch.version.cuda)==bool(int(os.environ['CUDA_REQUIRED']))"
+ARG RUNTIME_LOCK
+ARG RUNTIME_RECIPE
+LABEL io.shi.runtime.kind="training" io.shi.runtime.lock=$RUNTIME_LOCK io.shi.runtime.recipe=$RUNTIME_RECIPE \
+    io.shi.runtime.torch=$TORCH_VERSION io.shi.runtime.index=$TORCH_INDEX_URL io.shi.runtime.cuda=$CUDA_REQUIRED

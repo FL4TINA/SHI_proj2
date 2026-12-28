@@ -1,0 +1,10 @@
+# 이 모델만의 학습 조건. 다른 모델의 나무 수·학습률을 참조하지 않는다.
+comparison_random_forest:
+  n_estimators: 300
+  min_samples_leaf:
+  - 5
+  - 20
+  - 50
+  max_features:
+  - sqrt
+  - 0.5

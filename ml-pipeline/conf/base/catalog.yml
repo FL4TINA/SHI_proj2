@@ -1,0 +1,214 @@
+# 데이터 이름 → 읽고 저장할 방법·경로를 연결한다. 노드가 반환한 결과를 Kedro가 여기의 경로에 저장한다.
+# 비슷한 의도 이름을 하나로 정리하는 원천 대응표.
+intent_merge:
+  type: json.JSONDataset
+  filepath: data/01_raw/intent_merge_20261008.json
+
+# 전체 발화를 연결한 문의·답변 중간 표. 작은 묶음으로 저장·읽는다.
+shop_qa:
+  type: ml_pipeline.datasets.ParquetBatchDataset
+  filepath: data/02_intermediate/shop_qa.parquet
+  batch_size: 10000
+
+# 의도와 결과 컬럼까지 정리한 전처리 완료 표.
+shop_qa_clean:
+  type: ml_pipeline.datasets.ParquetBatchDataset
+  filepath: data/03_primary/shop_qa_clean.parquet
+  batch_size: 10000
+  clean: true
+
+# 사람이 확인한 대표 답변 교정표. 원문까지 일치할 때만 적용한다.
+template_fixes:
+  type: pandas.CSVDataset
+  filepath: data/01_raw/template_fixes.csv
+  load_args:
+    encoding: utf-8-sig
+    keep_default_na: false
+
+# 캐시 구성·학습·검증·테스트 등 모델 입력 표의 이름 패턴.
+"model_{name}":
+  type: pandas.ParquetDataset
+  filepath: data/05_model_input/{name}.parquet
+  save_args:
+    index: false
+
+# 자료를 각 역할에 몇 행·몇 상담 골랐는지 남기는 기록.
+sample_manifest:
+  type: json.JSONDataset
+  filepath: data/08_reporting/samples.json
+
+# 캐시 구성 표본의 문의 또는 답변 임베딩 배열.
+"build_{kind}_embeddings":
+  type: ml_pipeline.datasets.NumpyMemmapDataset
+  filepath: data/04_feature/build_{kind}_embeddings.npy
+
+# 문의마다 군집 번호를 붙인 캐시 구성 표.
+clustered_build_data:
+  type: pandas.ParquetDataset
+  filepath: data/05_model_input/clustered_build.parquet
+  save_args:
+    index: false
+
+# 문의 벡터 차원을 압축한 PCA 모델.
+pca_model:
+  type: pickle.PickleDataset
+  filepath: data/06_models/pca.joblib
+  backend: joblib
+
+# 선택한 DBSCAN 거리·최소 개수 등의 설정.
+dbscan_parameters:
+  type: json.JSONDataset
+  filepath: data/06_models/dbscan_parameters.json
+
+# 시험한 군집 설정별 포함률·순도 비교표.
+dbscan_grid:
+  type: pandas.CSVDataset
+  filepath: data/08_reporting/dbscan_grid.csv
+  save_args:
+    index: false
+
+# 문구 교정 전 대표 문의·답변 캐시.
+cache_entries_raw:
+  type: pandas.ParquetDataset
+  filepath: data/02_intermediate/cache_raw.parquet
+  save_args:
+    index: false
+
+# 문구 교정을 마친 대표 문의·답변 캐시.
+cache_entries:
+  type: pandas.ParquetDataset
+  filepath: data/06_models/cache_intent_clean.parquet
+  save_args:
+    index: false
+
+# 새 문의가 대표 문의를 찾을 때 비교하는 BGE 벡터.
+cache_vectors:
+  type: ml_pipeline.datasets.NumpyMemmapDataset
+  filepath: data/06_models/cache_emb_intent_clean.npy
+
+# 캐시를 만든 임베딩 커밋과 실제 캐시·벡터 지문. 옛 자료에 없으면 '미확인'으로 읽는다.
+cache_provenance:
+  type: ml_pipeline.datasets.CacheProvenanceDataset
+  filepath: data/06_models/cache_provenance.json
+
+# 대표 답변 문구의 원문·수정 내용을 남긴 변경 기록.
+template_changes:
+  type: pandas.CSVDataset
+  filepath: data/08_reporting/template_changes.csv
+  save_args:
+    index: false
+
+# train/val/test 문의의 캐시 후보·11개 특징·의도 일치 정답 표.
+"{split}_candidates":
+  type: pandas.ParquetDataset
+  filepath: data/05_model_input/{split}_candidates.parquet
+  save_args:
+    index: false
+
+# 학습된 LightGBM 판단 모델.
+verifier_model:
+  type: pickle.PickleDataset
+  filepath: data/06_models/verifier_lgbm.pkl
+  backend: joblib
+
+# 학습 특징·행 수·반복 수·임베딩 설정 기록.
+verifier_metadata:
+  type: json.JSONDataset
+  filepath: data/06_models/verifier_metadata.json
+
+# val/test 후보에 모델 점수 p가 붙은 표.
+"{split}_scored":
+  type: pandas.ParquetDataset
+  filepath: data/08_reporting/{split}_scored.parquet
+  save_args:
+    index: false
+
+# val에서 고른 방법별 채택 통과선과 목표 정보.
+thresholds:
+  type: json.JSONDataset
+  filepath: data/06_models/thresholds.json
+
+# 검증 자료의 임계값별 적중률·의도 일치율 곡선 표.
+val_curves:
+  type: pandas.CSVDataset
+  filepath: data/08_reporting/val_curves.csv
+  save_args:
+    index: false
+
+# 백엔드 시뮬레이션용 6열 validation 곡선과 모델/지표 해석. 고객 원문 없음.
+backend_simulation:
+  type: ml_pipeline.datasets.ReportBundleDataset
+  filepath: data/08_reporting/backend
+
+# 최종 테스트 평가 요약 JSON.
+test_metrics:
+  type: json.JSONDataset
+  filepath: data/08_reporting/test_metrics.json
+
+# 유사도·순도 조건·LightGBM의 테스트 성능 비교표.
+test_comparison:
+  type: pandas.CSVDataset
+  filepath: data/08_reporting/test_comparison.csv
+  save_args:
+    index: false
+
+# 카테고리별 LightGBM 적중률과 의도 일치율.
+test_category_rates:
+  type: pandas.CSVDataset
+  filepath: data/08_reporting/test_category_rates.csv
+  save_args:
+    index: false
+
+# 전체 자료 EDA 숫자와 그림·표 묶음.
+eda_summary:
+  type: json.JSONDataset
+  filepath: data/08_reporting/eda_summary.json
+eda_report:
+  type: ml_pipeline.datasets.ReportBundleDataset
+  filepath: data/08_reporting/eda
+
+# 비교 실험 모델을 별도로 보관한다. 기존 verifier_lgbm.pkl을 덮어쓰지 않는다.
+comparison_models:
+  type: pickle.PickleDataset
+  backend: joblib
+  filepath: data/06_models/research/comparison_models.pkl
+comparison_selection:
+  type: json.JSONDataset
+  filepath: data/06_models/research/selection.json
+
+# 튜닝 중에는 val 수치만 기록한다. test는 선택이 끝난 뒤 최종 표에서 보고한다.
+comparison_tuning:
+  type: pandas.CSVDataset
+  filepath: data/08_reporting/research/model_compare_tuning.csv
+  save_args:
+    index: false
+comparison_val_curves:
+  type: pandas.CSVDataset
+  filepath: data/08_reporting/research/val_curves.csv
+  save_args:
+    index: false
+model_comparison:
+  type: pandas.CSVDataset
+  filepath: data/08_reporting/research/model_compare.csv
+  save_args:
+    index: false
+model_ablation:
+  type: pandas.CSVDataset
+  filepath: data/08_reporting/research/model_compare_ablation.csv
+  save_args:
+    index: false
+model_importance:
+  type: pandas.CSVDataset
+  filepath: data/08_reporting/research/feature_importance.csv
+  save_args:
+    index: false
+
+# 별도 폴더로 묶어 저장해 모델 비교 원본 CSV와 충돌하지 않는다.
+experiment_report:
+  type: ml_pipeline.datasets.ReportBundleDataset
+  filepath: data/08_reporting/research/report
+
+# 짝짓기·복구·완전 중복 제거 개수. Parquet 저장이 끝난 뒤 같은 노드에서 저장한다.
+preprocessing_quality:
+  type: json.JSONDataset
+  filepath: data/08_reporting/preprocessing_quality.json

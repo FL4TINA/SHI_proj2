@@ -1,0 +1,91 @@
+{
+  "file_sha256": "bb70f2a1ad5003abd0c98a092828858180da34f9f0af90f1653a75a217aaa8fe",
+  "bytes": 420387082,
+  "counts": [
+    {
+      "split": "T",
+      "n": 2111037,
+      "consultations": 1903175,
+      "intents": 314,
+      "clean_intents": 294
+    },
+    {
+      "split": "V",
+      "n": 280363,
+      "consultations": 273755,
+      "intents": 283,
+      "clean_intents": 263
+    }
+  ],
+  "val_test": [
+    {
+      "part": "test",
+      "rows": 140899
+    },
+    {
+      "part": "val",
+      "rows": 139464
+    }
+  ],
+  "rows": 2391400,
+  "empty_required": 0,
+  "duplicate_ids": 0,
+  "exact_duplicates": 0,
+  "intent_counts": [
+    314,
+    294
+  ],
+  "ambiguous_mapping": 0,
+  "reused_consultation_numbers_T_V": 1204,
+  "consultation_split_leak": 0,
+  "consultation_identity": "split|category|consult; T/V source numbers have separate namespaces",
+  "reference_documents": [
+    "전처리_수정_요약.md",
+    "질의응답셋_짝짓기_수정.md"
+  ],
+  "intent_merges_human_review": "14 pairs pending; supplied intent_clean preserved",
+  "invalid_identity": 0,
+  "splits": [
+    {
+      "split": "T",
+      "rows": 2111037,
+      "consultations": 1903175
+    },
+    {
+      "split": "V",
+      "rows": 280363,
+      "consultations": 273755
+    }
+  ],
+  "rule_version": "qa-2026-10-08",
+  "input_format": "qa_parquet",
+  "provided_clean_labels_preserved": true,
+  "column_null_counts": {
+    "consult_id": 0,
+    "qa_id": 0,
+    "split": 0,
+    "category": 0,
+    "seq": 0,
+    "intent": 0,
+    "sentiment": 0,
+    "text": 0,
+    "reply": 0,
+    "ent_가격": 0,
+    "ent_수량": 0,
+    "ent_크기": 0,
+    "ent_장소": 0,
+    "ent_조직": 0,
+    "ent_사람": 0,
+    "ent_시간": 0,
+    "ent_날짜": 0,
+    "ent_상품명": 0,
+    "reply_tmpl": 0,
+    "reply_has_fact": 0,
+    "norm": 0,
+    "intent_clean": 0,
+    "intent_clean30": 0
+  },
+  "template_fact_rate": 0.569012712218784,
+  "fact_flag_mismatch_rows": 0,
+  "invalid_sequence_rows": 0
+}

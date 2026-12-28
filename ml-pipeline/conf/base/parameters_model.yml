@@ -1,0 +1,82 @@
+# 캐시 구성·판단 모델 학습·검증·테스트에 사용할 자료 선택 설정.
+model_data:
+  # 난수의 시작값. 같은 입력과 설정에서 표본 선택·모델 계산을 재현하기 위한 값.
+  seed: 42
+  # 원천 T에서 캐시를 구성할 최대 문의 행 수.
+  n_build: 200000
+  # 원천 T에서 판단 모델을 학습할 최대 문의 행 수.
+  n_train: 200000
+  # val/test 각각의 최대 평가 행 수. null이면 해시로 나눈 V를 제한하지 않는다.
+  max_eval_rows: null
+  # 캐시를 만드는 데 쓴 상담을 판단 모델 학습에서 제외할지 여부.
+  exclude_build_consults: true
+
+# 이미 학습된 BGE를 이용해 문장을 숫자로 변환할 설정.
+embedding:
+  # 사용할 Hugging Face 임베딩 모델 이름.
+  model_name: BAAI/bge-m3
+  # 없으면 자동 다운로드하지 않는다. 작업실에서 로컬 폴더 또는 다운로드를 선택한다.
+  source_mode: cache_only
+  local_model_dir: null
+  # Hugging Face 모델의 커밋을 고정한다. main이 바뀌어도 다음 학습에서 같은 가중치를 받는다.
+  # 기존 캐시에 있는 bge-m3 스냅샷이다. 설정 해시가 바뀌어 최초 재학습 시 벡터를 다시 계산할 수 있다.
+  revision: 5617a9f61b028005a4858fdac845db406aefb181
+  # auto는 GPU 가능 여부로 선택, cuda는 GPU, cpu는 CPU 사용.
+  device: auto
+  # 임베딩 모델에 한 번에 보낼 고유 문장 수. GPU 메모리가 부족하면 줄인다.
+  batch_size: 32
+  # BGE가 읽을 최대 토큰 수. 글자 수가 아니며 길면 뒤가 잘릴 수 있다.
+  max_seq_length: 128
+  pooling: cls  # 학습 기록과 실제 pooling이 같은지 검사한다.
+  prefix: ""  # 원문 임베딩. 문의/캐시에 임의 접두사를 붙이지 않는다.
+  # 임베딩에서 사용할 PyTorch CPU 스레드 수.
+  cpu_threads: 2
+  # 같은 문장·모델 설정의 계산을 재사용할 임베딩 배열 위치.
+  cache_dir: data/04_feature/embedding_cache
+  # 다운로드한 BGE 모델 파일 위치. 학습 결과 벡터 위치와 구분한다.
+  model_cache_dir: data/06_models/huggingface
+
+# 문의 군집화와 대표 문의·답변 자료집을 만들 설정.
+cache:
+  # 난수의 시작값. 같은 입력과 설정에서 표본 선택·모델 계산을 재현하기 위한 값.
+  seed: 42
+  # DBSCAN 설정 비교에 사용할 최대 캐시 표본 행 수.
+  n_tune: 50000
+  # PCA로 압축할 목표 차원 수. 실제 차원은 입력 크기에 맞춰 제한된다.
+  pca_dim: 50
+  # 서로 이웃이라고 볼 거리 후보. 값별로 군집 결과를 시험한다.
+  eps_grid: [0.10, 0.15, 0.20, 0.25]
+  # 군집 중심점이 되기 위한 주변 문의 개수 후보.
+  min_samples_grid: [5, 10]
+  # 설정 선택 때 우선할 전체 군집 의도 일치 비율 목표.
+  min_purity: 0.85
+  # DBSCAN 중심점 확인을 한 번에 몇 개씩 할지 정한다.
+  neighbor_batch_size: 32
+
+# 재사용 후보를 찾고 LightGBM 판단 모델을 학습·평가할 설정.
+verifier:
+  # 난수의 시작값. 같은 입력과 설정에서 표본 선택·모델 계산을 재현하기 위한 값.
+  seed: 42
+  # 대표 문의와 충분히 비슷해야 후보로 보는 기준. 최종 모델 점수 통과선과 다르다.
+  candidate_similarity: null  # 전체 문의 정책: 코사인 공통 필터 없음
+  # val에서 채택한 문의의 의도 일치율 목표. test에서도 달성된다는 보장은 아니다.
+  target_precision: 0.95
+  min_val_hits: 200  # validation에서 최소 200건을 추천하는 기준만 선택
+  # 캐시 검색과 후보 특징 계산에서 한 번에 처리할 문의 수.
+  lookup_batch_size: 1024
+  # LightGBM이 학습할 최대 나무 수. 조기 종료로 더 적게 쓸 수 있다.
+  n_estimators: 2000
+  # 각 나무가 이전 판단을 얼마나 수정할지 정하는 학습 속도.
+  learning_rate: 0.05
+  # 각 결정나무의 최대 끝 가지 수. 모델 표현의 복잡도에 영향을 준다.
+  num_leaves: 63
+  # 나무의 끝 가지 하나에 있어야 할 최소 학습 자료 수.
+  min_child_samples: 50
+  # 각 학습 반복에서 사용할 행 비율.
+  subsample: 0.8
+  # 각 나무에서 사용할 특징 비율.
+  colsample_bytree: 0.8
+  # LightGBM과 후보 처리의 CPU 병렬 작업 수.
+  n_jobs: 2
+  # 점검 성능이 이 횟수 동안 좋아지지 않으면 학습을 멈춘다.
+  early_stopping_rounds: 100
